@@ -16,6 +16,7 @@ import android.view.animation.AnimationUtils
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.TextView
 import android.widget.Toast
@@ -77,6 +78,21 @@ class TracksFragment : Fragment(), BackPressHandler {
     private var lastSortDirection: PlaybackViewModel.SortDirection? = null
     private var currentTrackList: List<Song> = emptyList()
 
+    // Grouped view state: the chosen sections, the jump chips and the pinned title.
+    private var grouping: TrackGrouping = TrackGrouping.NONE
+    private var chipRow: LinearLayout? = null
+    private var chipRowScroll: View? = null
+    private var tvStickyGroup: TextView? = null
+    private var groupAnchors: IntArray = IntArray(0)
+    private var groupHeaders: List<String> = emptyList()
+    private var latestUiModels: List<TrackUiModel> = emptyList()
+    private var lastGroupSignature: String = ""
+
+    private companion object {
+        const val UI_PREFS = "ui_prefs"
+        const val KEY_GROUPING = "tracks_grouping"
+    }
+
     override fun onBackPressed(): Boolean {
         if (isSelectionMode || selectedSongs.value.isNotEmpty()) {
             isSelectionMode = false
@@ -127,6 +143,17 @@ class TracksFragment : Fragment(), BackPressHandler {
         fabShuffleAll = view.findViewById(R.id.fabShuffleAll)
         fabGoToTop = view.findViewById(R.id.fabGoToTop)
         layoutShimmer = view.findViewById(R.id.layoutShimmer)
+        chipRow = view.findViewById(R.id.chipRowGroup)
+        chipRowScroll = view.findViewById(R.id.chipRowScroll)
+        tvStickyGroup = view.findViewById(R.id.tvStickyGroupHeader)
+
+        // Restore the grouped choice before the first list is submitted.
+        val savedGrouping = requireContext()
+            .getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_GROUPING, null)
+        grouping = savedGrouping
+            ?.let { runCatching { TrackGrouping.valueOf(it) }.getOrNull() }
+            ?: TrackGrouping.NONE
 
         setupRecyclerView()
         setupObservers()
@@ -294,9 +321,12 @@ class TracksFragment : Fragment(), BackPressHandler {
                         etSearch?.clearFocus()
                     } catch (_: Exception) {}
 
-                    val list = trackAdapter?.currentList?.map { it.song }.orEmpty()
-                    if (position in list.indices) {
-                        (activity as? MainActivity)?.playFromView(list, position, imageView)
+                    // A grouped list has header rows, so the adapter position
+                    // cannot be the song index. Find the song itself instead.
+                    val list = currentTrackList
+                    val index = list.indexOfFirst { it.id == song.id }
+                    if (index in list.indices) {
+                        (activity as? MainActivity)?.playFromView(list, index, imageView)
                     }
                 }
             },
@@ -344,7 +374,11 @@ class TracksFragment : Fragment(), BackPressHandler {
                         if (fabGoToTop?.visibility == View.VISIBLE) fabGoToTop?.visibility = View.GONE
                     }
 
-                    val currentList = trackAdapter?.currentList
+                    updateStickyHeader(firstVisible)
+
+                    // The A-Z bar points at flat positions, so a grouped list
+                    // shows the group chips instead and hides the bar.
+                    val currentList = if (grouping.isGrouped) null else trackAdapter?.currentList
                     if (currentList != null && firstVisible in currentList.indices) {
                         val currentSong = currentList[firstVisible].song
                         val initial = currentSong.title.trim().firstOrNull() ?: '#'
@@ -391,7 +425,163 @@ class TracksFragment : Fragment(), BackPressHandler {
         }
     }
 
+    /**
+     * Groups the loaded (already searched) list, then hands one flat row list
+     * to the adapter. This runs once per list or grouping change, never per
+     * bind, and the bucketing happens off the main thread.
+     */
+    private suspend fun renderList(uiModels: List<TrackUiModel>) {
+        latestUiModels = uiModels
+        val mode = grouping
+        val songs = uiModels.map { it.song }
+        val groups = if (mode.isGrouped && songs.isNotEmpty()) {
+            withContext(Dispatchers.Default) { LibraryGrouping.group(songs, mode) }
+        } else {
+            emptyList()
+        }
+
+        val rows: List<TrackUiModel>
+        val anchors = ArrayList<Int>(groups.size)
+        val headers = ArrayList<String>(groups.size)
+        if (groups.isEmpty()) {
+            rows = uiModels
+        } else {
+            val byId = HashMap<Long, TrackUiModel>(songs.size)
+            for (model in uiModels) byId[model.song.id] = model
+            val out = ArrayList<TrackUiModel>(songs.size + groups.size)
+            for (group in groups) {
+                val label = if (group.isUnknown) unknownLabel(mode) else group.label
+                val header = resources.getQuantityString(
+                    R.plurals.track_group_header, group.count, label, group.count
+                )
+                anchors.add(out.size)
+                headers.add(header)
+                out.add(TrackUiModel(song = group.songs.first(), sectionHeader = header))
+                for (song in group.songs) byId[song.id]?.let { out.add(it) }
+            }
+            rows = out
+        }
+
+        groupAnchors = anchors.toIntArray()
+        groupHeaders = headers
+
+        val currentOrder = viewModel.currentSortOrder
+        val currentDir = viewModel.currentSortDirection
+        val hasSortChanged = lastSortOrder != currentOrder || lastSortDirection != currentDir
+        trackAdapter?.submitList(rows) {
+            if (hasSortChanged && lastSortOrder != null) {
+                rvTracks?.scrollToPosition(0)
+            }
+        }
+        lastSortOrder = currentOrder
+        lastSortDirection = currentDir
+
+        updateActiveAlphabetIndexes(songs)
+        buildGroupChips(groups, anchors)
+        val first = (rvTracks?.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+        updateStickyHeader(first)
+    }
+
+    private fun unknownLabel(mode: TrackGrouping): String = getString(
+        when (mode) {
+            TrackGrouping.ARTIST -> R.string.track_group_unknown_artist
+            TrackGrouping.ALBUM -> R.string.track_group_unknown_album
+            else -> R.string.track_group_unknown
+        }
+    )
+
+    /** One chip per section, rebuilt only when the sections themselves change. */
+    private fun buildGroupChips(groups: List<TrackGroup>, anchors: List<Int>) {
+        val row = chipRow ?: return
+        val scroll = chipRowScroll ?: return
+        if (groups.isEmpty()) {
+            row.removeAllViews()
+            lastGroupSignature = ""
+            scroll.visibility = View.GONE
+            return
+        }
+
+        val mode = grouping
+        val signature = buildString {
+            for (i in groups.indices) {
+                append(groups[i].label).append('#').append(groups[i].count)
+                    .append('@').append(anchors[i]).append('|')
+            }
+        }
+        scroll.visibility = View.VISIBLE
+        if (signature == lastGroupSignature) return
+        lastGroupSignature = signature
+        row.removeAllViews()
+
+        val density = resources.displayMetrics.density
+        val textColor = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorOnSecondaryContainer
+        )
+        val chipColor = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorSecondaryContainer
+        )
+        for (i in groups.indices) {
+            val label = if (groups[i].isUnknown) unknownLabel(mode) else groups[i].label
+            val chip = TextView(requireContext()).apply {
+                text = label
+                contentDescription = label
+                textSize = 12f
+                maxLines = 1
+                setTextColor(textColor)
+                setPadding(
+                    (12 * density).toInt(), (6 * density).toInt(),
+                    (12 * density).toInt(), (6 * density).toInt()
+                )
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 16f * density
+                    setColor(chipColor)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    (rvTracks?.layoutManager as? LinearLayoutManager)
+                        ?.scrollToPositionWithOffset(anchors[i], 0)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * density).toInt() }
+            }
+            row.addView(chip)
+        }
+    }
+
+    /** Keeps the pinned bar on the section that owns the first visible row. */
+    private fun updateStickyHeader(firstVisible: Int) {
+        val bar = tvStickyGroup ?: return
+        if (groupAnchors.isEmpty() || groupHeaders.isEmpty()) {
+            bar.visibility = View.GONE
+            return
+        }
+        var index = 0
+        for (i in groupAnchors.indices) {
+            if (groupAnchors[i] <= firstVisible) index = i
+        }
+        bar.text = groupHeaders.getOrNull(index).orEmpty()
+        bar.visibility = View.VISIBLE
+    }
+
+    private fun setGrouping(mode: TrackGrouping) {
+        if (grouping == mode) return
+        grouping = mode
+        requireContext().getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_GROUPING, mode.name).apply()
+        viewLifecycleOwner.lifecycleScope.launch { renderList(latestUiModels) }
+    }
+
     private fun updateActiveAlphabetIndexes(songs: List<Song>) {
+        val indexBar = view?.findViewById<com.music.myusiq.ui.components.AlphabetIndexBar>(R.id.alphabetIndexBar)
+        if (grouping.isGrouped) {
+            indexBar?.visibility = View.GONE
+            return
+        }
+        indexBar?.visibility = View.VISIBLE
         val map = mutableMapOf<Char, Int>()
         for (i in songs.indices) {
             val title = songs[i].title.trim()
@@ -497,19 +687,7 @@ class TracksFragment : Fragment(), BackPressHandler {
                         }
                     }.collectLatest { uiModels ->
                         currentTrackList = uiModels.map { it.song }
-                        val currentOrder = viewModel.currentSortOrder
-                        val currentDir = viewModel.currentSortDirection
-                        val hasSortChanged = lastSortOrder != currentOrder || lastSortDirection != currentDir
-                        
-                        trackAdapter?.submitList(uiModels) {
-                            if (hasSortChanged && lastSortOrder != null) {
-                                rvTracks?.scrollToPosition(0)
-                            }
-                        }
-                        updateActiveAlphabetIndexes(uiModels.map { it.song })
-                        
-                        lastSortOrder = currentOrder
-                        lastSortDirection = currentDir
+                        renderList(uiModels)
 
                         // Counters are translatable plurals (fix list item UI 11).
                         val selectedCount = selectedSongs.value.size
@@ -536,7 +714,8 @@ class TracksFragment : Fragment(), BackPressHandler {
                         val currentSong = viewModel.currentPlayingSong.value ?: return@collectLatest
                         if (currentSong.duration <= 0) return@collectLatest
                         val list = adapter.currentList
-                        val index = list.indexOfFirst { it.song.id == currentSong.id }
+                        // Header rows carry a song too, so skip them here.
+                        val index = list.indexOfFirst { it.song.id == currentSong.id && it.sectionHeader == null }
                         if (index in list.indices) {
                             val progress = position.toFloat() / currentSong.duration.toFloat()
                             adapter.notifyItemChanged(index, progress)
@@ -658,16 +837,22 @@ class TracksFragment : Fragment(), BackPressHandler {
             styleDirectionButton(btnAsc, direction == PlaybackViewModel.SortDirection.ASCENDING)
             styleDirectionButton(btnDesc, direction == PlaybackViewModel.SortDirection.DESCENDING)
 
-            styleSortOptionItem(btnSortName, order == PlaybackViewModel.TrackSortOrder.ALPHABETICAL)
-            styleSortOptionItem(btnSortDate, order == PlaybackViewModel.TrackSortOrder.LAST_ADDED)
-            styleSortOptionItem(btnSortSize, order == PlaybackViewModel.TrackSortOrder.SIZE)
-            styleSortOptionItem(btnSortPopular, order == PlaybackViewModel.TrackSortOrder.MOST_POPULAR)
-            styleSortOptionItem(btnSortArtist, order == PlaybackViewModel.TrackSortOrder.ARTIST)
-            styleSortOptionItem(btnSortAlbum, order == PlaybackViewModel.TrackSortOrder.ALBUM)
-            styleSortOptionItem(btnSortRecentlyPlayed, order == PlaybackViewModel.TrackSortOrder.RECENTLY_PLAYED)
-            styleSortOptionItem(btnSortYearNewest, order == PlaybackViewModel.TrackSortOrder.YEAR_NEWEST)
-            styleSortOptionItem(btnSortYearOldest, order == PlaybackViewModel.TrackSortOrder.YEAR_OLDEST)
-            styleSortOptionItem(btnSortGenre, order == PlaybackViewModel.TrackSortOrder.GENRE)
+            // One row is checked at a time: a grouped choice checks its own row,
+            // a flat choice checks the order row.
+            val flat = grouping == TrackGrouping.NONE
+            fun rowFor(mode: TrackGrouping, flatOrder: PlaybackViewModel.TrackSortOrder) =
+                if (flat) order == flatOrder else grouping == mode
+
+            styleSortOptionItem(btnSortName, flat && order == PlaybackViewModel.TrackSortOrder.ALPHABETICAL)
+            styleSortOptionItem(btnSortDate, flat && order == PlaybackViewModel.TrackSortOrder.LAST_ADDED)
+            styleSortOptionItem(btnSortSize, flat && order == PlaybackViewModel.TrackSortOrder.SIZE)
+            styleSortOptionItem(btnSortPopular, flat && order == PlaybackViewModel.TrackSortOrder.MOST_POPULAR)
+            styleSortOptionItem(btnSortRecentlyPlayed, flat && order == PlaybackViewModel.TrackSortOrder.RECENTLY_PLAYED)
+            styleSortOptionItem(btnSortArtist, rowFor(TrackGrouping.ARTIST, PlaybackViewModel.TrackSortOrder.ARTIST))
+            styleSortOptionItem(btnSortAlbum, rowFor(TrackGrouping.ALBUM, PlaybackViewModel.TrackSortOrder.ALBUM))
+            styleSortOptionItem(btnSortYearNewest, rowFor(TrackGrouping.YEAR_NEWEST, PlaybackViewModel.TrackSortOrder.YEAR_NEWEST))
+            styleSortOptionItem(btnSortYearOldest, rowFor(TrackGrouping.YEAR_OLDEST, PlaybackViewModel.TrackSortOrder.YEAR_OLDEST))
+            styleSortOptionItem(btnSortGenre, rowFor(TrackGrouping.GENRE, PlaybackViewModel.TrackSortOrder.GENRE))
         }
 
         updateUI()
@@ -686,36 +871,43 @@ class TracksFragment : Fragment(), BackPressHandler {
 
         btnSortName.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.ALPHABETICAL
+            setGrouping(TrackGrouping.NONE)
             viewModel.sortTracks(order, direction)
             popupWindow.dismiss()
         }
         btnSortDate.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.LAST_ADDED
+            setGrouping(TrackGrouping.NONE)
             viewModel.sortTracks(order, direction)
             popupWindow.dismiss()
         }
         btnSortSize.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.SIZE
+            setGrouping(TrackGrouping.NONE)
             viewModel.sortTracks(order, direction)
             popupWindow.dismiss()
         }
         btnSortPopular.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.MOST_POPULAR
-            viewModel.sortTracks(order, direction)
-            popupWindow.dismiss()
-        }
-        btnSortArtist.setOnClickListener {
-            order = PlaybackViewModel.TrackSortOrder.ARTIST
-            viewModel.sortTracks(order, direction)
-            popupWindow.dismiss()
-        }
-        btnSortAlbum.setOnClickListener {
-            order = PlaybackViewModel.TrackSortOrder.ALBUM
+            setGrouping(TrackGrouping.NONE)
             viewModel.sortTracks(order, direction)
             popupWindow.dismiss()
         }
         btnSortRecentlyPlayed.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.RECENTLY_PLAYED
+            setGrouping(TrackGrouping.NONE)
+            viewModel.sortTracks(order, direction)
+            popupWindow.dismiss()
+        }
+        btnSortArtist.setOnClickListener {
+            order = PlaybackViewModel.TrackSortOrder.ARTIST
+            setGrouping(TrackGrouping.ARTIST)
+            viewModel.sortTracks(order, direction)
+            popupWindow.dismiss()
+        }
+        btnSortAlbum.setOnClickListener {
+            order = PlaybackViewModel.TrackSortOrder.ALBUM
+            setGrouping(TrackGrouping.ALBUM)
             viewModel.sortTracks(order, direction)
             popupWindow.dismiss()
         }
@@ -723,16 +915,19 @@ class TracksFragment : Fragment(), BackPressHandler {
         // first are two separate choices, so the arrow buttons do not fight them.
         btnSortYearNewest.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.YEAR_NEWEST
+            setGrouping(TrackGrouping.YEAR_NEWEST)
             viewModel.sortTracks(order, PlaybackViewModel.SortDirection.DESCENDING)
             popupWindow.dismiss()
         }
         btnSortYearOldest.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.YEAR_OLDEST
+            setGrouping(TrackGrouping.YEAR_OLDEST)
             viewModel.sortTracks(order, PlaybackViewModel.SortDirection.ASCENDING)
             popupWindow.dismiss()
         }
         btnSortGenre.setOnClickListener {
             order = PlaybackViewModel.TrackSortOrder.GENRE
+            setGrouping(TrackGrouping.GENRE)
             viewModel.sortTracks(order, direction)
             popupWindow.dismiss()
         }
@@ -797,6 +992,12 @@ class TracksFragment : Fragment(), BackPressHandler {
         fabShuffleAll = null
         fabGoToTop = null
         layoutShimmer = null
+        chipRow = null
+        chipRowScroll = null
+        tvStickyGroup = null
+        groupAnchors = IntArray(0)
+        groupHeaders = emptyList()
+        lastGroupSignature = ""
         trackAdapter = null
         super.onDestroyView()
     }

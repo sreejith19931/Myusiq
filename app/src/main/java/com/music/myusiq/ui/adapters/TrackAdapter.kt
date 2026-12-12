@@ -43,6 +43,11 @@ data class TrackUiModel(
     val isSelected: Boolean = false,
     val progress: Float = 0f,
     val artworkSignature: Long = 0L,
+    /**
+     * When this is set the row is a section header, not a track. The text is
+     * already complete ("1999 · 42 tracks"), so the bind is a single setText.
+     */
+    val sectionHeader: String? = null,
 )
 
 class TrackAdapter(
@@ -51,7 +56,12 @@ class TrackAdapter(
     private val onTrackLongClicked: ((Song) -> Unit)? = null,
     private val onOptionSelected: ((Song, itemId: Int) -> Unit)? = null,
     private val menuCustomizer: ((Song, Menu) -> Unit)? = null,
-) : ListAdapter<TrackUiModel, TrackAdapter.TrackViewHolder>(TrackDiffCallback()), android.widget.SectionIndexer {
+) : ListAdapter<TrackUiModel, RecyclerView.ViewHolder>(TrackDiffCallback()), android.widget.SectionIndexer {
+
+    private companion object {
+        const val VIEW_TYPE_TRACK = 0
+        const val VIEW_TYPE_SECTION = 1
+    }
 
     var onOrderChangedListener: ((List<Song>) -> Unit)? = null
     private var sectionPositions = ArrayList<Int>()
@@ -71,6 +81,8 @@ class TrackAdapter(
         val sections = ArrayList<String>()
         val positions = ArrayList<Int>()
         for (i in list.indices) {
+            // Section headers are not part of the A-Z index.
+            if (list[i].sectionHeader != null) continue
             val title = list[i].song.title.trim()
             val section = if (title.isNotEmpty()) title.first().uppercaseChar().toString() else "#"
             if (!sections.contains(section)) {
@@ -99,23 +111,35 @@ class TrackAdapter(
         return 0
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TrackViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_track, parent, false)
-        return TrackViewHolder(view)
+    override fun getItemViewType(position: Int): Int =
+        if (getItem(position).sectionHeader != null) VIEW_TYPE_SECTION else VIEW_TYPE_TRACK
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == VIEW_TYPE_SECTION) {
+            SectionHeaderViewHolder(inflater.inflate(R.layout.item_track_section_header, parent, false))
+        } else {
+            TrackViewHolder(inflater.inflate(R.layout.item_track, parent, false))
+        }
     }
 
-    override fun onBindViewHolder(holder: TrackViewHolder, position: Int, payloads: MutableList<Any>) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (holder is SectionHeaderViewHolder) {
+            holder.bind(getItem(position))
+            return
+        }
+        val trackHolder = holder as? TrackViewHolder ?: return
         if (payloads.isNotEmpty()) {
             val model = getItem(position)
             var handled = false
             for (payload in payloads) {
                 if (payload is Float) {
-                    holder.updateProgress(payload)
+                    trackHolder.updateProgress(payload)
                     handled = true
                 } else if (payload is Set<*>) {
-                    if (payload.contains("PAYLOAD_SELECTED")) holder.updateSelectionState(model)
-                    if (payload.contains("PAYLOAD_FAVORITE")) holder.updateFavoriteState(model)
-                    if (payload.contains("PAYLOAD_ACTIVE") || payload.contains("PAYLOAD_PLAYING") || payload.contains("PAYLOAD_PROGRESS")) holder.updatePlaybackState(model, isQueueMode)
+                    if (payload.contains("PAYLOAD_SELECTED")) trackHolder.updateSelectionState(model)
+                    if (payload.contains("PAYLOAD_FAVORITE")) trackHolder.updateFavoriteState(model)
+                    if (payload.contains("PAYLOAD_ACTIVE") || payload.contains("PAYLOAD_PLAYING") || payload.contains("PAYLOAD_PROGRESS")) trackHolder.updatePlaybackState(model, isQueueMode)
                     handled = true
                 }
             }
@@ -127,18 +151,31 @@ class TrackAdapter(
         }
     }
 
-    override fun onBindViewHolder(holder: TrackViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val model = getItem(position)
-        holder.bind(model, isQueueMode, model.artworkSignature, onTrackClicked, onTrackLongClicked, onOptionSelected, menuCustomizer)
+        when (holder) {
+            is SectionHeaderViewHolder -> holder.bind(model)
+            is TrackViewHolder -> holder.bind(model, isQueueMode, model.artworkSignature, onTrackClicked, onTrackLongClicked, onOptionSelected, menuCustomizer)
+        }
     }
 
-    override fun onViewRecycled(holder: TrackViewHolder) {
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         super.onViewRecycled(holder)
-        val context = holder.itemView.context
+        val trackHolder = holder as? TrackViewHolder ?: return
+        val context = trackHolder.itemView.context
         if (!context.isActivityDestroyed()) {
-            Glide.with(context).clear(holder.ivTrackArt)
+            Glide.with(context).clear(trackHolder.ivTrackArt)
         }
-        holder.stopVisualizerAnimation()
+        trackHolder.stopVisualizerAnimation()
+    }
+
+    /** One setText per header; the label and the count are already formatted. */
+    class SectionHeaderViewHolder(view: View) : RecyclerView.ViewHolder(view) {
+        private val tvSectionHeader: TextView = view.findViewById(R.id.tvSectionHeader)
+
+        fun bind(model: TrackUiModel) {
+            tvSectionHeader.text = model.sectionHeader.orEmpty()
+        }
     }
 
     class TrackViewHolder(view: View) : RecyclerView.ViewHolder(view) {
@@ -446,7 +483,9 @@ class TrackAdapter(
 
     class TrackDiffCallback : DiffUtil.ItemCallback<TrackUiModel>() {
         override fun areItemsTheSame(oldItem: TrackUiModel, newItem: TrackUiModel): Boolean {
-            return oldItem.song.id == newItem.song.id
+            // A header shares its first song's id, so the header flag must match too.
+            return oldItem.song.id == newItem.song.id &&
+                (oldItem.sectionHeader == null) == (newItem.sectionHeader == null)
         }
 
         override fun areContentsTheSame(oldItem: TrackUiModel, newItem: TrackUiModel): Boolean {

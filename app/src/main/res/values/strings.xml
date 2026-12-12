@@ -655,4 +655,15 @@
         <item>Play installs update through Google Play. The GitHub build checks releases. Both keep the same name and signing key.</item>
         <item>हिन्दी, தமிழ் and മലയാളം now cover every string, including this list.</item>
     </string-array>
+
+    <!-- Grouped list on the Tracks page: one header per section, with a count. -->
+    <string name="sort_songs">Songs</string>
+    <string name="track_group_unknown">Unknown</string>
+    <string name="track_group_unknown_artist">Unknown artist</string>
+    <string name="track_group_unknown_album">Unknown album</string>
+    <plurals name="track_group_header">
+        <item quantity="one">%1$s · %2$d track</item>
+        <item quantity="other">%1$s · %2$d tracks</item>
+    </plurals>
+
 </resources>

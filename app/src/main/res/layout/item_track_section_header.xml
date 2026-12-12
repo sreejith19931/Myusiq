@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One section header in the grouped Tracks list: "1999 · 42 tracks". -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/tvSectionHeader"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="8dp"
+    android:paddingEnd="8dp"
+    android:paddingTop="18dp"
+    android:paddingBottom="6dp"
+    android:textSize="13sp"
+    android:textStyle="bold"
+    android:letterSpacing="0.04"
+    android:textColor="?attr/colorPrimary"
+    android:maxLines="1"
+    android:ellipsize="end"
+    tools:text="1999 · 42 tracks" />

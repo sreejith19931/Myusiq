@@ -67,7 +67,7 @@
             android:layout_marginVertical="2dp"
             android:background="?attr/colorOutlineVariant"/>
 
-        <TextView android:id="@+id/btnSortName" android:layout_width="match_parent" android:layout_height="36dp" android:text="@string/sort_alphabetical" android:gravity="center_vertical" android:paddingHorizontal="6dp" android:textSize="13sp" android:textColor="?attr/colorOnSurface" />
+        <TextView android:id="@+id/btnSortName" android:layout_width="match_parent" android:layout_height="36dp" android:text="@string/sort_songs" android:gravity="center_vertical" android:paddingHorizontal="6dp" android:textSize="13sp" android:textColor="?attr/colorOnSurface" />
         <TextView android:id="@+id/btnSortDate" android:layout_width="match_parent" android:layout_height="36dp" android:text="@string/recently_added" android:gravity="center_vertical" android:paddingHorizontal="6dp" android:textSize="13sp" android:textColor="?attr/colorOnSurface" />
         <TextView android:id="@+id/btnSortSize" android:layout_width="match_parent" android:layout_height="36dp" android:text="@string/sort_file_size" android:gravity="center_vertical" android:paddingHorizontal="6dp" android:textSize="13sp" android:textColor="?attr/colorOnSurface" />
         <TextView android:id="@+id/btnSortPopular" android:layout_width="match_parent" android:layout_height="36dp" android:text="@string/most_popular" android:gravity="center_vertical" android:paddingHorizontal="6dp" android:textSize="13sp" android:textColor="?attr/colorOnSurface" />

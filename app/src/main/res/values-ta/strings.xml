@@ -654,4 +654,15 @@
         <item>Play நிறுவல்கள் Google Play வழியாகப் புதுப்பிக்கப்படும். GitHub பதிப்பு வெளியீடுகளைச் சரிபார்க்கும். இரண்டிற்கும் ஒரே பெயரும் கையொப்ப விசையும்.</item>
         <item>हिन्दी, தமிழ், മലയാളം இப்போது ஒவ்வொரு சரத்தையும் உள்ளடக்குகின்றன, இந்தப் பட்டியல் உட்பட.</item>
     </string-array>
+
+    <!-- பாடல் பட்டியல், பிரிவுத் தலைப்புகளுடன் -->
+    <string name="sort_songs">பாடல்கள்</string>
+    <string name="track_group_unknown">தெரியாதது</string>
+    <string name="track_group_unknown_artist">தெரியாத கலைஞர்</string>
+    <string name="track_group_unknown_album">தெரியாத ஆல்பம்</string>
+    <plurals name="track_group_header">
+        <item quantity="one">%1$s · %2$d பாடல்</item>
+        <item quantity="other">%1$s · %2$d பாடல்கள்</item>
+    </plurals>
+
 </resources>
