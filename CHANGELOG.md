@@ -8,12 +8,14 @@ All notable changes to this project will be documented in this file.
 - **Year and genre in the lists and in search**: the song list, the album list and search now read the year and the genre from the file tag first, then from MediaStore, then from the file and folder names, so a real release year and a normalised genre show instead of "Unknown".
 - **Group and sort by year or genre**: tracks can be grouped by year, genre, artist or album, and albums can be sorted by year and genre. The grouping popup has one entry per grouping, and the arrow picks the direction.
 - **The Janitor reads the file before the cloud**: a year and a genre that the file already carries win over an online match, so a correct local tag is not replaced by a guess.
+- **One button fixes every field**: the Janitor's separate year and genre fixes are now one "Fix metadata" action. It fills title, artist, album, year, genre and cover art in one pass per track, from the file's own tags first, then the file and folder names, then the online match. A field stays empty when no source has a value, and "Unknown" or "0" is never written. Each review row says what changed and what is still missing, and the run reports how many tracks were fixed, skipped and failed and can be stopped.
 
 ### Fixed
 - **A tag edit can no longer damage a song**: the tags are written into a temp copy beside the file, read back from disk, and only then swapped in. A failed write or a failed swap leaves the original untouched, and the app says which file did not save instead of reporting success.
 - **Clearing lyrics keeps your files**: "Clear all lyrics" deletes only the `.lrc` files this app wrote, never a `.txt` file and never a lyric file from another source. It shows the count and the folders before it deletes anything, and the count afterwards.
 - **A file move must prove itself**: a rename counts only when the new path holds the bytes and the old path is gone, and a cross-volume move copies and verifies. A failed move keeps the old name and says so, and a rename that came before a failed tag write is undone.
 - **The update download cannot stay stuck**: a failed download retries once, says plainly that it failed, and every update dialog has a Close button.
+- **A grouped track list no longer scrolls over its own header**: the chip row and the current section label are one short bar above the list, with a solid background, so a track row passes under it instead of over it. A chip tap lands with that section's header fully visible, and the chip of the current section is marked.
 
 ## [1.9.1] - 2026-12-12
 
