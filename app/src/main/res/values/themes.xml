@@ -8,37 +8,6 @@
         <item name="android:windowTranslucentStatus">false</item>
         <item name="android:windowTranslucentNavigation">false</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
-        <item name="colorPrimary">#0B57D0</item>
-        <item name="colorOnPrimary">@color/white</item>
-        <item name="colorPrimaryContainer">#D6E2FF</item>
-        <item name="colorOnPrimaryContainer">#0A2A66</item>
-        <item name="colorSecondary">#5A5A66</item>
-        <item name="colorOnSecondary">@color/white</item>
-        <item name="colorSecondaryContainer">#E9E9EC</item>
-        <item name="colorOnSecondaryContainer">#1B1B1E</item>
-        <item name="colorTertiary">#565669</item>
-        <item name="colorOnTertiary">@color/white</item>
-        <item name="colorTertiaryContainer">#E9E9EC</item>
-        <item name="colorOnTertiaryContainer">#1B1B1E</item>
-        <item name="colorError">#B3261E</item>
-        <item name="colorOnError">@color/white</item>
-        <item name="colorErrorContainer">#F9DEDC</item>
-        <item name="colorOnErrorContainer">#410E0B</item>
-        <item name="colorSurface">#FFFFFF</item>
-        <item name="colorOnSurface">#1A1A1A</item>
-        <item name="colorSurfaceVariant">#E9E9E9</item>
-        <item name="colorOnSurfaceVariant">#4A4A4A</item>
-        <item name="colorSurfaceContainer">#F5F5F5</item>
-        <item name="colorSurfaceContainerLow">#FAFAFA</item>
-        <item name="colorSurfaceContainerHigh">#EFEFEF</item>
-        <item name="colorSurfaceContainerHighest">#E9E9E9</item>
-        <item name="android:colorBackground">#FFFFFF</item>
-        <item name="colorOnBackground">#1A1A1A</item>
-        <item name="colorOutline">#7A7A7A</item>
-        <item name="colorOutlineVariant">#C8C8C8</item>
-        <!-- No primary tint on raised surfaces: it turned the bottom bar
-             and the cards the colour of the accent. Dark mode keeps its own. -->
-        <item name="elevationOverlayEnabled">false</item>
     </style>
 
     <style name="Theme.App.Starting" parent="Theme.SplashScreen">

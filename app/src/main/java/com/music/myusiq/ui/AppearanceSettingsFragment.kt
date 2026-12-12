@@ -159,6 +159,12 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 viewLifecycleOwner.lifecycleScope.launch {
                     themeManager.saveThemeMode(selection)
                     themeManager.applyThemeMode(selection)
+                    // The activity declares uiMode in configChanges so a phone
+                    // switch repaints in place. That also stops AppCompat from
+                    // rebuilding the screen for a choice made here, so the
+                    // screen is rebuilt here instead: the widgets must take
+                    // the new theme, not the old one.
+                    activity?.recreate()
                 }
             }
         }

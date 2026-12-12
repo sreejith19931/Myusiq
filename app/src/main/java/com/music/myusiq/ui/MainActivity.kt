@@ -1,5 +1,6 @@
 package com.music.myusiq.ui
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.SharedPreferences
@@ -73,10 +74,7 @@ import kotlinx.coroutines.flow.first
 import com.music.myusiq.R
 import com.music.myusiq.MainApplication
 import com.music.myusiq.ui.adapters.RecapAdapter
-import com.music.myusiq.ui.theme.PlatformThemeReader
-import com.music.myusiq.ui.theme.SystemSurfaceApplier
-import com.music.myusiq.ui.theme.SystemSurfaceResolver
-import com.music.myusiq.ui.theme.SystemSurfaces
+import com.google.android.material.color.DynamicColors
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.*
 import kotlin.math.abs
@@ -109,9 +107,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var isNavigating = false
     private var exitConfirmJob: Job? = null
     private var overlayHideRunnable: Runnable? = null
-
-    /** The phone's own colours while the theme choice is System, else null. */
-    private var systemSurfaces: SystemSurfaces? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
@@ -176,64 +171,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     /**
-     * With the theme choice on System, the page, the cards, the bars and the
-     * text take the phone's own colours. The values are read from the platform
-     * theme, not from the wallpaper, so a pink wallpaper cannot tint the app.
-     * A failed read keeps the app's neutral colours.
-     */
-    private fun applySystemSurfaces() {
-        val mode = sharedPreferences.getString("cached_theme_mode", "system") ?: "system"
-        if (mode != "system") {
-            systemSurfaces = null
-            return
-        }
-        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val target = SystemSurfaceResolver.resolve(mode, dark, PlatformThemeReader.read(this, dark))
-        val previous = systemSurfaces
-        systemSurfaces = target
-        SystemSurfaceApplier.apply(window.decorView, target, previous)
-        // The player keeps its album-art wash in the dark theme only. After a
-        // switch to light, drop it so the page and the mini player take the
-        // phone's own light colour instead of a pastel of the cover.
-        if (!dark && previous != null) {
-            (supportFragmentManager.findFragmentByTag("TAB_PLAYER") as? PlayerFragment)
-                ?.resetAdaptiveColors()
-        }
-        refreshMiniPlayerTint()
-    }
-
-    private fun installSystemSurfaces() {
-        applySystemSurfaces()
-        supportFragmentManager.registerFragmentLifecycleCallbacks(
-            object : FragmentManager.FragmentLifecycleCallbacks() {
-                override fun onFragmentViewCreated(
-                    fm: FragmentManager,
-                    f: Fragment,
-                    v: View,
-                    savedInstanceState: Bundle?,
-                ) {
-                    systemSurfaces?.let { SystemSurfaceApplier.apply(v, it) }
-                }
-
-                override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
-                    val target = systemSurfaces ?: return
-                    if (f is androidx.fragment.app.DialogFragment) {
-                        f.dialog?.let { SystemSurfaceApplier.tintDialog(it, target) }
-                    }
-                }
-            },
-            true,
-        )
-    }
-
-    /**
-     * The phone switched between light and dark. The activity is not recreated:
-     * the new colours are read and painted over the views that are on screen.
+     * The phone switched between light and dark. With the theme choice on
+     * System the phone's own palette changes with it, so the screen is built
+     * again on that palette.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        applySystemSurfaces()
+        val mode = sharedPreferences.getString("cached_theme_mode", "system") ?: "system"
+        if (mode == "system") recreate()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -263,6 +208,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         super.onCreate(savedInstanceState)
 
+        // With the theme choice on System the whole screen takes the phone's
+        // own Material theme: its page, its cards, its text and its accent.
+        // Light and Dark keep the Material light and dark themes instead.
+        if (cachedMode == "system") {
+            DynamicColors.applyToActivityIfAvailable(this)
+        }
+
         themeSettingsManager = ThemeSettingsManager(this)
         themeManager = ThemeManager(this)
         permissionManager = PermissionManager(this)
@@ -286,7 +238,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         setContentView(R.layout.activity_main)
 
-        installSystemSurfaces()
         setupUI()
         setupViewModelObservers()
         viewModel.bindToPlaybackService(this)
@@ -385,7 +336,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     private fun showPermissionDeniedNotice(permission: String, messageRes: Int) {
         val askAgain = permissionManager.canAskAgain(permission)
-        val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        val builder = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.permission_needed_title)
             .setMessage(messageRes)
             .setNegativeButton(R.string.cancel, null)
@@ -403,8 +354,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     fun refreshMiniPlayerTint() {
         if (!::miniPlayerBar.isInitialized) return
-        val themeSurface = systemSurfaces?.surface
-            ?: ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
+        val themeSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
         val tint = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
         miniPlayerBar.background?.mutate()?.setTint(tint)
     }
@@ -417,8 +367,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun miniPlayerTint(themeSurface: Int, adaptive: Int?): Int {
         // The page colour always resolves, so it says which theme is on screen,
         // and the bar takes it in the light theme so no album-art cast is left.
-        val page = systemSurfaces?.background
-            ?: ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
+        val page = ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
         val isLight = ColorUtils.calculateLuminance(page) > 0.5
         return if (isLight) page else (adaptive ?: themeSurface)
     }
@@ -696,11 +645,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 launch { viewModel.currentBgColor.collectLatest { color -> 
                     // With the theme choice on System, the phone's own surface
                     // and page colours stand in for the app theme's.
-                    val themeSurface = systemSurfaces?.surface
-                        ?: ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
-                    val pageColor = systemSurfaces?.background ?: themeSurface
-                    val themePrimary = systemSurfaces?.accent
-                        ?: ThemeUtils.getThemeColor(this@MainActivity, androidx.appcompat.R.attr.colorPrimary)
+                    val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
+                    val pageColor = themeSurface
+                    val themePrimary = ThemeUtils.getThemeColor(this@MainActivity, androidx.appcompat.R.attr.colorPrimary)
                     
                     val adaptiveColor = miniPlayerTint(themeSurface, color)
 
@@ -1072,7 +1019,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         // A tag write on a slow card used to lock the screen: the dialog could
         // not be closed with back or a button. Cancel now stops the work.
-        bulkUpdateDialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        bulkUpdateDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.bulk_update_dialog_title)
             .setView(layout)
             .setCancelable(true)
