@@ -657,6 +657,7 @@
 
     <!-- ട്രാക്ക് പട്ടിക, വിഭാഗ തലക്കെട്ടുകളോടെ -->
     <string name="sort_songs">ഗാനങ്ങൾ</string>
+    <string name="sort_year">വർഷം</string>
     <string name="track_group_unknown">അജ്ഞാതം</string>
     <string name="track_group_unknown_artist">അജ്ഞാത കലാകാരൻ</string>
     <string name="track_group_unknown_album">അജ്ഞാത ആൽബം</string>

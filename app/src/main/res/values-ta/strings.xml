@@ -657,6 +657,7 @@
 
     <!-- பாடல் பட்டியல், பிரிவுத் தலைப்புகளுடன் -->
     <string name="sort_songs">பாடல்கள்</string>
+    <string name="sort_year">ஆண்டு</string>
     <string name="track_group_unknown">தெரியாதது</string>
     <string name="track_group_unknown_artist">தெரியாத கலைஞர்</string>
     <string name="track_group_unknown_album">தெரியாத ஆல்பம்</string>

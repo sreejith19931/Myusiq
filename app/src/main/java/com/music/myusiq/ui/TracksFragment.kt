@@ -91,6 +91,7 @@ class TracksFragment : Fragment(), BackPressHandler {
     private companion object {
         const val UI_PREFS = "ui_prefs"
         const val KEY_GROUPING = "tracks_grouping"
+        const val KEY_GROUPING_DIRECTION = "tracks_grouping_direction"
     }
 
     override fun onBackPressed(): Boolean {
@@ -151,9 +152,19 @@ class TracksFragment : Fragment(), BackPressHandler {
         val savedGrouping = requireContext()
             .getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
             .getString(KEY_GROUPING, null)
+        val prefs = requireContext().getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
         grouping = savedGrouping
+            // A saved "YEAR_NEWEST" or "YEAR_OLDEST" from the first build still works.
             ?.let { runCatching { TrackGrouping.valueOf(it) }.getOrNull() }
-            ?: TrackGrouping.NONE
+            ?: when (savedGrouping) {
+                "YEAR_NEWEST", "YEAR_OLDEST" -> TrackGrouping.YEAR
+                else -> TrackGrouping.NONE
+            }
+        if (grouping.isGrouped) {
+            prefs.getString(KEY_GROUPING_DIRECTION, null)
+                ?.let { runCatching { PlaybackViewModel.SortDirection.valueOf(it) }.getOrNull() }
+                ?.let { viewModel.currentSortDirection = it }
+        }
 
         setupRecyclerView()
         setupObservers()
@@ -434,8 +445,11 @@ class TracksFragment : Fragment(), BackPressHandler {
         latestUiModels = uiModels
         val mode = grouping
         val songs = uiModels.map { it.song }
+        // The sort arrow decides the direction of the sections and of the
+        // tracks inside each one; the unknown section always stays last.
+        val descending = viewModel.currentSortDirection == PlaybackViewModel.SortDirection.DESCENDING
         val groups = if (mode.isGrouped && songs.isNotEmpty()) {
-            withContext(Dispatchers.Default) { LibraryGrouping.group(songs, mode) }
+            withContext(Dispatchers.Default) { LibraryGrouping.group(songs, mode, descending) }
         } else {
             emptyList()
         }
@@ -568,10 +582,22 @@ class TracksFragment : Fragment(), BackPressHandler {
     }
 
     private fun setGrouping(mode: TrackGrouping) {
-        if (grouping == mode) return
+        if (grouping == mode) {
+            // Same choice, new direction: rebuild the sections at once.
+            viewLifecycleOwner.lifecycleScope.launch { renderList(latestUiModels) }
+            return
+        }
         grouping = mode
         requireContext().getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
             .edit().putString(KEY_GROUPING, mode.name).apply()
+        viewLifecycleOwner.lifecycleScope.launch { renderList(latestUiModels) }
+    }
+
+    /** The arrow flips the sections, so it is saved with the grouping choice. */
+    private fun onDirectionChanged(direction: PlaybackViewModel.SortDirection) {
+        requireContext().getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_GROUPING_DIRECTION, direction.name).apply()
+        if (!grouping.isGrouped) return
         viewLifecycleOwner.lifecycleScope.launch { renderList(latestUiModels) }
     }
 
@@ -850,8 +876,9 @@ class TracksFragment : Fragment(), BackPressHandler {
             styleSortOptionItem(btnSortRecentlyPlayed, flat && order == PlaybackViewModel.TrackSortOrder.RECENTLY_PLAYED)
             styleSortOptionItem(btnSortArtist, rowFor(TrackGrouping.ARTIST, PlaybackViewModel.TrackSortOrder.ARTIST))
             styleSortOptionItem(btnSortAlbum, rowFor(TrackGrouping.ALBUM, PlaybackViewModel.TrackSortOrder.ALBUM))
-            styleSortOptionItem(btnSortYearNewest, rowFor(TrackGrouping.YEAR_NEWEST, PlaybackViewModel.TrackSortOrder.YEAR_NEWEST))
-            styleSortOptionItem(btnSortYearOldest, rowFor(TrackGrouping.YEAR_OLDEST, PlaybackViewModel.TrackSortOrder.YEAR_OLDEST))
+            // One year row: the arrow buttons decide newest or oldest first.
+            styleSortOptionItem(btnSortYearNewest, rowFor(TrackGrouping.YEAR, PlaybackViewModel.TrackSortOrder.YEAR_NEWEST))
+            btnSortYearOldest.visibility = View.GONE
             styleSortOptionItem(btnSortGenre, rowFor(TrackGrouping.GENRE, PlaybackViewModel.TrackSortOrder.GENRE))
         }
 
@@ -859,14 +886,18 @@ class TracksFragment : Fragment(), BackPressHandler {
 
         btnAsc.setOnClickListener {
             direction = PlaybackViewModel.SortDirection.ASCENDING
+            if (grouping == TrackGrouping.YEAR) order = PlaybackViewModel.TrackSortOrder.YEAR_OLDEST
             updateUI()
             viewModel.sortTracks(order, direction)
+            onDirectionChanged(direction)
         }
 
         btnDesc.setOnClickListener {
             direction = PlaybackViewModel.SortDirection.DESCENDING
+            if (grouping == TrackGrouping.YEAR) order = PlaybackViewModel.TrackSortOrder.YEAR_NEWEST
             updateUI()
             viewModel.sortTracks(order, direction)
+            onDirectionChanged(direction)
         }
 
         btnSortName.setOnClickListener {
@@ -914,15 +945,21 @@ class TracksFragment : Fragment(), BackPressHandler {
         // The year pairs carry their own direction: newest first and oldest
         // first are two separate choices, so the arrow buttons do not fight them.
         btnSortYearNewest.setOnClickListener {
+            // Year starts with the newest first; the arrow flips it to oldest.
+            direction = PlaybackViewModel.SortDirection.DESCENDING
             order = PlaybackViewModel.TrackSortOrder.YEAR_NEWEST
-            setGrouping(TrackGrouping.YEAR_NEWEST)
-            viewModel.sortTracks(order, PlaybackViewModel.SortDirection.DESCENDING)
+            setGrouping(TrackGrouping.YEAR)
+            viewModel.sortTracks(order, direction)
+            onDirectionChanged(direction)
             popupWindow.dismiss()
         }
         btnSortYearOldest.setOnClickListener {
+            // Kept for older layouts; the row is hidden, the arrow sets this.
+            direction = PlaybackViewModel.SortDirection.ASCENDING
             order = PlaybackViewModel.TrackSortOrder.YEAR_OLDEST
-            setGrouping(TrackGrouping.YEAR_OLDEST)
-            viewModel.sortTracks(order, PlaybackViewModel.SortDirection.ASCENDING)
+            setGrouping(TrackGrouping.YEAR)
+            viewModel.sortTracks(order, direction)
+            onDirectionChanged(direction)
             popupWindow.dismiss()
         }
         btnSortGenre.setOnClickListener {

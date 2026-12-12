@@ -658,6 +658,7 @@
 
     <!-- Grouped list on the Tracks page: one header per section, with a count. -->
     <string name="sort_songs">Songs</string>
+    <string name="sort_year">Year</string>
     <string name="track_group_unknown">Unknown</string>
     <string name="track_group_unknown_artist">Unknown artist</string>
     <string name="track_group_unknown_album">Unknown album</string>

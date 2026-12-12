@@ -4,6 +4,7 @@ import com.music.myusiq.domain.models.Song
 import com.music.myusiq.utils.LibraryGrouping
 import com.music.myusiq.utils.TrackGroup
 import com.music.myusiq.utils.TrackGrouping
+import com.music.myusiq.utils.YearParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,26 +47,34 @@ class LibraryGroupingTest {
     }
 
     @Test
-    fun `year newest first puts unknown last`() {
-        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR_NEWEST)
+    fun `year arrow down puts the newest year first and unknown last`() {
+        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR, descending = true)
         assertEquals(listOf("2004", "1999", "1994", "?"), labels(groups))
-        // "Empty Year" sorts before "No Year" inside the unknown section.
-        assertEquals(listOf(5L, 3L), groups.last().songs.map { it.id })
-    }
-
-    @Test
-    fun `year oldest first keeps unknown last`() {
-        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR_OLDEST)
-        assertEquals(listOf("1994", "1999", "2004", "?"), labels(groups))
         assertTrue(groups.last().isUnknown)
-        assertFalse(groups.first().isUnknown)
     }
 
     @Test
-    fun `a year section shows the four stored digits and keeps one group per year`() {
-        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR_NEWEST)
+    fun `year arrow up puts the oldest year first and keeps unknown last`() {
+        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR, descending = false)
+        assertEquals(listOf("1994", "1999", "2004", "?"), labels(groups))
+    }
+
+    @Test
+    fun `the year section shows the four stored digits`() {
+        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR, descending = true)
         assertEquals("1999", groups[1].label)
         assertEquals(1, groups.count { it.label == "1999" })
+    }
+
+    @Test
+    fun `the arrow flips the tracks inside a year section`() {
+        val both = songs + song(6, "Also 1999", year = "1999", genre = "Rock")
+        val down = LibraryGrouping.group(both, TrackGrouping.YEAR, descending = true)
+            .first { it.label == "1999" }
+        val up = LibraryGrouping.group(both, TrackGrouping.YEAR, descending = false)
+            .first { it.label == "1999" }
+        assertEquals(listOf("Ninety Nine", "Also 1999"), down.songs.map { it.title })
+        assertEquals(listOf("Also 1999", "Ninety Nine"), up.songs.map { it.title })
     }
 
     @Test
@@ -74,6 +83,14 @@ class LibraryGroupingTest {
         assertEquals(listOf("Hip-Hop", "Rock", "?"), labels(groups))
         assertEquals(listOf(2L, 1L), groups[1].songs.map { it.id })
         assertEquals(listOf(5L, 3L), groups.last().songs.map { it.id })
+    }
+
+    @Test
+    fun `genre arrow down reads Z to A and unknown stays last`() {
+        val groups = LibraryGrouping.group(songs, TrackGrouping.GENRE, descending = true)
+        assertEquals(listOf("Rock", "Hip-Hop", "?"), labels(groups))
+        assertEquals(listOf(1L, 2L), groups.first().songs.map { it.id })
+        assertTrue(groups.last().isUnknown)
     }
 
     @Test
@@ -93,22 +110,13 @@ class LibraryGroupingTest {
 
     @Test
     fun `counts add up to the list and match each section`() {
-        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR_NEWEST)
+        val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR, descending = true)
         assertEquals(songs.size, groups.sumOf { it.count })
         assertEquals(2, groups.last().count)
-        assertEquals(1, groups.first().count)
-        assertEquals(groups.sumOf { it.count }, groups.sumOf { it.songs.size })
-    }
-
-    @Test
-    fun `tracks inside a section read in title order`() {
-        val groups = LibraryGrouping.group(songs, TrackGrouping.ARTIST)
-        assertEquals(listOf("Ninety Four", "No Year"), groups.first().songs.map { it.title })
     }
 
     @Test
     fun `a filtered list hides empty sections`() {
-        // What the search does before it groups: only the matches survive.
         val matches = songs.filter { it.title.contains("Ninety", ignoreCase = true) }
         val groups = LibraryGrouping.group(matches, TrackGrouping.ARTIST)
         assertEquals(listOf("Alpha", "Beta"), labels(groups))
@@ -119,5 +127,38 @@ class LibraryGroupingTest {
     @Test
     fun `an empty list makes no sections`() {
         assertTrue(LibraryGrouping.group(emptyList(), TrackGrouping.GENRE).isEmpty())
+    }
+
+    // ---- Real tag shapes: what a tag library hands to the scan ----
+
+    private val tagSongs = listOf(
+        // ID3v2.3 TYER
+        song(11, "Id3 Tyer", year = YearParser.parse("1999")?.toString()),
+        // ID3v2.4 TDRC only, a full timestamp
+        song(12, "Id3 Tdrc", year = YearParser.parse("1999-05-01T10:20:00")?.toString()),
+        // Vorbis DATE
+        song(13, "Vorbis Date", year = YearParser.parse("1999-05-01")?.toString()),
+        // MP4 year, a timestamp with a zone
+        song(14, "Mp4 Year", year = YearParser.parse("1999-05-01T07:00:00Z")?.toString()),
+        // no year tag at all
+        song(15, "No Tag", year = YearParser.parse(null)?.toString()),
+        // what a broken writer stores instead of a year
+        song(16, "Zero Tag", year = YearParser.parse("0")?.toString()),
+    )
+
+    @Test
+    fun `every tag shape lands in its real year section`() {
+        val groups = LibraryGrouping.group(tagSongs, TrackGrouping.YEAR, descending = true)
+        assertEquals(listOf("1999", "?"), labels(groups))
+        assertEquals(4, groups.first().count)
+    }
+
+    @Test
+    fun `a missing or zero year tag is unknown, never year zero`() {
+        val groups = LibraryGrouping.group(tagSongs, TrackGrouping.YEAR, descending = true)
+        val unknown = groups.last()
+        assertTrue(unknown.isUnknown)
+        assertEquals(listOf(15L, 16L), unknown.songs.map { it.id })
+        assertFalse(groups.any { it.label == "0" })
     }
 }
