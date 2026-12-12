@@ -120,7 +120,7 @@ fun WearNowPlayingScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.62f))
+                    .background(Color.Black.copy(alpha = 0.5f))
             )
         }
 
@@ -161,19 +161,6 @@ fun WearNowPlayingScreen(
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp)
                 )
-            }
-
-            if (artwork != null) {
-                item {
-                    Image(
-                        bitmap = artwork!!.asImageBitmap(),
-                        contentDescription = stringResource(R.string.cd_album_artwork),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                    )
-                }
             }
 
             if (durationMs > 0) {
