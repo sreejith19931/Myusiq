@@ -666,4 +666,12 @@
         <item quantity="other">%1$s · %2$d பாடல்கள்</item>
     </plurals>
 
+    <string name="tag_write_failed_file">%1$s கோப்பில் குறிச்சொற்கள் சேமிக்கப்படவில்லை. கோப்பு மாற்றப்படவில்லை.</string>
+    <string name="move_failed_file">%1$s ஐ நகர்த்த முடியவில்லை. பழைய பெயரே தொடரும்.</string>
+    <string name="clear_all_lyrics_plan_message">%2$s இல் %1$d பாடல் கோப்புகள் நீக்கப்படும். செயலி உருவாக்காத கோப்புகள் இருக்கும்.</string>
+    <string name="local_lyrics_cleared_count">%1$d பாடல் கோப்புகள் நீக்கப்பட்டன.</string>
+    <string name="update_failed_message">புதுப்பிப்பு பதிவிறங்கவில்லை. இணைப்பைச் சரிபார்த்து மீண்டும் முயலவும்.</string>
+    <string name="update_retry">மீண்டும் முயலவும்</string>
+    <string name="update_downloading_title">புதுப்பிப்பு பதிவிறக்கம்</string>
+    <string name="update_downloading_message">புதுப்பிப்பு பின்னணியில் பதிவிறங்குகிறது. இதை மூடலாம். கோப்பு தயாரானதும் நிறுவி திறக்கும்.</string>
 </resources>

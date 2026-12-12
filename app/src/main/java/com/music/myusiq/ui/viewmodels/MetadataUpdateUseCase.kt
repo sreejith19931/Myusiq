@@ -20,7 +20,10 @@ import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.domain.models.Song
 import com.music.myusiq.domain.models.SongOverride
 import com.music.myusiq.utils.CloudMetadataResolver
+import com.music.myusiq.utils.FileMover
 import com.music.myusiq.utils.FileTagEditor
+import com.music.myusiq.utils.LyricsFileRegistry
+import com.music.myusiq.utils.MoveOutcome
 import com.music.myusiq.utils.PlatformUtils
 import com.music.myusiq.utils.ArtworkUtils
 import kotlinx.coroutines.CoroutineScope
@@ -107,11 +110,13 @@ class MetadataUpdateUseCase(
             // 1. Update physical file tags, local artwork cache, and physical filename
             var newFilePath = data.path
             var targetFileName = ""
+            var appliedMove: MoveOutcome? = null
+            var moveFailureFileName: String? = null
             if (data.path.isNotEmpty()) {
                 try {
                     val originalFile = File(data.path)
                     val ext = if (originalFile.extension.isNotBlank()) originalFile.extension else "mp3"
-                    val cleanTitle = data.title.replace(Regex("""[\\/:*?"<>|]"""), "_").trim()
+                    val cleanTitle = data.title.replace(Regex("""[\/:*?"<>|]"""), "_").trim()
                         .ifBlank { originalFile.nameWithoutExtension }
 
                     targetFileName = "$cleanTitle.$ext"
@@ -119,23 +124,49 @@ class MetadataUpdateUseCase(
                     val parentDir = originalFile.parentFile
                     if (originalFile.exists() && parentDir != null && targetFileName.isNotBlank()) {
                         val targetFile = File(parentDir, targetFileName)
-                        if (originalFile != targetFile) {
-                            try {
-                                if (originalFile.renameTo(targetFile)) {
-                                    newFilePath = targetFile.absolutePath
-                                    Log.d("MetadataUpdateUseCase", "Directly renamed file on storage to: $newFilePath")
-                                }
-                            } catch (e: Exception) {
-                                Log.d("MetadataUpdateUseCase", "Direct rename failed: ${e.message}")
+                        if (originalFile.absolutePath != targetFile.absolutePath) {
+                            // A move counts only when the new path holds the bytes and the old path is empty.
+                            val move = FileMover.move(originalFile.absolutePath, targetFile.absolutePath)
+                            if (move.ok) {
+                                newFilePath = move.to
+                                appliedMove = move
+                                Log.d("MetadataUpdateUseCase", "Moved file on storage to: $newFilePath")
+                            } else {
+                                Log.w("MetadataUpdateUseCase", "Move failed (${move.failure}); the file keeps its old name")
+                                targetFileName = ""
+                                moveFailureFileName = originalFile.name
                             }
                         }
                     }
 
-                    FileTagEditor.updateFileTags(context, data.path, uri, data.title, data.artist, data.album, data.year, data.genre, data.artworkUri)
-                    if (newFilePath != data.path) {
-                        FileTagEditor.updateFileTags(context, newFilePath, uri, data.title, data.artist, data.album, data.year, data.genre, data.artworkUri)
+                    // Success means the tags are on the disk and read back from the file.
+                    val tagResult = FileTagEditor.updateFileTags(
+                        context,
+                        newFilePath,
+                        uri,
+                        data.title,
+                        data.artist,
+                        data.album,
+                        data.year,
+                        data.genre,
+                        data.artworkUri,
+                    )
+                    if (!tagResult.saved) {
+                        // Undo a move that already happened: a failed edit leaves the file where it was.
+                        appliedMove?.let { FileMover.undo(it) }
+                        newFilePath = data.path
+                        withContext(Dispatchers.Main) {
+                            if (showToast) {
+                                Toast.makeText(
+                                    context,
+                                    application.getString(R.string.tag_write_failed_file, File(data.path).name),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
+                        listener.onUpdateFinished(data, refreshLibrary)
+                        return
                     }
-
                     // Auto-embed and save fetched lyrics if available
                     data.lyrics?.takeIf { it.isNotBlank() }?.let { lyricsText ->
                         val baseName = File(newFilePath).nameWithoutExtension
@@ -143,12 +174,20 @@ class MetadataUpdateUseCase(
                         if (parent != null) {
                             val lyricsDir = File(parent, "lyrics")
                             if (!lyricsDir.exists()) lyricsDir.mkdirs()
-                            try { File(lyricsDir, "$baseName.lrc").writeText(lyricsText) } catch (_: Exception) {}
+                            try {
+                                val lrcFile = File(lyricsDir, "$baseName.lrc")
+                                lrcFile.writeText(lyricsText)
+                                LyricsFileRegistry.forApp(context).record(lrcFile.absolutePath)
+                            } catch (_: Exception) {}
                         }
                         val appLyricsDir = File(context.getExternalFilesDir(null), "lyrics")
                         if (appLyricsDir != null) {
                             if (!appLyricsDir.exists()) appLyricsDir.mkdirs()
-                            try { File(appLyricsDir, "$baseName.lrc").writeText(lyricsText) } catch (_: Exception) {}
+                            try {
+                                val backupLrc = File(appLyricsDir, "$baseName.lrc")
+                                backupLrc.writeText(lyricsText)
+                                LyricsFileRegistry.forApp(context).record(backupLrc.absolutePath)
+                            } catch (_: Exception) {}
                         }
                         
                         FileTagEditor.embedLyrics(File(newFilePath), lyricsText)
@@ -174,8 +213,11 @@ class MetadataUpdateUseCase(
                                             // Write migrated file ONLY into lyrics subfolder
                                             val newLrc = File(lyricsDir, "$newBase.lrc")
                                             newLrc.writeText(lyricsText)
+                                            LyricsFileRegistry.forApp(context).record(newLrc.absolutePath)
                                             if (appLyricsDir != null && appLyricsDir.exists()) {
-                                                File(appLyricsDir, "$newBase.lrc").writeText(lyricsText)
+                                                val migrated = File(appLyricsDir, "$newBase.lrc")
+                                                migrated.writeText(lyricsText)
+                                                LyricsFileRegistry.forApp(context).record(migrated.absolutePath)
                                             }
                                             FileTagEditor.embedLyrics(File(newFilePath), lyricsText)
                                         } catch (_: Exception) {}
@@ -302,7 +344,13 @@ class MetadataUpdateUseCase(
 
             withContext(Dispatchers.Main) {
                 if (showToast) {
-                    if (updated > 0) {
+                    if (moveFailureFileName != null) {
+                        Toast.makeText(
+                            context,
+                            application.getString(R.string.move_failed_file, moveFailureFileName),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else if (updated > 0) {
                         val msg = application.getString(R.string.track_details_updated)
                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                     } else {

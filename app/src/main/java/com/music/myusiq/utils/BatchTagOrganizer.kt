@@ -1,6 +1,5 @@
 package com.music.myusiq.utils
 
-import android.content.Context
 import android.util.Log
 import com.music.myusiq.domain.models.Song
 import java.io.File
@@ -61,49 +60,52 @@ object BatchTagOrganizer {
 
     /**
      * Reorganizes a track's audio file on storage according to a template.
-     * Returns the newly moved File if successful, or null if failed/unchanged.
+     *
+     * The move is checked: the new path must hold the bytes and the old path
+     * must be gone. A failed move keeps the old name, and the caller can undo a
+     * move that did happen with [FileMover.undo].
      */
     fun reorganizeFile(
-        context: Context,
         song: Song,
         template: String = DEFAULT_TEMPLATE,
-        baseDirectory: File? = null
-    ): File? {
-        try {
-            val sourceFile = File(song.path)
-            if (!sourceFile.exists()) return null
-
-            val ext = sourceFile.extension.ifBlank { "mp3" }
-            val parentDir = baseDirectory ?: sourceFile.parentFile ?: return null
-
-            val relativePath = formatPathFromTemplate(
-                template = template,
-                title = song.title,
-                artist = song.artist,
-                album = song.album,
-                trackNumber = 1,
-                extension = ext
-            )
-
-            val targetFile = File(parentDir, relativePath)
-            if (targetFile.absolutePath == sourceFile.absolutePath) {
-                return sourceFile
-            }
-
-            targetFile.parentFile?.let { dir ->
-                if (!dir.exists()) {
-                    dir.mkdirs()
-                }
-            }
-
-            val moved = sourceFile.renameTo(targetFile)
-            if (moved) {
-                Log.d("BatchTagOrganizer", "Successfully reorganized track ${song.title} to ${targetFile.absolutePath}")
-                return targetFile
-            }
-        } catch (e: Exception) {
-            Log.e("BatchTagOrganizer", "Error reorganizing file for ${song.title}", e)
+        baseDirectory: File? = null,
+    ): MoveOutcome {
+        val sourceFile = File(song.path)
+        if (!sourceFile.exists()) {
+            return MoveOutcome.failed(song.path, song.path, MoveFailure.SOURCE_MISSING)
         }
-        return null
+
+        val ext = sourceFile.extension.ifBlank { "mp3" }
+        val parentDir = baseDirectory ?: sourceFile.parentFile
+            ?: return MoveOutcome.failed(song.path, song.path, MoveFailure.SOURCE_MISSING)
+
+        val relativePath = formatPathFromTemplate(
+            template = template,
+            title = song.title,
+            artist = song.artist,
+            album = song.album,
+            trackNumber = 1,
+            extension = ext,
+        )
+
+        val targetFile = File(parentDir, relativePath)
+        if (targetFile.absolutePath == sourceFile.absolutePath) {
+            return MoveOutcome.moved(sourceFile.absolutePath, sourceFile.absolutePath)
+        }
+
+        targetFile.parentFile?.let { dir ->
+            if (!dir.exists() && !dir.mkdirs()) {
+                Log.e("BatchTagOrganizer", "Cannot create ${dir.absolutePath}")
+                return MoveOutcome.failed(sourceFile.absolutePath, targetFile.absolutePath, MoveFailure.COPY_FAILED)
+            }
+        }
+
+        val move = FileMover.move(sourceFile.absolutePath, targetFile.absolutePath)
+        if (move.ok) {
+            Log.d("BatchTagOrganizer", "Reorganized ${song.title} to ${move.to}")
+        } else {
+            Log.w("BatchTagOrganizer", "Move failed (${move.failure}); ${song.title} keeps its old path")
+        }
+        return move
     }
 }

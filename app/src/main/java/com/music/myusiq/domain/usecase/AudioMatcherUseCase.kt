@@ -74,7 +74,7 @@ class AudioMatcherUseCase(private val context: Context) {
 
                 // 5. Write tags
                 val uri = Uri.fromFile(file)
-                val newPath = FileTagEditor.updateFileTags(
+                val tagResult = FileTagEditor.updateFileTags(
                     context = context,
                     filePath = song.path,
                     trackUri = uri,
@@ -85,6 +85,12 @@ class AudioMatcherUseCase(private val context: Context) {
                     genre = best.suggestedGenre ?: song.genre,
                     newArtworkUri = null
                 )
+                if (!tagResult.saved) {
+                    // No override is written for a file whose tags did not reach the disk.
+                    Log.w("AudioMatcherUseCase", "Tags did not save for ${song.title} (${tagResult.failure})")
+                    return@withContext false
+                }
+                val newPath = tagResult.filePath
 
                 // 6. Persist override so the library reflects the fix
                 val db = DatabaseProvider.getDatabase(context)

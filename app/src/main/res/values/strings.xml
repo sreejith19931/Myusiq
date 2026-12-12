@@ -667,4 +667,12 @@
         <item quantity="other">%1$s · %2$d tracks</item>
     </plurals>
 
+    <string name="tag_write_failed_file">The tags did not save to %1$s. The file was left as it was.</string>
+    <string name="move_failed_file">%1$s could not be moved. It keeps its old name.</string>
+    <string name="clear_all_lyrics_plan_message">%1$d lyric files in %2$s will be deleted. Files the app did not write stay.</string>
+    <string name="local_lyrics_cleared_count">%1$d lyric files deleted.</string>
+    <string name="update_failed_message">The update did not download. Check your connection and try again.</string>
+    <string name="update_retry">Try again</string>
+    <string name="update_downloading_title">Update downloading</string>
+    <string name="update_downloading_message">The update is downloading in the background. You can close this. The installer opens when the file is ready.</string>
 </resources>

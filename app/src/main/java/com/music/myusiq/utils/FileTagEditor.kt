@@ -5,11 +5,22 @@ import android.net.Uri
 import android.util.Log
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
+import org.jaudiotagger.tag.Tag
 import org.jaudiotagger.tag.images.ArtworkFactory
 import java.io.File
-import java.io.FileNotFoundException
 
 object FileTagEditor {
+
+    /** Field values a caller expects on disk after a write. */
+    data class ExpectedTags(
+        val title: String? = null,
+        val artist: String? = null,
+        val album: String? = null,
+        val year: String? = null,
+        val genre: String? = null,
+        val lyrics: String? = null,
+        val artworkExpected: Boolean = false,
+    )
 
     fun compressArtworkForEmbedding(
         bytes: ByteArray,
@@ -80,17 +91,8 @@ object FileTagEditor {
     }
 
     /**
-     * Embeds ID3 metadata and album artwork directly into an audio file (MP3, FLAC, M4A, etc.) on storage using jaudiotagger.
-     *
-     * @param file Target audio file on storage
-     * @param title Track title
-     * @param artist Artist name
-     * @param album Album title
-     * @param year Release year
-     * @param genre Track genre
-     * @param artworkBytes Optional raw byte array of album artwork image (JPEG/PNG)
-     * @param artworkFile Optional artwork file
-     * @return true if successfully embedded and saved, false otherwise.
+     * Writes tags into [file] through the atomic writer: temp copy, write, read
+     * back, swap. The original file is not replaced until the read-back passes.
      */
     fun embedId3TagsAndArtwork(
         file: File,
@@ -101,65 +103,272 @@ object FileTagEditor {
         genre: String? = null,
         artworkBytes: ByteArray? = null,
         artworkFile: File? = null,
-    ): Boolean {
+    ): TagWriteOutcome {
         if (!file.exists()) {
             Log.e("FileTagEditor", "File does not exist: ${file.absolutePath}")
-            return false
+            return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.FILE_MISSING)
         }
 
-        return try {
-            val audioFile = AudioFileIO.read(file)
-            val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
+        val rawBytes = artworkBytes ?: artworkFile?.takeIf { it.exists() }?.readBytes()
+        val bytesToEmbed = if (rawBytes != null && rawBytes.isNotEmpty()) {
+            compressArtworkForEmbedding(rawBytes)
+        } else null
 
-            title?.let { tag.setField(FieldKey.TITLE, it) }
-            artist?.let { tag.setField(FieldKey.ARTIST, it) }
-            album?.let { tag.setField(FieldKey.ALBUM, it) }
-            year?.takeIf { it.isNotBlank() && it != "Unknown" }?.let { tag.setField(FieldKey.YEAR, it) }
-            genre?.takeIf { it.isNotBlank() && it != "Unknown" }?.let { tag.setField(FieldKey.GENRE, it) }
+        val expected = ExpectedTags(
+            title = title,
+            artist = artist,
+            album = album,
+            year = year?.takeIf { it.isNotBlank() && it != "Unknown" },
+            genre = genre?.takeIf { it.isNotBlank() && it != "Unknown" },
+            artworkExpected = bytesToEmbed != null && bytesToEmbed.isNotEmpty(),
+        )
 
-            val rawBytes = artworkBytes ?: artworkFile?.takeIf { it.exists() }?.readBytes()
-            val bytesToEmbed = if (rawBytes != null && rawBytes.isNotEmpty()) {
-                compressArtworkForEmbedding(rawBytes)
-            } else null
+        return AtomicTagWrite.write(
+            originalPath = file.absolutePath,
+            ops = LocalTagFileOps(),
+            writeTags = { path -> setTags(File(path), expected, bytesToEmbed) },
+            readBack = { path -> tagsMatch(File(path), expected) },
+        )
+    }
 
-            if (bytesToEmbed != null && bytesToEmbed.isNotEmpty()) {
-                val artwork = ArtworkFactory.getNew()
-                artwork.binaryData = bytesToEmbed
-                tag.deleteArtworkField()
-                tag.setField(artwork)
+    /**
+     * Writes the tags of one track and reports exactly what reached the disk.
+     *
+     * A writable file is edited through the atomic swap. A MediaStore entry is
+     * edited through its file descriptor, with the original bytes copied aside
+     * first and put back when the new bytes do not verify.
+     */
+    fun updateFileTags(
+        context: Context,
+        filePath: String,
+        trackUri: Uri,
+        title: String,
+        artist: String,
+        album: String,
+        year: String,
+        genre: String,
+        newArtworkUri: Uri? = null,
+    ): TagWriteOutcome {
+        var artworkBytes: ByteArray? = null
+        if (newArtworkUri != null) {
+            try {
+                ArtworkUtils.openUriInputStream(context, newArtworkUri)?.use { inputStream ->
+                    artworkBytes = compressArtworkForEmbedding(inputStream.readBytes())
+                }
+            } catch (e: Exception) {
+                Log.e("FileTagEditor", "Error reading artwork URI: $newArtworkUri", e)
+            }
+        }
+
+        val originalFile = File(filePath)
+        if (originalFile.exists() && originalFile.canWrite()) {
+            val local = embedId3TagsAndArtwork(
+                file = originalFile,
+                title = title,
+                artist = artist,
+                album = album,
+                year = year,
+                genre = genre,
+                artworkBytes = artworkBytes,
+            )
+            if (local.saved) return local
+            Log.w("FileTagEditor", "Local atomic write did not save ${local.failure}; trying the MediaStore entry")
+        }
+
+        return editThroughUri(context, trackUri, filePath, title, artist, album, year, genre, artworkBytes)
+    }
+
+    /**
+     * MediaStore path: keep the original bytes, write and verify a working copy,
+     * copy it over the entry, then read the entry back. On any failure the
+     * original bytes go back and the result says the edit did not save.
+     */
+    private fun editThroughUri(
+        context: Context,
+        trackUri: Uri,
+        filePath: String,
+        title: String,
+        artist: String,
+        album: String,
+        year: String,
+        genre: String,
+        artworkBytes: ByteArray?,
+    ): TagWriteOutcome {
+        val ext = File(filePath).extension.ifBlank { "mp3" }
+        val stamp = System.currentTimeMillis()
+        val backup = File(context.cacheDir, "tag_orig_${stamp}.$ext")
+        val working = File(context.cacheDir, "tag_work_${stamp}.$ext")
+        val check = File(context.cacheDir, "tag_check_${stamp}.$ext")
+        var keepBackup = false
+        try {
+            if (!copyUriToFile(context, trackUri, backup) || backup.length() == 0L) {
+                return TagWriteOutcome.failed(filePath, TagWriteFailure.TEMP_COPY)
+            }
+            if (!backup.copyTo(working, overwrite = true).exists()) {
+                return TagWriteOutcome.failed(filePath, TagWriteFailure.TEMP_COPY)
             }
 
-            audioFile.tag = tag
-            audioFile.commit()
-            Log.d("FileTagEditor", "ID3 tags and artwork successfully embedded into ${file.name}")
-            true
+            val expected = ExpectedTags(
+                title = title,
+                artist = artist,
+                album = album,
+                year = year.takeIf { it.isNotBlank() && it != "Unknown" },
+                genre = genre.takeIf { it.isNotBlank() && it != "Unknown" },
+                artworkExpected = artworkBytes != null && artworkBytes.isNotEmpty(),
+            )
+
+            if (!setTags(working, expected, artworkBytes)) {
+                return TagWriteOutcome.failed(filePath, TagWriteFailure.TAG_WRITE)
+            }
+            if (!tagsMatch(working, expected)) {
+                return TagWriteOutcome.failed(filePath, TagWriteFailure.READ_BACK)
+            }
+
+            if (!copyFileToUri(context, working, trackUri)) {
+                if (!restoreOriginal(context, backup, trackUri)) keepBackup = true
+                return TagWriteOutcome.failed(filePath, TagWriteFailure.SWAP)
+            }
+            if (!copyUriToFile(context, trackUri, check) ||
+                check.length() != working.length() ||
+                !tagsMatch(check, expected)
+            ) {
+                if (!restoreOriginal(context, backup, trackUri)) keepBackup = true
+                return TagWriteOutcome.failed(filePath, TagWriteFailure.SWAP)
+            }
+
+            MediaScannerScans.scan(context, filePath)
+            return TagWriteOutcome.saved(filePath)
         } catch (e: Exception) {
-            Log.e("FileTagEditor", "Error embedding ID3 tags into ${file.absolutePath}", e)
+            Log.e("FileTagEditor", "Tag edit failed for $filePath", e)
+            if (!restoreOriginal(context, backup, trackUri)) keepBackup = true
+            return TagWriteOutcome.failed(filePath, TagWriteFailure.DISK)
+        } finally {
+            working.delete()
+            check.delete()
+            // The copy of the original is only removed when the file is safe.
+            if (!keepBackup) backup.delete()
+        }
+    }
+
+    /** Returns true when the file is safe again (restored, or nothing to restore). */
+    private fun restoreOriginal(context: Context, backup: File, trackUri: Uri): Boolean {
+        if (!backup.exists() || backup.length() == 0L) return true
+        return if (copyFileToUri(context, backup, trackUri)) {
+            Log.d("FileTagEditor", "Original bytes restored for $trackUri")
+            true
+        } else {
+            // Keep the copy instead of deleting the only remaining original.
+            Log.e("FileTagEditor", "Could not restore the original bytes for $trackUri; the copy stays at ${backup.absolutePath}")
             false
         }
     }
 
-    /**
-     * Embeds lyrics text directly into the ID3/FLAC tag of an audio file using jaudiotagger.
-     */
-    fun embedLyrics(file: File, lyrics: String): Boolean {
-        if (!file.exists()) return false
-        return try {
-            val audioFile = AudioFileIO.read(file)
-            val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
-            if (lyrics.isNotBlank()) {
-                tag.setField(FieldKey.LYRICS, lyrics)
-            } else {
-                tag.deleteField(FieldKey.LYRICS)
+    private fun copyUriToFile(context: Context, uri: Uri, target: File): Boolean = try {
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            target.outputStream().use { output -> input.copyTo(output) }
+        } != null && target.exists() && target.length() > 0L
+    } catch (e: Exception) {
+        Log.e("FileTagEditor", "Cannot read $uri: ${e.message}")
+        false
+    }
+
+    private fun copyFileToUri(context: Context, source: File, uri: Uri): Boolean {
+        for (mode in arrayOf("rwt", "w")) {
+            try {
+                val descriptor = context.contentResolver.openFileDescriptor(uri, mode)
+                if (descriptor != null) {
+                    descriptor.use { pfd ->
+                        java.io.FileOutputStream(pfd.fileDescriptor).use { output ->
+                            source.inputStream().use { input -> input.copyTo(output) }
+                            output.flush()
+                        }
+                    }
+                    return true
+                }
+            } catch (e: Exception) {
+                Log.d("FileTagEditor", "Write mode '$mode' failed for $uri: ${e.message}")
             }
-            audioFile.tag = tag
-            audioFile.commit()
-            Log.d("FileTagEditor", "Lyrics embedded successfully into ${file.name}")
-            true
-        } catch (e: Exception) {
-            Log.e("FileTagEditor", "Error embedding lyrics into ${file.absolutePath}", e)
-            false
         }
+        return false
+    }
+
+    /** Writes the given fields into the tag of [file]. True when the write returned without error. */
+    private fun setTags(file: File, expected: ExpectedTags, artworkBytes: ByteArray?): Boolean = try {
+        val audioFile = AudioFileIO.read(file)
+        val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
+
+        expected.title?.let { tag.setField(FieldKey.TITLE, it) }
+        expected.artist?.let { tag.setField(FieldKey.ARTIST, it) }
+        expected.album?.let { tag.setField(FieldKey.ALBUM, it) }
+        expected.year?.let { tag.setField(FieldKey.YEAR, it) }
+        expected.genre?.let { tag.setField(FieldKey.GENRE, it) }
+
+        if (artworkBytes != null && artworkBytes.isNotEmpty()) {
+            val artwork = ArtworkFactory.getNew()
+            artwork.binaryData = artworkBytes
+            tag.deleteArtworkField()
+            tag.setField(artwork)
+        }
+
+        audioFile.tag = tag
+        audioFile.commit()
+        true
+    } catch (e: Exception) {
+        Log.e("FileTagEditor", "Error writing tags into ${file.absolutePath}", e)
+        false
+    }
+
+    /** Reads the tags back and compares them with what the caller asked for. */
+    private fun tagsMatch(file: File, expected: ExpectedTags): Boolean = try {
+        val tag: Tag = AudioFileIO.read(file).tag ?: return false
+        fun same(key: FieldKey, want: String?): Boolean {
+            if (want == null) return true
+            val have = runCatching { tag.getFirst(key) }.getOrNull().orEmpty().trim()
+            return have == want.trim()
+        }
+        same(FieldKey.TITLE, expected.title) &&
+            same(FieldKey.ARTIST, expected.artist) &&
+            same(FieldKey.ALBUM, expected.album) &&
+            same(FieldKey.YEAR, expected.year) &&
+            same(FieldKey.GENRE, expected.genre) &&
+            same(FieldKey.LYRICS, expected.lyrics) &&
+            (!expected.artworkExpected || runCatching { tag.firstArtwork != null }.getOrDefault(false))
+    } catch (e: Exception) {
+        Log.e("FileTagEditor", "Cannot read back ${file.absolutePath}", e)
+        false
+    }
+
+    /**
+     * Embeds lyrics text directly into the ID3/FLAC tag, through the atomic
+     * writer so a failed edit leaves the audio file as it was.
+     */
+    fun embedLyrics(file: File, lyrics: String): TagWriteOutcome {
+        if (!file.exists()) return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.FILE_MISSING)
+        val expected = ExpectedTags(lyrics = lyrics.takeIf { it.isNotBlank() })
+        return AtomicTagWrite.write(
+            originalPath = file.absolutePath,
+            ops = LocalTagFileOps(),
+            writeTags = { path ->
+                try {
+                    val audioFile = AudioFileIO.read(File(path))
+                    val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
+                    if (lyrics.isNotBlank()) {
+                        tag.setField(FieldKey.LYRICS, lyrics)
+                    } else {
+                        tag.deleteField(FieldKey.LYRICS)
+                    }
+                    audioFile.tag = tag
+                    audioFile.commit()
+                    true
+                } catch (e: Exception) {
+                    Log.e("FileTagEditor", "Error embedding lyrics into $path", e)
+                    false
+                }
+            },
+            readBack = { path ->
+                if (lyrics.isNotBlank()) tagsMatch(File(path), expected) else true
+            },
+        )
     }
 
     /**
@@ -187,188 +396,14 @@ object FileTagEditor {
 
         return null
     }
+}
 
-    /**
-     * Updates ID3 tags and calculates the new physical file path via MediaStore Uri / direct file access.
-     * Returns the absolute path of the file.
-     */
-    fun updateFileTags(
-        context: Context,
-        filePath: String,
-        trackUri: Uri,
-        title: String,
-        artist: String,
-        album: String,
-        year: String,
-        genre: String,
-        newArtworkUri: Uri? = null,
-    ): String {
+/** One-line MediaStore rescans, kept out of the edit paths. */
+internal object MediaScannerScans {
+    fun scan(context: Context, path: String) {
         try {
-            val originalFile = File(filePath)
-
-            // Attempt direct embedding if file is writable
-            var artworkBytes: ByteArray? = null
-            if (newArtworkUri != null) {
-                try {
-                    ArtworkUtils.openUriInputStream(context, newArtworkUri)?.use { inputStream ->
-                        val rawBytes = inputStream.readBytes()
-                        artworkBytes = compressArtworkForEmbedding(rawBytes)
-                    }
-                } catch (e: Exception) {
-                    Log.e("FileTagEditor", "Error reading artwork URI: $newArtworkUri", e)
-                }
-            }
-
-            if (originalFile.exists() && originalFile.canWrite()) {
-                val directSuccess = embedId3TagsAndArtwork(
-                    file = originalFile,
-                    title = title,
-                    artist = artist,
-                    album = album,
-                    year = year,
-                    genre = genre,
-                    artworkBytes = artworkBytes
-                )
-                if (directSuccess) return filePath
-            }
-
-            // Attempt write using ParcelFileDescriptor via proc fd
-            try {
-                context.contentResolver.openFileDescriptor(trackUri, "rw")?.use { pfd ->
-                    val fdFile = File("/proc/self/fd/${pfd.fd}")
-                    val fdSuccess = embedId3TagsAndArtwork(
-                        file = fdFile,
-                        title = title,
-                        artist = artist,
-                        album = album,
-                        year = year,
-                        genre = genre,
-                        artworkBytes = artworkBytes
-                    )
-                    if (fdSuccess) {
-                        Log.d("FileTagEditor", "Proc fd tag embedding succeeded for $filePath")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d("FileTagEditor", "Proc fd embed attempt failed: ${e.message}")
-            }
-
-            // Fallback to ContentResolver copy loop for MediaStore scoped storage URIs
-            val extension = if (originalFile.extension.isNotBlank()) originalFile.extension else "mp3"
-            val cacheFile = File(context.cacheDir, "tag_edit_${System.currentTimeMillis()}.$extension")
-
-            try {
-                context.contentResolver.openInputStream(trackUri)?.use { input ->
-                    cacheFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                } ?: run {
-                    Log.e("FileTagEditor", "Failed to open input stream for URI: $trackUri")
-                    return filePath
-                }
-
-                if (!cacheFile.exists() || (cacheFile.length() == 0L)) {
-                    Log.e("FileTagEditor", "Cache file is empty or does not exist after copy")
-                    return filePath
-                }
-
-                val audioFile = try { 
-                    AudioFileIO.read(cacheFile) 
-                } catch (e: Exception) { 
-                    Log.e("FileTagEditor", "JAudioTagger failed to read cache file: ${e.message}", e)
-                    return filePath 
-                }
-                val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
-
-                tag.setField(FieldKey.TITLE, title)
-                tag.setField(FieldKey.ARTIST, artist)
-                tag.setField(FieldKey.ALBUM, album)
-                if (year.isNotBlank() && year != "Unknown") tag.setField(FieldKey.YEAR, year)
-                if (genre.isNotBlank() && genre != "Unknown") tag.setField(FieldKey.GENRE, genre)
-
-                if (artworkBytes != null && artworkBytes.isNotEmpty()) {
-                    val artwork = ArtworkFactory.getNew()
-                    artwork.binaryData = artworkBytes
-                    tag.deleteArtworkField()
-                    tag.setField(artwork)
-                }
-
-                audioFile.tag = tag
-                audioFile.commit()
-                Log.d("FileTagEditor", "Tags committed to cache file successfully")
-
-                // 1. Direct binary copy into ParcelFileDescriptor descriptor for guaranteed disk write
-                var writeSuccess = false
-                val modes = arrayOf("rwt", "wt", "w", "rw")
-                for (mode in modes) {
-                    try {
-                        context.contentResolver.openFileDescriptor(trackUri, mode)?.use { pfd ->
-                            java.io.FileOutputStream(pfd.fileDescriptor).use { output ->
-                                cacheFile.inputStream().use { input ->
-                                    input.copyTo(output)
-                                }
-                                output.flush()
-                            }
-                            writeSuccess = true
-                            Log.d("FileTagEditor", "Flushed edited tags directly to PFD file descriptor mode '$mode' for $trackUri")
-                        }
-                        if (writeSuccess) break
-                    } catch (e: Exception) {
-                        Log.d("FileTagEditor", "PFD write mode '$mode' failed: ${e.message}")
-                    }
-                }
-
-                // 2. Try ContentResolver output stream with supported modes if PFD write was not used
-                if (!writeSuccess) {
-                    for (mode in modes) {
-                        try {
-                            context.contentResolver.openOutputStream(trackUri, mode)?.use { output ->
-                                cacheFile.inputStream().use { input ->
-                                    input.copyTo(output)
-                                }
-                                output.flush()
-                            }
-                            writeSuccess = true
-                            Log.d("FileTagEditor", "Copied edited tags via ContentResolver mode '$mode'")
-                            break
-                        } catch (e: Exception) {
-                            Log.d("FileTagEditor", "Mode '$mode' output stream failed: ${e.message}")
-                        }
-                    }
-                }
-
-                // 3. Also try direct overwrite on originalFile if present
-                if (originalFile.exists()) {
-                    try {
-                        java.io.FileOutputStream(originalFile).use { output ->
-                            cacheFile.inputStream().use { input ->
-                                input.copyTo(output)
-                            }
-                            output.flush()
-                        }
-                        Log.d("FileTagEditor", "Directly overwrote original file on disk: ${originalFile.absolutePath}")
-                    } catch (e: Exception) {
-                        Log.d("FileTagEditor", "Direct originalFile file stream overwrite failed: ${e.message}")
-                    }
-                }
-
-                if (writeSuccess) {
-                    android.media.MediaScannerConnection.scanFile(context, arrayOf(filePath), null, null)
-                }
-
-                return filePath
-            } catch (e: FileNotFoundException) {
-                Log.e("FileTagEditor", "File not found or access denied: ${e.message}")
-                return filePath
-            } catch (e: Exception) {
-                Log.e("FileTagEditor", "Error in inner tag edit loop: ${e.message}", e)
-                return filePath
-            } finally {
-                if (cacheFile.exists()) cacheFile.delete()
-            }
-        } catch (e: Exception) {
-            Log.e("FileTagEditor", "Error in updateFileTags", e)
-            return filePath
+            android.media.MediaScannerConnection.scanFile(context, arrayOf(path), null, null)
+        } catch (_: Exception) {
         }
     }
 }

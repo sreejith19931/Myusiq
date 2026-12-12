@@ -665,4 +665,12 @@
         <item quantity="other">%1$s · %2$d गाने</item>
     </plurals>
 
+    <string name="tag_write_failed_file">%1$s में टैग सहेजे नहीं गए। फ़ाइल पहले जैसी रही।</string>
+    <string name="move_failed_file">%1$s को स्थानांतरित नहीं किया जा सका। इसका पुराना नाम वही रहेगा।</string>
+    <string name="clear_all_lyrics_plan_message">%2$s में %1$d गीत-फ़ाइलें हटाई जाएँगी। जो फ़ाइलें ऐप ने नहीं बनाईं, वे रहेंगी।</string>
+    <string name="local_lyrics_cleared_count">%1$d गीत-फ़ाइलें हटाई गईं।</string>
+    <string name="update_failed_message">अपडेट डाउनलोड नहीं हुआ। कनेक्शन जाँचें और फिर कोशिश करें।</string>
+    <string name="update_retry">फिर कोशिश करें</string>
+    <string name="update_downloading_title">अपडेट डाउनलोड हो रहा है</string>
+    <string name="update_downloading_message">अपडेट पृष्ठभूमि में डाउनलोड हो रहा है। आप इसे बंद कर सकते हैं। फ़ाइल तैयार होने पर इंस्टॉलर खुलेगा।</string>
 </resources>

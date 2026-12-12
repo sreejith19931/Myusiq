@@ -666,4 +666,12 @@
         <item quantity="other">%1$s · %2$d ഗാനങ്ങൾ</item>
     </plurals>
 
+    <string name="tag_write_failed_file">%1$s എന്ന ഫയലിൽ ടാഗുകൾ സേവ് ചെയ്തില്ല. ഫയൽ മാറ്റമില്ലാതെ തുടരുന്നു.</string>
+    <string name="move_failed_file">%1$s നീക്കാൻ കഴിഞ്ഞില്ല. പഴയ പേര് തന്നെ തുടരും.</string>
+    <string name="clear_all_lyrics_plan_message">%2$s എന്ന ഫോൾഡറിലെ %1$d ഗാന ഫയലുകൾ നീക്കും. ആപ്പ് ഉണ്ടാക്കാത്ത ഫയലുകൾ നീക്കില്ല.</string>
+    <string name="local_lyrics_cleared_count">%1$d ഗാന ഫയലുകൾ നീക്കി.</string>
+    <string name="update_failed_message">അപ്ഡേറ്റ് ഡൗൺലോഡ് ചെയ്തില്ല. കണക്ഷൻ പരിശോധിച്ച് വീണ്ടും ശ്രമിക്കുക.</string>
+    <string name="update_retry">വീണ്ടും ശ്രമിക്കുക</string>
+    <string name="update_downloading_title">അപ്ഡേറ്റ് ഡൗൺലോഡ് ചെയ്യുന്നു</string>
+    <string name="update_downloading_message">അപ്ഡേറ്റ് പിന്നിൽ ഡൗൺലോഡ് ചെയ്യുന്നു. ഇത് അടയ്ക്കാം. ഫയൽ തയ്യാറാകുമ്പോൾ ഇൻസ്റ്റാളർ തുറക്കും.</string>
 </resources>
