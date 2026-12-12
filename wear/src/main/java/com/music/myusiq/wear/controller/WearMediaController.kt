@@ -38,6 +38,21 @@ data class WearPlaybackState(
     val queueArtists: List<String>,
 )
 
+/**
+ * What one state event does to the album art. A repeated state for the same
+ * track must keep the art it already has, or the art blinks off and comes back.
+ */
+object WearArtworkPolicy {
+    enum class Action { LOAD, KEEP, CLEAR }
+
+    fun action(hasAsset: Boolean, trackChanged: Boolean, hasArtwork: Boolean): Action = when {
+        hasAsset && (trackChanged || !hasArtwork) -> Action.LOAD
+        hasAsset -> Action.KEEP
+        trackChanged -> Action.CLEAR
+        else -> Action.KEEP
+    }
+}
+
 /** Turns a DataMap of primitives into [WearPlaybackState]; no Android types, so it is testable. */
 object WearStateParser {
     const val NO_TRACK = "No Track Playing"
@@ -103,6 +118,8 @@ class WearMediaController(private val context: Context) {
     // Interpolation anchor: the watch reads playback position from each state
     // event, then advances it locally from its own clock so the progress bar
     // moves without a per-second data sync from the phone.
+    private val artworkGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
     private var positionBaseMs = 0L
     private var positionAnchorElapsed = 0L
     private var positionTicker: Job? = null
@@ -160,24 +177,29 @@ class WearMediaController(private val context: Context) {
         _queueItems.value = items
 
         val asset = dataMap.getAsset("artwork")
-        if (asset != null && (trackChanged || _artwork.value == null)) {
-            scope.launch {
-                try {
-                    val fdTask = Wearable.getDataClient(context).getFdForAsset(asset)
-                    val fd = Tasks.await(fdTask)
-                    fd.inputStream.use { stream ->
-                        val bitmap = BitmapFactory.decodeStream(stream)
-                        if (bitmap != null) {
-                            _artwork.value = bitmap
-                            generatePalette(bitmap)
+        when (WearArtworkPolicy.action(asset != null, trackChanged, _artwork.value != null)) {
+            WearArtworkPolicy.Action.LOAD -> {
+                // A later event may start a newer load; the newest one wins, so an
+                // old decode cannot drop its bitmap over the current track's art.
+                val generation = artworkGeneration.incrementAndGet()
+                scope.launch {
+                    try {
+                        val fdTask = Wearable.getDataClient(context).getFdForAsset(asset!!)
+                        val fd = Tasks.await(fdTask)
+                        fd.inputStream.use { stream ->
+                            val bitmap = BitmapFactory.decodeStream(stream)
+                            if (bitmap != null && generation == artworkGeneration.get()) {
+                                _artwork.value = bitmap
+                                generatePalette(bitmap)
+                            }
                         }
+                    } catch (e: Exception) {
+                        Log.e("WearMediaController", "Failed to decode artwork asset", e)
                     }
-                } catch (e: Exception) {
-                    Log.e("WearMediaController", "Failed to decode artwork asset", e)
                 }
             }
-        } else {
-            _artwork.value = null
+            WearArtworkPolicy.Action.CLEAR -> _artwork.value = null
+            WearArtworkPolicy.Action.KEEP -> Unit
         }
     }
 
