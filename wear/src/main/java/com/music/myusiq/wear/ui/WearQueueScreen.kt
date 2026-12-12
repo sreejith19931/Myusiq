@@ -104,16 +104,8 @@ fun WearQueueScreen(
                 }
             }
 
-            item {
-                Button(
-                    onClick = onBackToNowPlaying,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp)
-                ) {
-                    Text(text = stringResource(R.string.queue_back_button), style = MaterialTheme.typography.labelSmall)
-                }
-            }
+            // No second back button at the end: on a round screen it lands
+            // under the bezel. The first item is always reachable.
         }
     }
 }
