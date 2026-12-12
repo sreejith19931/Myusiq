@@ -993,11 +993,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val vibrant = palette.getVibrantColor(themePrimary)
             val dominant = palette.getDominantColor(themeBg)
             
-            // Adaptive blending: Light mode uses White (pastel), Dark mode uses a Dark Surface
+            // The light theme keeps its surfaces neutral, so the album art no longer
+            // washes the player with a pastel colour that read as a pink tint. The
+            // dark theme keeps its blended dark surface, as it was.
             val blendedBg = if (isDark) {
                 ColorUtils.blendARGB(dominant, Color.parseColor("#121212"), 0.85f)
             } else {
-                ColorUtils.blendARGB(dominant, Color.WHITE, 0.85f)
+                themeBg
             }
             
             viewModel.currentVibrantColor.value = vibrant
@@ -1025,13 +1027,17 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val ctx = context ?: return@launch
             val useAdaptive = themeManager.useAlbumArtThemingFlow.first()
             val colorPrimary = ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
-            val accent = if (useAdaptive) {
+            val themeBg = ThemeUtils.getThemeColor(ctx, android.R.attr.colorBackground)
+            // The light theme keeps the accent for buttons and highlights, and that
+            // accent is the theme colour, not the artwork colour that read as pink.
+            // The dark theme keeps the artwork accent, as it was.
+            val isLightTheme = ColorUtils.calculateLuminance(themeBg) > 0.5
+            val accent = if (useAdaptive && !isLightTheme) {
                 viewModel.currentVibrantColor.value ?: colorPrimary
             } else {
                 colorPrimary
             }
 
-            val themeBg = ThemeUtils.getThemeColor(ctx, android.R.attr.colorBackground)
             val isExpanded = animationHelper.getCurrentAlphaOffset() > 0.5f
 
             // Text Contrast Sync - Dynamically calculate based on the current adaptive background

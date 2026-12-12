@@ -40,7 +40,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import com.google.android.material.color.DynamicColors
 import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
@@ -336,8 +335,21 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     fun refreshMiniPlayerTint() {
         if (!::miniPlayerBar.isInitialized) return
         val themeSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
-        val tint = viewModel.currentBgColor.value ?: themeSurface
+        val tint = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
         miniPlayerBar.background?.mutate()?.setTint(tint)
+    }
+
+    /**
+     * The light theme keeps large surfaces neutral, so the mini player takes the
+     * theme surface there instead of a cast from the album art. The dark theme
+     * keeps its album-art tint, as it was.
+     */
+    private fun miniPlayerTint(themeSurface: Int, adaptive: Int?): Int {
+        // The page colour always resolves, so it says which theme is on screen,
+        // and the bar takes it in the light theme so no album-art cast is left.
+        val page = ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
+        val isLight = ColorUtils.calculateLuminance(page) > 0.5
+        return if (isLight) page else (adaptive ?: themeSurface)
     }
 
     override fun onStart() {
@@ -474,7 +486,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         swipablePlayerSheet.elevation = 40 * resources.displayMetrics.density
                         
                         val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
-                        val adaptiveColor = viewModel.currentBgColor.value ?: themeSurface
+                        val adaptiveColor = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
                         miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
                     }
                     BottomSheetBehavior.STATE_COLLAPSED -> {
@@ -489,7 +501,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         swipablePlayerSheet.elevation = 16 * resources.displayMetrics.density
                         
                         val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
-                        val adaptiveColor = viewModel.currentBgColor.value ?: themeSurface
+                        val adaptiveColor = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
                         miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
                     }
                     BottomSheetBehavior.STATE_HIDDEN -> {
@@ -614,7 +626,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
                     val themePrimary = ThemeUtils.getThemeColor(this@MainActivity, androidx.appcompat.R.attr.colorPrimary)
                     
-                    val adaptiveColor = color ?: themeSurface
+                    val adaptiveColor = miniPlayerTint(themeSurface, color)
 
                     miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
                     

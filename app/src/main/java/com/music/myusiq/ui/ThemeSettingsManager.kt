@@ -7,7 +7,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.google.android.material.color.DynamicColors
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import com.music.myusiq.R
@@ -129,10 +128,11 @@ class ThemeSettingsManager(private val context: Context) {
             "palette_forest"   -> activity.setTheme(R.style.Theme_Palette_Forest)
             "palette_charcoal" -> activity.setTheme(R.style.Theme_Palette_Charcoal)
             "palette_royal"    -> activity.setTheme(R.style.Theme_Palette_Royal)
-            "system_colors"  -> {
-                activity.setTheme(R.style.Theme_Myusiq)
-                DynamicColors.applyToActivityIfAvailable(activity)
-            }
+            // The wallpaper no longer colours the app: Material You gave the
+            // light theme a pink cast on some phones. The built-in neutral
+            // theme is used instead, and the accent stays for buttons and
+            // highlights only.
+            "system_colors"  -> activity.setTheme(R.style.Theme_Myusiq)
             else             -> activity.setTheme(R.style.Theme_Myusiq)
         }
     }

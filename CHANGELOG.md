@@ -15,6 +15,7 @@ All notable changes to this project will be documented in this file.
 - **Clearing lyrics keeps your files**: "Clear all lyrics" deletes only the `.lrc` files this app wrote, never a `.txt` file and never a lyric file from another source. It shows the count and the folders before it deletes anything, and the count afterwards.
 - **A file move must prove itself**: a rename counts only when the new path holds the bytes and the old path is gone, and a cross-volume move copies and verifies. A failed move keeps the old name and says so, and a rename that came before a failed tag write is undone.
 - **The update download cannot stay stuck**: a failed download retries once, says plainly that it failed, and every update dialog has a Close button.
+- **The light theme is neutral**: the page, the cards, the bottom bar, the mini player and the player no longer take a pink or purple cast. The app stopped taking its colours from the wallpaper, the light surfaces are white or a near-white grey, raised surfaces no longer tint themselves with the accent, and the player no longer washes its page with the album art. The accent stays on buttons, the selected chip and highlights. The dark theme is unchanged.
 - **A grouped track list no longer scrolls over its own header**: the chip row and the current section label are one short bar above the list, with a solid background, so a track row passes under it instead of over it. A chip tap lands with that section's header fully visible, and the chip of the current section is marked.
 
 ## [1.9.1] - 2026-12-12
