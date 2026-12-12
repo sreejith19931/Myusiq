@@ -689,4 +689,12 @@
     <string name="field_year">वर्ष</string>
     <string name="field_genre">शैली</string>
     <string name="field_artwork">कवर</string>
+    <string name="janitor_scope_title">स्कैन का दायरा</string>
+    <string name="janitor_scope_all">सभी फ़ोल्डर · %1$d ट्रैक</string>
+    <string name="janitor_scope_some">%1$d फ़ोल्डर · %2$d ट्रैक</string>
+    <string name="janitor_scope_choose">फ़ोल्डर चुनें</string>
+    <string name="janitor_scope_dialog_title">स्कैन के लिए फ़ोल्डर चुनें</string>
+    <string name="janitor_scope_apply_count">इन फ़ोल्डर का उपयोग करें · %1$d ट्रैक</string>
+    <string name="janitor_scope_apply">इन फ़ोल्डर का उपयोग करें</string>
+    <string name="janitor_scope_none">चुने गए फ़ोल्डर में कोई ट्रैक नहीं।</string>
 </resources>

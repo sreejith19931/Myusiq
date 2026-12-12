@@ -690,4 +690,12 @@
     <string name="field_year">വർഷം</string>
     <string name="field_genre">വിഭാഗം</string>
     <string name="field_artwork">കവർ</string>
+    <string name="janitor_scope_title">സ്കാൻ പരിധി</string>
+    <string name="janitor_scope_all">എല്ലാ ഫോൾഡറുകളും · %1$d ട്രാക്കുകൾ</string>
+    <string name="janitor_scope_some">%1$d ഫോൾഡറുകൾ · %2$d ട്രാക്കുകൾ</string>
+    <string name="janitor_scope_choose">ഫോൾഡറുകൾ തിരഞ്ഞെടുക്കുക</string>
+    <string name="janitor_scope_dialog_title">സ്കാൻ ചെയ്യാൻ ഫോൾഡറുകൾ തിരഞ്ഞെടുക്കുക</string>
+    <string name="janitor_scope_apply_count">ഈ ഫോൾഡറുകൾ ഉപയോഗിക്കുക · %1$d ട്രാക്കുകൾ</string>
+    <string name="janitor_scope_apply">ഈ ഫോൾഡറുകൾ ഉപയോഗിക്കുക</string>
+    <string name="janitor_scope_none">തിരഞ്ഞെടുത്ത ഫോൾഡറുകളിൽ ട്രാക്കുകളില്ല.</string>
 </resources>

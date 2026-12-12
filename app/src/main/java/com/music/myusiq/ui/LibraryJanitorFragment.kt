@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
 import com.music.myusiq.domain.models.Song
+import com.music.myusiq.ui.janitor.JanitorScope
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.ui.components.JanitorReviewBottomSheet
 import com.music.myusiq.utils.*
@@ -43,6 +44,11 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     private lateinit var btnRescanAllTracks: MaterialButton
     private lateinit var cardUndoFix: View
     private lateinit var btnUndoLastFix: MaterialButton
+    private lateinit var tvScopeStatus: TextView
+    private lateinit var btnChooseScope: MaterialButton
+
+    /** The folders the next pass is limited to. Empty means every folder. */
+    private var scopeFolders: Set<String> = emptySet()
 
     private var duplicateGroups: List<List<Song>> = emptyList()
     private var allFixCandidates: List<Song> = emptyList()
@@ -65,6 +71,12 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         btnRescanAllTracks = view.findViewById(R.id.btnRescanAllTracks)
         cardUndoFix = view.findViewById(R.id.cardUndoFix)
         btnUndoLastFix = view.findViewById(R.id.btnUndoLastFix)
+        tvScopeStatus = view.findViewById(R.id.tvScopeStatus)
+        btnChooseScope = view.findViewById(R.id.btnChooseScope)
+
+        scopeFolders = JanitorScope.load(requireContext())
+        updateScopeStatus()
+        btnChooseScope.setOnClickListener { showScopeDialog() }
 
         setupObservers()
         updateUndoCardVisibility()
@@ -165,10 +177,68 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         return isMessy || hasMissingArt
     }
 
-    private fun startRescanAllTracks() {
-        val allSongs = viewModel.songsLibrary.value
-        if (allSongs.isEmpty()) {
+    /** The tracks the Janitor may touch: the chosen folders, or all of them. */
+    private fun scopedSongs(songs: List<Song>): List<Song> = JanitorScope.filter(songs, scopeFolders)
+
+    private fun updateScopeStatus() {
+        val summary = JanitorScope.summary(viewModel.songsLibrary.value, scopeFolders)
+        tvScopeStatus.text = if (summary.isAll) {
+            getString(R.string.janitor_scope_all, summary.trackCount)
+        } else {
+            getString(R.string.janitor_scope_some, summary.folderCount, summary.trackCount)
+        }
+    }
+
+    /**
+     * Pick the folders for the next pass. The count of tracks in the chosen
+     * scope is shown before the pass starts, and the choice is remembered.
+     */
+    private fun showScopeDialog() {
+        val songs = viewModel.songsLibrary.value
+        val folders = JanitorScope.folders(songs)
+        if (folders.isEmpty()) {
             Toast.makeText(requireContext(), R.string.janitor_no_tracks, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val labels = folders.map { "${it.name} (${it.trackCount})" }.toTypedArray()
+        val checked = BooleanArray(folders.size) { folders[it].path in scopeFolders }
+
+        fun chosenNow(): Set<String> =
+            folders.filterIndexed { index, _ -> checked[index] }.map { it.path }.toSet()
+
+        // The count sits on the confirm button: a dialog cannot show a message
+        // and a tick list at the same time, and the list is the point here.
+        fun countText(): String =
+            getString(
+                R.string.janitor_scope_apply_count,
+                JanitorScope.summary(songs, chosenNow()).trackCount,
+            )
+
+        lateinit var dialog: androidx.appcompat.app.AlertDialog
+        dialog = MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.janitor_scope_dialog_title)
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+                dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.text = countText()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.janitor_scope_apply) { _, _ ->
+                scopeFolders = chosenNow()
+                JanitorScope.save(requireContext(), scopeFolders)
+                updateScopeStatus()
+                performScan()
+            }
+            .create()
+        dialog.show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)?.text = countText()
+    }
+
+    private fun startRescanAllTracks() {
+        val allSongs = scopedSongs(viewModel.songsLibrary.value)
+        if (allSongs.isEmpty()) {
+            val message = if (scopeFolders.isEmpty()) R.string.janitor_no_tracks else R.string.janitor_scope_none
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -200,9 +270,10 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     }
 
     private fun startAutoFix() {
-        val allSongs = viewModel.songsLibrary.value
+        val allSongs = scopedSongs(viewModel.songsLibrary.value)
         if (allSongs.isEmpty()) {
-            Toast.makeText(requireContext(), R.string.janitor_no_tracks, Toast.LENGTH_SHORT).show()
+            val message = if (scopeFolders.isEmpty()) R.string.janitor_no_tracks else R.string.janitor_scope_none
+            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -312,19 +383,21 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
             val initialScanDone = prefs.getBoolean("janitor_initial_scan_done", false) ||
                 com.music.myusiq.utils.JanitorProcessedCache.hasRecords(appContext)
 
-            val missingArt = allSongs
+            val scopedLibrary = scopedSongs(allSongs)
+
+            val missingArt = scopedLibrary
                 .distinctBy { PlatformUtils.normalizePath(it.path) }
                 .filter { song ->
                     val artFile = ArtworkUtils.getArtworkFile(appContext, song.id, song.path, song.album)
                     artFile == null || !artFile.exists() || artFile.length() == 0L
                 }
 
-            val toRepair = allSongs.filter { song ->
+            val toRepair = scopedLibrary.filter { song ->
                 isMessyOrUnknownTrack(song)
             }
 
             val consolidatedCandidates = if (!initialScanDone) {
-                allSongs
+                scopedLibrary
             } else {
                 (missingArt + toRepair).distinctBy { it.id }
             }
@@ -341,9 +414,11 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                 tvDuplicateStatus.text = if (totalDuplicates > 0) getString(R.string.janitor_duplicates_found, totalDuplicates) else getString(R.string.janitor_no_duplicates)
                 btnCleanDuplicates.isVisible = totalDuplicates > 0
 
+                updateScopeStatus()
+
                 val statusMessage = when {
                     !initialScanDone ->
-                        getString(R.string.janitor_first_scan, allSongs.size)
+                        getString(R.string.janitor_first_scan, scopedLibrary.size)
                     // Genuinely clean — say so instead of re-using the
                     // "first-time scan" teaser, which promised work that
                     // tapping could not deliver.

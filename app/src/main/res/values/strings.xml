@@ -691,4 +691,12 @@
     <string name="field_year">Year</string>
     <string name="field_genre">Genre</string>
     <string name="field_artwork">Cover</string>
+    <string name="janitor_scope_title">Scan scope</string>
+    <string name="janitor_scope_all">All folders · %1$d tracks</string>
+    <string name="janitor_scope_some">%1$d folders · %2$d tracks</string>
+    <string name="janitor_scope_choose">Choose folders</string>
+    <string name="janitor_scope_dialog_title">Choose folders to scan</string>
+    <string name="janitor_scope_apply_count">Use these folders · %1$d tracks</string>
+    <string name="janitor_scope_apply">Use these folders</string>
+    <string name="janitor_scope_none">No tracks in the chosen folders.</string>
 </resources>

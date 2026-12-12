@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **The Janitor scans the folders you choose**: a "Choose folders" step lists every music folder with its track count, keeps the choice for the next pass and shows how many tracks the pass will look at before it starts. Both the rescan and the metadata fix stay inside the chosen folders, and leaving every folder unticked keeps the whole library.
+- **System colours come from the phone**: when the theme choice is System, the page, the cards, the bars, the dialogs and the text take the phone's own window background and surface colours, read from the platform theme, not from the wallpaper. A phone that refuses the read keeps the app's neutral colours, and an unreadable text colour is replaced by a readable one. The app accent stays on buttons, the selected chip and highlights. A phone switch between light and dark repaints the screen at once, without restarting the activity.
 - **Year and genre in the lists and in search**: the song list, the album list and search now read the year and the genre from the file tag first, then from MediaStore, then from the file and folder names, so a real release year and a normalised genre show instead of "Unknown".
 - **Group and sort by year or genre**: tracks can be grouped by year, genre, artist or album, and albums can be sorted by year and genre. The grouping popup has one entry per grouping, and the arrow picks the direction.
 - **The Janitor reads the file before the cloud**: a year and a genre that the file already carries win over an online match, so a correct local tag is not replaced by a guess.

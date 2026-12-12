@@ -690,4 +690,12 @@
     <string name="field_year">ஆண்டு</string>
     <string name="field_genre">வகை</string>
     <string name="field_artwork">அட்டை</string>
+    <string name="janitor_scope_title">ஸ்கேன் வரம்பு</string>
+    <string name="janitor_scope_all">எல்லா கோப்புறைகளும் · %1$d பாடல்கள்</string>
+    <string name="janitor_scope_some">%1$d கோப்புறைகள் · %2$d பாடல்கள்</string>
+    <string name="janitor_scope_choose">கோப்புறைகளைத் தேர்ந்தெடு</string>
+    <string name="janitor_scope_dialog_title">ஸ்கேன் செய்ய கோப்புறைகளைத் தேர்ந்தெடு</string>
+    <string name="janitor_scope_apply_count">இந்தக் கோப்புறைகளைப் பயன்படுத்து · %1$d பாடல்கள்</string>
+    <string name="janitor_scope_apply">இந்தக் கோப்புறைகளைப் பயன்படுத்து</string>
+    <string name="janitor_scope_none">தேர்ந்தெடுத்த கோப்புறைகளில் பாடல்கள் இல்லை.</string>
 </resources>
