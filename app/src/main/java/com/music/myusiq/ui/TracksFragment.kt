@@ -83,6 +83,8 @@ class TracksFragment : Fragment(), BackPressHandler {
     private var chipRow: LinearLayout? = null
     private var chipRowScroll: View? = null
     private var tvStickyGroup: TextView? = null
+    private var groupBar: View? = null
+    private var groupChips: List<TextView> = emptyList()
     private var groupAnchors: IntArray = IntArray(0)
     private var groupHeaders: List<String> = emptyList()
     private var latestUiModels: List<TrackUiModel> = emptyList()
@@ -147,6 +149,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         chipRow = view.findViewById(R.id.chipRowGroup)
         chipRowScroll = view.findViewById(R.id.chipRowScroll)
         tvStickyGroup = view.findViewById(R.id.tvStickyGroupHeader)
+        groupBar = view.findViewById(R.id.groupBarHost)
 
         // Restore the grouped choice before the first list is submitted.
         val savedGrouping = requireContext()
@@ -510,8 +513,10 @@ class TracksFragment : Fragment(), BackPressHandler {
         val scroll = chipRowScroll ?: return
         if (groups.isEmpty()) {
             row.removeAllViews()
+            groupChips = emptyList()
             lastGroupSignature = ""
             scroll.visibility = View.GONE
+            groupBar?.visibility = View.GONE
             return
         }
 
@@ -523,9 +528,11 @@ class TracksFragment : Fragment(), BackPressHandler {
             }
         }
         scroll.visibility = View.VISIBLE
+        groupBar?.visibility = View.VISIBLE
         if (signature == lastGroupSignature) return
         lastGroupSignature = signature
         row.removeAllViews()
+        val chips = ArrayList<TextView>(groups.size)
 
         val density = resources.displayMetrics.density
         val textColor = ThemeUtils.getThemeColor(
@@ -554,8 +561,12 @@ class TracksFragment : Fragment(), BackPressHandler {
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
-                    (rvTracks?.layoutManager as? LinearLayoutManager)
-                        ?.scrollToPositionWithOffset(anchors[i], 0)
+                    val list = rvTracks ?: return@setOnClickListener
+                    (list.layoutManager as? LinearLayoutManager)
+                        ?.scrollToPositionWithOffset(
+                            anchors[i],
+                            GroupScroll.chipScrollOffset(list.paddingTop),
+                        )
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -563,22 +574,62 @@ class TracksFragment : Fragment(), BackPressHandler {
                 ).apply { marginEnd = (6 * density).toInt() }
             }
             row.addView(chip)
+            chips.add(chip)
         }
+        groupChips = chips
     }
 
-    /** Keeps the pinned bar on the section that owns the first visible row. */
+    /**
+     * Keeps the single bar on the section that owns the first visible row.
+     * The bar sits above the list, so the list scrolls under it and never
+     * over it.
+     */
     private fun updateStickyHeader(firstVisible: Int) {
         val bar = tvStickyGroup ?: return
-        if (groupAnchors.isEmpty() || groupHeaders.isEmpty()) {
+        if (!grouping.isGrouped || groupAnchors.isEmpty() || groupHeaders.isEmpty()) {
             bar.visibility = View.GONE
+            groupBar?.visibility = View.GONE
             return
         }
-        var index = 0
-        for (i in groupAnchors.indices) {
-            if (groupAnchors[i] <= firstVisible) index = i
+        val index = GroupScroll.activeSection(groupAnchors, firstVisible)
+        if (index == GroupScroll.NO_SECTION) {
+            bar.visibility = View.GONE
+            groupBar?.visibility = View.VISIBLE
+            return
         }
+        groupBar?.visibility = View.VISIBLE
         bar.text = groupHeaders.getOrNull(index).orEmpty()
         bar.visibility = View.VISIBLE
+        highlightChip(index)
+    }
+
+    /** Marks the chip of the current section and keeps it in view. */
+    private fun highlightChip(index: Int) {
+        if (groupChips.isEmpty()) return
+        val density = resources.displayMetrics.density
+        val activeBackground = ThemeUtils.getThemeColor(
+            requireContext(), androidx.appcompat.R.attr.colorPrimary
+        )
+        val activeText = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorOnPrimary
+        )
+        val idleBackground = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorSecondaryContainer
+        )
+        val idleText = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorOnSecondaryContainer
+        )
+        groupChips.forEachIndexed { chipIndex, chip ->
+            val active = chipIndex == index
+            chip.setTextColor(if (active) activeText else idleText)
+            (chip.background as? GradientDrawable)?.setColor(if (active) activeBackground else idleBackground)
+            if (active) {
+                (chipRowScroll as? android.widget.HorizontalScrollView)?.smoothScrollTo(
+                    (chip.left - (24 * density).toInt()).coerceAtLeast(0),
+                    0,
+                )
+            }
+        }
     }
 
     private fun setGrouping(mode: TrackGrouping) {

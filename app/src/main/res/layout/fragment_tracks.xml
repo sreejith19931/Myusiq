@@ -45,8 +45,6 @@
 
     </com.google.android.material.appbar.AppBarLayout>
 
-    <!-- Removed SearchLayer overlay as we now filter directly in the main list -->
-
     <androidx.constraintlayout.widget.ConstraintLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -158,35 +156,57 @@
             android:layout_height="0dp"
             android:layout_marginTop="12dp"
             android:background="@android:color/transparent"
-            android:clipChildren="false"
-            android:clipToPadding="false"
+            android:clipChildren="true"
+            android:clipToPadding="true"
             app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/btnShowAllMood">
 
-            <!-- Group bar: jump chips on top, a pinned section title under them.
-                 Both are hidden while the list is flat. -->
+            <!-- One bar above the list: the current section on the left, the jump
+                 chips on the right. The bar is opaque and the list starts below
+                 it, so a track row can never draw over the bar. -->
             <LinearLayout
                 android:id="@+id/groupBarHost"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:orientation="vertical"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                app:layout_constraintBottom_toBottomOf="parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:background="?attr/colorSurface"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent">
+                app:layout_constraintTop_toTopOf="parent"
+                tools:visibility="visible">
 
-                <HorizontalScrollView
-                    android:id="@+id/chipRowScroll"
-                    android:layout_width="match_parent"
+                <TextView
+                    android:id="@+id/tvStickyGroupHeader"
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:maxWidth="150dp"
                     android:paddingStart="8dp"
                     android:paddingEnd="8dp"
                     android:paddingTop="4dp"
-                    android:paddingBottom="2dp"
+                    android:paddingBottom="4dp"
+                    android:textSize="12sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.04"
+                    android:maxLines="1"
+                    android:ellipsize="end"
+                    android:textColor="?attr/colorPrimary"
+                    android:visibility="gone"
+                    tools:text="1999 · 42 tracks"
+                    tools:visibility="visible" />
+
+                <HorizontalScrollView
+                    android:id="@+id/chipRowScroll"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
                     android:scrollbars="none"
                     android:visibility="gone"
                     tools:visibility="visible">
@@ -197,39 +217,24 @@
                         android:layout_height="wrap_content"
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
+            </LinearLayout>
 
-                <TextView
-                    android:id="@+id/tvStickyGroupHeader"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:paddingStart="16dp"
-                    android:paddingEnd="16dp"
-                    android:paddingTop="6dp"
-                    android:paddingBottom="6dp"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
-                    android:letterSpacing="0.04"
-                    android:maxLines="1"
-                    android:ellipsize="end"
-                    android:background="?attr/colorSurfaceContainerHigh"
-                    android:textColor="?attr/colorPrimary"
-                    android:visibility="gone"
-                    tools:text="1999 · 42 tracks"
-                    tools:visibility="visible" />
-
-                <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-                    android:id="@+id/swipeRefreshTracks"
-                    android:layout_width="match_parent"
-                    android:layout_height="0dp"
-                    android:layout_weight="1"
-                    android:clipChildren="false"
-                    android:clipToPadding="false">
+            <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+                android:id="@+id/swipeRefreshTracks"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:clipChildren="true"
+                android:clipToPadding="true"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@id/groupBarHost">
 
                 <FrameLayout
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:clipChildren="false"
-                    android:clipToPadding="false">
+                    android:clipChildren="true"
+                    android:clipToPadding="true">
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvTracks"
@@ -303,8 +308,7 @@
                             android:text="@string/refresh" />
                     </LinearLayout>
                 </FrameLayout>
-                </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
-            </LinearLayout>
+            </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardAlphabetBubble"
