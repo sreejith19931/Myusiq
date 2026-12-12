@@ -65,13 +65,17 @@ function Get-MyusiqAdbDevices {
         if ($line -match '^\s*$') { continue }
         if ($line -match '^List of devices') { continue }
         if ($line -match '^(\S+)\s+(device|offline|unauthorized|bootloader)\s*(.*)$') {
+            # Keep the fields first: the next -match calls replace $Matches.
+            $serial = $Matches[1]
+            $state = $Matches[2]
+            $rest = $Matches[3]
             $model = ''
-            if ($Matches[3] -match 'model:(\S+)') { $model = $Matches[1] }
+            if ($rest -match 'model:(\S+)') { $model = $Matches[1] }
             $product = ''
-            if ($Matches[3] -match 'product:(\S+)') { $product = $Matches[1] }
+            if ($rest -match 'product:(\S+)') { $product = $Matches[1] }
             $list += [pscustomobject]@{
-                Serial  = $Matches[1]
-                State   = $Matches[2]
+                Serial  = $serial
+                State   = $state
                 Model   = $model
                 Product = $product
             }
