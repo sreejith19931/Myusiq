@@ -185,17 +185,35 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     }
 
     private fun confirmClearAllLyrics() {
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.clear_all_lyrics_title)
-            .setMessage(R.string.clear_all_lyrics_message)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.clear_all_lyrics_button) { _, _ ->
-                lifecycleScope.launch {
-                    viewModel.clearAllLyrics()
-                    Toast.makeText(requireContext(), R.string.local_lyrics_cleared, Toast.LENGTH_SHORT).show()
-                }
+        lifecycleScope.launch {
+            val plan = viewModel.lyricsCleanupPlan()
+            if (plan.count == 0) {
+                Toast.makeText(requireContext(), R.string.no_local_lyrics_found, Toast.LENGTH_SHORT).show()
+                return@launch
             }
-            .show()
+            // The count and the folders come first, so nothing is deleted unseen.
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.clear_all_lyrics_title)
+                .setMessage(
+                    getString(
+                        R.string.clear_all_lyrics_plan_message,
+                        plan.count,
+                        plan.folderLabel(),
+                    )
+                )
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.clear_all_lyrics_button) { _, _ ->
+                    lifecycleScope.launch {
+                        val deleted = viewModel.clearAllLyrics()
+                        Toast.makeText(
+                            requireContext(),
+                            getString(R.string.local_lyrics_cleared_count, deleted),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                .show()
+        }
     }
 
     private fun showSelectLyricsToRemoveDialog() {

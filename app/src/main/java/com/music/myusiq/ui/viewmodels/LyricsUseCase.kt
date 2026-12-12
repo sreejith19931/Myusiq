@@ -6,6 +6,8 @@ import android.util.Log
 import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.domain.models.LyricsOverride
 import com.music.myusiq.utils.LrcFetcher
+import com.music.myusiq.utils.LyricsCleanupPlan
+import com.music.myusiq.utils.LyricsFileRegistry
 import com.music.myusiq.utils.PlatformUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -146,6 +148,7 @@ class LyricsUseCase(
                     val lrcFile = File(lyricsDir, "$baseName.lrc")
                     try {
                         lrcFile.writeText(lyrics)
+                        LyricsFileRegistry.forApp(application).record(lrcFile.absolutePath)
                     } catch (e: Exception) {
                         Log.w("LyricsUseCase", "Could not write lyrics file ${lrcFile.absolutePath}", e)
                     }
@@ -155,6 +158,7 @@ class LyricsUseCase(
                         val backupLrcFile = File(appLyricsDir, "$baseName.lrc")
                         try {
                             backupLrcFile.writeText(lyrics)
+                            LyricsFileRegistry.forApp(application).record(backupLrcFile.absolutePath)
                         } catch (e: Exception) {
                             Log.w("LyricsUseCase", "Could not write lyrics backup ${backupLrcFile.absolutePath}", e)
                         }
@@ -180,43 +184,26 @@ class LyricsUseCase(
         }
     }
 
+    /**
+     * Removes the lyrics of one song. Only files the app wrote are deleted, and
+     * `.txt` sidecar files are never touched. The database row and the embedded
+     * lyric tag are cleared so the song shows no lyrics any more.
+     */
     suspend fun deleteLyrics(path: String) = withContext(Dispatchers.IO) {
         val normalizedPath = PlatformUtils.normalizePath(path)
         musicRepository.upsertLyrics(LyricsOverride(normalizedPath, ""))
         try {
             val musicFile = File(path)
             if (musicFile.exists()) {
-                val parentFolder = musicFile.parentFile
-                val lyricsDir = File(parentFolder, "lyrics")
-                val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
                 val baseName = musicFile.nameWithoutExtension
-
-                deleteFileSafely(File(lyricsDir, "$baseName.lrc"))
-                deleteFileSafely(File(lyricsDir, "$baseName.txt"))
-                deleteFileSafely(File(parentFolder, "$baseName.lrc"))
-                deleteFileSafely(File(parentFolder, "$baseName.txt"))
-                if (appLyricsDir != null) {
-                    deleteFileSafely(File(appLyricsDir, "$baseName.lrc"))
-                    deleteFileSafely(File(appLyricsDir, "$baseName.txt"))
-                }
-
-                if (lyricsDir != null && lyricsDir.exists()) {
-                    lyricsDir.listFiles()?.forEach { file ->
-                        if (file.nameWithoutExtension.equals(baseName, ignoreCase = true) &&
-                            (file.extension.equals("lrc", ignoreCase = true) || file.extension.equals("txt", ignoreCase = true))) {
-                            deleteFileSafely(file)
-                        }
-                    }
-                }
-
-                parentFolder?.listFiles()?.forEach { file ->
-                    if (file.nameWithoutExtension.equals(baseName, ignoreCase = true) &&
-                        (file.extension.equals("lrc", ignoreCase = true) || file.extension.equals("txt", ignoreCase = true))) {
-                        deleteFileSafely(file)
-                    }
-                }
-
-                // Clear embedded lyrics from physical audio file ID3 tag
+                val parentFolder = musicFile.parentFile
+                val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
+                val candidates = listOfNotNull(
+                    parentFolder?.let { File(File(it, "lyrics"), "$baseName.lrc") },
+                    parentFolder?.let { File(it, "$baseName.lrc") },
+                    appLyricsDir?.let { File(it, "$baseName.lrc") },
+                )
+                deleteOwnedLyricFiles(candidates)
                 com.music.myusiq.utils.FileTagEditor.embedLyrics(musicFile, "")
             }
         } catch (e: Exception) {
@@ -224,81 +211,67 @@ class LyricsUseCase(
         }
     }
 
+    /**
+     * Deletes a lyric file only when this app wrote it. A sidecar `.lrc` from
+     * another source, and every `.txt` file, is left alone.
+     */
+    private fun deleteOwnedLyricFiles(files: List<File>) {
+        val registry = LyricsFileRegistry.forApp(application)
+        val recorded = registry.recorded()
+        files.forEach { file ->
+            if (!file.exists() || !LyricsFileRegistry.isLyricFile(file.absolutePath)) return@forEach
+            if (file.absolutePath !in recorded) {
+                Log.d("LyricsUseCase", "Keeping a lyric file the app did not write: ${file.absolutePath}")
+                return@forEach
+            }
+            deleteFileSafely(file)
+            registry.forget(file.absolutePath)
+        }
+    }
+
     suspend fun deleteLyricsForSongs(songs: List<com.music.myusiq.domain.models.Song>) = withContext(Dispatchers.IO) {
         songs.forEach { deleteLyrics(it.path) }
     }
 
-    suspend fun deleteAllLyrics(songs: List<com.music.myusiq.domain.models.Song>) = withContext(Dispatchers.IO) {
+    /** What "clear all lyrics" would delete, so the UI can show the count and folders first. */
+    suspend fun cleanupPlan(): LyricsCleanupPlan = withContext(Dispatchers.IO) {
+        LyricsCleanupPlan.fromFiles(LyricsFileRegistry.forApp(application).removableFiles())
+    }
+
+    /**
+     * Clears every lyric the app holds: the database overrides, the `.lrc` files
+     * this app wrote, and the embedded lyric tags. `.txt` files and lyric files
+     * from other sources stay. Returns the number of files deleted.
+     */
+    suspend fun deleteAllLyrics(songs: List<com.music.myusiq.domain.models.Song>): Int = withContext(Dispatchers.IO) {
         musicRepository.deleteAllLyrics()
         val allSongs = if (songs.isNotEmpty()) songs else musicRepository.getSongs(false)
-        val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
+        val registry = LyricsFileRegistry.forApp(application)
 
         allSongs.forEach { song ->
-            val normPath = PlatformUtils.normalizePath(song.path)
-            musicRepository.upsertLyrics(LyricsOverride(normPath, ""))
             try {
+                musicRepository.upsertLyrics(LyricsOverride(PlatformUtils.normalizePath(song.path), ""))
                 val musicFile = File(song.path)
                 if (musicFile.exists()) {
-                    val parentFolder = musicFile.parentFile
-                    val lyricsDir = File(parentFolder, "lyrics")
-                    val baseName = musicFile.nameWithoutExtension
-
-                    deleteFileSafely(File(lyricsDir, "$baseName.lrc"))
-                    deleteFileSafely(File(lyricsDir, "$baseName.txt"))
-                    deleteFileSafely(File(parentFolder, "$baseName.lrc"))
-                    deleteFileSafely(File(parentFolder, "$baseName.txt"))
-                    if (appLyricsDir != null) {
-                        deleteFileSafely(File(appLyricsDir, "$baseName.lrc"))
-                        deleteFileSafely(File(appLyricsDir, "$baseName.txt"))
-                    }
-
-                    if (lyricsDir != null && lyricsDir.exists()) {
-                        lyricsDir.listFiles()?.forEach { file ->
-                            if (file.extension.equals("lrc", ignoreCase = true) || file.extension.equals("txt", ignoreCase = true)) {
-                                deleteFileSafely(file)
-                            }
-                        }
-                    }
-
-                    parentFolder?.listFiles()?.forEach { file ->
-                        if (file.nameWithoutExtension.equals(baseName, ignoreCase = true) &&
-                            (file.extension.equals("lrc", ignoreCase = true) || file.extension.equals("txt", ignoreCase = true))) {
-                            deleteFileSafely(file)
-                        }
-                    }
-
-                    // Clear embedded lyrics from physical audio file ID3 tag
                     com.music.myusiq.utils.FileTagEditor.embedLyrics(musicFile, "")
                 }
             } catch (e: Exception) {
-                Log.e("LyricsUseCase", "Error clearing lyrics for song: ${song.title}", e)
+                Log.e("LyricsUseCase", "Error clearing lyrics for ${song.title}", e)
             }
         }
 
-        // Wipe ALL .lrc and .txt files in all lyrics directories across all music folders
-        try {
-            val parentFolders = allSongs.mapNotNull { File(it.path).parentFile }.distinct()
-            parentFolders.forEach { parent ->
-                val lyricsDir = File(parent, "lyrics")
-                if (lyricsDir.exists() && lyricsDir.isDirectory) {
-                    lyricsDir.listFiles()?.forEach { file ->
-                        if (file.extension.equals("lrc", ignoreCase = true) || file.extension.equals("txt", ignoreCase = true)) {
-                            deleteFileSafely(file)
-                        }
-                    }
-                }
+        // Only the .lrc files this app wrote are removed. Never .txt, never another file.
+        val owned = registry.removableFiles()
+        var deleted = 0
+        owned.forEach { ownedPath ->
+            val file = File(ownedPath)
+            if (LyricsFileRegistry.isLyricFile(ownedPath) && file.exists()) {
+                deleteFileSafely(file)
+                registry.forget(ownedPath)
+                deleted++
             }
-
-            if (appLyricsDir != null && appLyricsDir.exists()) {
-                appLyricsDir.listFiles()?.forEach { file ->
-                    if (file.extension.equals("lrc", ignoreCase = true) || file.extension.equals("txt", ignoreCase = true)) {
-                        deleteFileSafely(file)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("LyricsUseCase", "Error wiping lyrics folders", e)
         }
+        deleted
     }
 
     suspend fun getSongsWithLyrics(songs: List<com.music.myusiq.domain.models.Song>): List<com.music.myusiq.domain.models.Song> {

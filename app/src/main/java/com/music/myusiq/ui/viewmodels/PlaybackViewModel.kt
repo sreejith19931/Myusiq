@@ -4,6 +4,7 @@ import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.data.platform.AndroidMusicScanner
 import com.music.myusiq.service.PlaybackService
 import com.music.myusiq.service.EqualizerManager
+import com.music.myusiq.utils.LyricsCleanupPlan
 import com.music.myusiq.utils.*
 
 import android.app.Application
@@ -524,10 +525,14 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun deleteLyrics(path: String) = lyricsUseCase.deleteLyrics(path)
 
-    suspend fun clearAllLyrics() {
+    /** Deletes the lyrics files the app wrote and returns how many it removed. */
+    suspend fun clearAllLyrics(): Int {
         val songs = if (originalTrackList.isNotEmpty()) originalTrackList else musicRepository.getSongs(false)
-        lyricsUseCase.deleteAllLyrics(songs)
+        return lyricsUseCase.deleteAllLyrics(songs)
     }
+
+    /** The files and folders the clear-all dialog shows before anything is deleted. */
+    suspend fun lyricsCleanupPlan(): LyricsCleanupPlan = lyricsUseCase.cleanupPlan()
 
     suspend fun getSongsWithLyrics(): List<Song> {
         val songs = if (originalTrackList.isNotEmpty()) originalTrackList else musicRepository.getSongs(false)
