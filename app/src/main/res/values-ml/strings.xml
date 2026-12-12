@@ -661,6 +661,10 @@
     <string name="track_group_unknown">അജ്ഞാതം</string>
     <string name="track_group_unknown_artist">അജ്ഞാത കലാകാരൻ</string>
     <string name="track_group_unknown_album">അജ്ഞാത ആൽബം</string>
+    <plurals name="track_group_count">
+        <item quantity="one">%1$d ഗാനം</item>
+        <item quantity="other">%1$d ഗാനങ്ങൾ</item>
+    </plurals>
     <plurals name="track_group_header">
         <item quantity="one">%1$s · %2$d ഗാനം</item>
         <item quantity="other">%1$s · %2$d ഗാനങ്ങൾ</item>

@@ -187,9 +187,9 @@
                     android:id="@+id/tvStickyGroupHeader"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:maxWidth="150dp"
+                    android:maxWidth="140dp"
                     android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
+                    android:paddingEnd="0dp"
                     android:paddingTop="4dp"
                     android:paddingBottom="4dp"
                     android:textSize="12sp"
@@ -199,7 +199,24 @@
                     android:ellipsize="end"
                     android:textColor="?attr/colorPrimary"
                     android:visibility="gone"
-                    tools:text="1999 · 42 tracks"
+                    tools:text="Sublahshini - Topic"
+                    tools:visibility="visible" />
+
+                <!-- The count keeps its own place, so a long name can end in
+                     an ellipsis without hiding how many tracks the section has. -->
+                <TextView
+                    android:id="@+id/tvStickyGroupCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:paddingTop="4dp"
+                    android:paddingEnd="10dp"
+                    android:paddingBottom="4dp"
+                    android:textSize="11sp"
+                    android:maxLines="1"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone"
+                    tools:text="42 tracks"
                     tools:visibility="visible" />
 
                 <HorizontalScrollView

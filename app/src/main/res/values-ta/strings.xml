@@ -661,6 +661,10 @@
     <string name="track_group_unknown">தெரியாதது</string>
     <string name="track_group_unknown_artist">தெரியாத கலைஞர்</string>
     <string name="track_group_unknown_album">தெரியாத ஆல்பம்</string>
+    <plurals name="track_group_count">
+        <item quantity="one">%1$d பாடல்</item>
+        <item quantity="other">%1$d பாடல்கள்</item>
+    </plurals>
     <plurals name="track_group_header">
         <item quantity="one">%1$s · %2$d பாடல்</item>
         <item quantity="other">%1$s · %2$d பாடல்கள்</item>

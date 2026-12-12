@@ -83,10 +83,12 @@ class TracksFragment : Fragment(), BackPressHandler {
     private var chipRow: LinearLayout? = null
     private var chipRowScroll: View? = null
     private var tvStickyGroup: TextView? = null
+    private var tvStickyCount: TextView? = null
     private var groupBar: View? = null
     private var groupChips: List<TextView> = emptyList()
     private var groupAnchors: IntArray = IntArray(0)
     private var groupHeaders: List<String> = emptyList()
+    private var groupCounts: List<String> = emptyList()
     private var latestUiModels: List<TrackUiModel> = emptyList()
     private var lastGroupSignature: String = ""
 
@@ -149,6 +151,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         chipRow = view.findViewById(R.id.chipRowGroup)
         chipRowScroll = view.findViewById(R.id.chipRowScroll)
         tvStickyGroup = view.findViewById(R.id.tvStickyGroupHeader)
+        tvStickyCount = view.findViewById(R.id.tvStickyGroupCount)
         groupBar = view.findViewById(R.id.groupBarHost)
 
         // Restore the grouped choice before the first list is submitted.
@@ -388,7 +391,7 @@ class TracksFragment : Fragment(), BackPressHandler {
                         if (fabGoToTop?.visibility == View.VISIBLE) fabGoToTop?.visibility = View.GONE
                     }
 
-                    updateStickyHeader(firstVisible)
+                    updateStickyHeader(firstRowBelowBar(firstVisible))
 
                     // The A-Z bar points at flat positions, so a grouped list
                     // shows the group chips instead and hides the bar.
@@ -460,6 +463,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         val rows: List<TrackUiModel>
         val anchors = ArrayList<Int>(groups.size)
         val headers = ArrayList<String>(groups.size)
+        val counts = ArrayList<String>(groups.size)
         if (groups.isEmpty()) {
             rows = uiModels
         } else {
@@ -472,7 +476,10 @@ class TracksFragment : Fragment(), BackPressHandler {
                     R.plurals.track_group_header, group.count, label, group.count
                 )
                 anchors.add(out.size)
-                headers.add(header)
+                headers.add(label)
+                counts.add(
+                    resources.getQuantityString(R.plurals.track_group_count, group.count, group.count)
+                )
                 out.add(TrackUiModel(song = group.songs.first(), sectionHeader = header))
                 for (song in group.songs) byId[song.id]?.let { out.add(it) }
             }
@@ -481,6 +488,7 @@ class TracksFragment : Fragment(), BackPressHandler {
 
         groupAnchors = anchors.toIntArray()
         groupHeaders = headers
+        groupCounts = counts
 
         val currentOrder = viewModel.currentSortOrder
         val currentDir = viewModel.currentSortDirection
@@ -580,6 +588,21 @@ class TracksFragment : Fragment(), BackPressHandler {
     }
 
     /**
+     * The first row that sits fully below the list's top padding. A row that is
+     * only half visible in the padding belongs to the section above, so the bar
+     * must not fall back to it after a chip tap.
+     */
+    private fun firstRowBelowBar(fallback: Int): Int {
+        val list = rvTracks ?: return fallback
+        val manager = list.layoutManager as? LinearLayoutManager ?: return fallback
+        for (index in 0 until manager.childCount) {
+            val child = manager.getChildAt(index) ?: continue
+            if (child.top >= list.paddingTop) return manager.getPosition(child)
+        }
+        return fallback
+    }
+
+    /**
      * Keeps the single bar on the section that owns the first visible row.
      * The bar sits above the list, so the list scrolls under it and never
      * over it.
@@ -588,18 +611,22 @@ class TracksFragment : Fragment(), BackPressHandler {
         val bar = tvStickyGroup ?: return
         if (!grouping.isGrouped || groupAnchors.isEmpty() || groupHeaders.isEmpty()) {
             bar.visibility = View.GONE
+            tvStickyCount?.visibility = View.GONE
             groupBar?.visibility = View.GONE
             return
         }
         val index = GroupScroll.activeSection(groupAnchors, firstVisible)
         if (index == GroupScroll.NO_SECTION) {
             bar.visibility = View.GONE
+            tvStickyCount?.visibility = View.GONE
             groupBar?.visibility = View.VISIBLE
             return
         }
         groupBar?.visibility = View.VISIBLE
         bar.text = groupHeaders.getOrNull(index).orEmpty()
         bar.visibility = View.VISIBLE
+        tvStickyCount?.text = groupCounts.getOrNull(index).orEmpty()
+        tvStickyCount?.visibility = View.VISIBLE
         highlightChip(index)
     }
 
@@ -621,6 +648,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         )
         groupChips.forEachIndexed { chipIndex, chip ->
             val active = chipIndex == index
+            chip.isSelected = active
             chip.setTextColor(if (active) activeText else idleText)
             (chip.background as? GradientDrawable)?.setColor(if (active) activeBackground else idleBackground)
             if (active) {
@@ -1083,6 +1111,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         chipRow = null
         chipRowScroll = null
         tvStickyGroup = null
+        tvStickyCount = null
         groupAnchors = IntArray(0)
         groupHeaders = emptyList()
         lastGroupSignature = ""
