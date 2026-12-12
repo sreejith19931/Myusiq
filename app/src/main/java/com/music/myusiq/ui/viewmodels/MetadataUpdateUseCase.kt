@@ -651,18 +651,31 @@ class MetadataUpdateUseCase(
 
                 savePreEditSnapshotsIfAvailable(context, bulkList, listener)
 
-                bulkList.forEachIndexed { index, edit ->
-                    if (isBulkCancelled) return@forEachIndexed
-                    withContext(Dispatchers.Main) {
-                        listener.onBulkProgress(index + 1, bulkList.size, edit.title)
-                    }
-                    executeMediaStoreUpdate(context, edit, refreshLibrary = false, showToast = !isBulk, listener = listener)
+                // The same runner as the other paths, so a run stopped here
+                // still reports fixed, skipped and failed counts.
+                val songsById = listener.getOriginalTrackList().associateBy { it.id }
+                val jobs = bulkList.map { edit ->
+                    edit to com.music.myusiq.domain.usecase.MetadataFixPlanner.planForEdit(
+                        songsById[edit.songId], edit
+                    )
                 }
+                val runner = com.music.myusiq.domain.usecase.FixRunner<
+                    Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>(
+                    needsFix = { it.second.hasChanges },
+                    apply = { (edit, _) ->
+                        executeMediaStoreUpdate(
+                            context, edit, refreshLibrary = false, showToast = !isBulk, listener = listener
+                        )
+                    },
+                )
+                runFixJobs(runner, jobs, listener)
             } catch (e: Exception) {
                 Log.e("MetadataUpdateUseCase", "Crash in executePendingWrite", e)
-            } finally {
                 withContext(Dispatchers.Main) {
                     listener.onBulkFinished()
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
                     onConsume()
                 }
             }
