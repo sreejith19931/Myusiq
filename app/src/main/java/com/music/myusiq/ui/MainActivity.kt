@@ -73,6 +73,10 @@ import kotlinx.coroutines.flow.first
 import com.music.myusiq.R
 import com.music.myusiq.MainApplication
 import com.music.myusiq.ui.adapters.RecapAdapter
+import com.music.myusiq.ui.theme.PlatformThemeReader
+import com.music.myusiq.ui.theme.SystemSurfaceApplier
+import com.music.myusiq.ui.theme.SystemSurfaceResolver
+import com.music.myusiq.ui.theme.SystemSurfaces
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.*
 import kotlin.math.abs
@@ -105,6 +109,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var isNavigating = false
     private var exitConfirmJob: Job? = null
     private var overlayHideRunnable: Runnable? = null
+
+    /** The phone's own colours while the theme choice is System, else null. */
+    private var systemSurfaces: SystemSurfaces? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
@@ -168,6 +175,67 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         exitConfirmJob = null
     }
 
+    /**
+     * With the theme choice on System, the page, the cards, the bars and the
+     * text take the phone's own colours. The values are read from the platform
+     * theme, not from the wallpaper, so a pink wallpaper cannot tint the app.
+     * A failed read keeps the app's neutral colours.
+     */
+    private fun applySystemSurfaces() {
+        val mode = sharedPreferences.getString("cached_theme_mode", "system") ?: "system"
+        if (mode != "system") {
+            systemSurfaces = null
+            return
+        }
+        val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val target = SystemSurfaceResolver.resolve(mode, dark, PlatformThemeReader.read(this, dark))
+        val previous = systemSurfaces
+        systemSurfaces = target
+        SystemSurfaceApplier.apply(window.decorView, target, previous)
+        // The player keeps its album-art wash in the dark theme only. After a
+        // switch to light, drop it so the page and the mini player take the
+        // phone's own light colour instead of a pastel of the cover.
+        if (!dark && previous != null) {
+            (supportFragmentManager.findFragmentByTag("TAB_PLAYER") as? PlayerFragment)
+                ?.resetAdaptiveColors()
+        }
+        refreshMiniPlayerTint()
+    }
+
+    private fun installSystemSurfaces() {
+        applySystemSurfaces()
+        supportFragmentManager.registerFragmentLifecycleCallbacks(
+            object : FragmentManager.FragmentLifecycleCallbacks() {
+                override fun onFragmentViewCreated(
+                    fm: FragmentManager,
+                    f: Fragment,
+                    v: View,
+                    savedInstanceState: Bundle?,
+                ) {
+                    systemSurfaces?.let { SystemSurfaceApplier.apply(v, it) }
+                }
+
+                override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
+                    val target = systemSurfaces ?: return
+                    if (f is androidx.fragment.app.DialogFragment) {
+                        f.dialog?.let { SystemSurfaceApplier.tintDialog(it, target) }
+                    }
+                }
+            },
+            true,
+        )
+    }
+
+    /**
+     * The phone switched between light and dark. The activity is not recreated:
+     * the new colours are read and painted over the views that are on screen.
+     */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applySystemSurfaces()
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (::bottomSheetBehavior.isInitialized) {
@@ -218,6 +286,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         setContentView(R.layout.activity_main)
 
+        installSystemSurfaces()
         setupUI()
         setupViewModelObservers()
         viewModel.bindToPlaybackService(this)
@@ -334,7 +403,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     fun refreshMiniPlayerTint() {
         if (!::miniPlayerBar.isInitialized) return
-        val themeSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
+        val themeSurface = systemSurfaces?.surface
+            ?: ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
         val tint = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
         miniPlayerBar.background?.mutate()?.setTint(tint)
     }
@@ -347,7 +417,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun miniPlayerTint(themeSurface: Int, adaptive: Int?): Int {
         // The page colour always resolves, so it says which theme is on screen,
         // and the bar takes it in the light theme so no album-art cast is left.
-        val page = ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
+        val page = systemSurfaces?.background
+            ?: ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
         val isLight = ColorUtils.calculateLuminance(page) > 0.5
         return if (isLight) page else (adaptive ?: themeSurface)
     }
@@ -623,14 +694,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 launch { viewModel.pendingWriteIntent.collectLatest { it?.let { editActionLauncher.launch(it) } } }
                 
                 launch { viewModel.currentBgColor.collectLatest { color -> 
-                    val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
-                    val themePrimary = ThemeUtils.getThemeColor(this@MainActivity, androidx.appcompat.R.attr.colorPrimary)
+                    // With the theme choice on System, the phone's own surface
+                    // and page colours stand in for the app theme's.
+                    val themeSurface = systemSurfaces?.surface
+                        ?: ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
+                    val pageColor = systemSurfaces?.background ?: themeSurface
+                    val themePrimary = systemSurfaces?.accent
+                        ?: ThemeUtils.getThemeColor(this@MainActivity, androidx.appcompat.R.attr.colorPrimary)
                     
                     val adaptiveColor = miniPlayerTint(themeSurface, color)
 
                     miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
                     
-                    findViewById<View>(R.id.rootContainer).setBackgroundColor(themeSurface)
+                    findViewById<View>(R.id.rootContainer).setBackgroundColor(pageColor)
                     findViewById<View>(R.id.rootMainLayout).setBackgroundColor(Color.TRANSPARENT)
                     findViewById<View>(R.id.navHostFragment).setBackgroundColor(Color.TRANSPARENT)
                     
@@ -638,7 +714,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     (playerSheet as? MaterialCardView)?.setCardBackgroundColor(Color.TRANSPARENT)
                     playerSheet.setBackgroundColor(Color.TRANSPARENT)
                     
-                    window.decorView.setBackgroundColor(themeSurface)
+                    window.decorView.setBackgroundColor(pageColor)
 
                     val iconColorStateList = ColorStateList(
                         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked)),

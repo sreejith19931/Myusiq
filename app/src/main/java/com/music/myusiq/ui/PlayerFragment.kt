@@ -1997,7 +1997,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
-    private fun resetAdaptiveColors() {
+    fun resetAdaptiveColors() {
         val context = context ?: return
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.currentVibrantColor.value = null
