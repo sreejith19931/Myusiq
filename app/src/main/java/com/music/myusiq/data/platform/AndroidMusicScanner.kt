@@ -7,7 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.widget.Toast
 import androidx.core.net.toUri
 import com.music.myusiq.R

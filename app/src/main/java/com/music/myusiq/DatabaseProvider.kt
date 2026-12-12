@@ -1,7 +1,7 @@
 package com.music.myusiq
 
 import android.content.Context
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.room.Room
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase

@@ -32,7 +32,7 @@ object BackupMessages {
         // The reason is for the log, not for the user: a Java message in a
         // toast tells nobody what to do next.
         is BackupManager.RestoreResult.Failed -> {
-            android.util.Log.w("BackupMessages", "Restore failed: ${result.message}")
+            com.music.myusiq.utils.AppLog.w("BackupMessages", "Restore failed: ${result.message}")
             context.getString(R.string.restore_failed_plain)
         }
     }

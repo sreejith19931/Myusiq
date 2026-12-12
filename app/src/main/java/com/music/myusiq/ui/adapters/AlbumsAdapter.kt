@@ -14,7 +14,7 @@ import android.content.ContentUris
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.bumptech.glide.Glide

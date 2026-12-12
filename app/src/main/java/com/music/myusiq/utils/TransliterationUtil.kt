@@ -2,7 +2,7 @@ package com.music.myusiq.utils
 
 import android.icu.text.Transliterator
 import android.os.Build
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 
 /**
  * Native Offline Transliteration Utility using Android ICU (API 29+).

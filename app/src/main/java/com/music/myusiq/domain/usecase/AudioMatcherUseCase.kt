@@ -2,7 +2,7 @@ package com.music.myusiq.domain.usecase
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.DatabaseProvider
 import com.music.myusiq.domain.models.Song
 import com.music.myusiq.domain.models.SongOverride

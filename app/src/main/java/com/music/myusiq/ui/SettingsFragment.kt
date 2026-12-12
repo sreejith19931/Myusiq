@@ -22,6 +22,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             view.findViewById<View>(R.id.hubMaintenance),
             view.findViewById<View>(R.id.hubAbout),
             view.findViewById<View>(R.id.hubWhatsNew),
+            view.findViewById<View>(R.id.hubReportBug),
         )
         val section1 = view.findViewById<View>(R.id.sectionSound)
         val card1 = rows[0].parent.parent as android.view.ViewGroup // card containing rows 0..2
@@ -52,6 +53,8 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             rows[5].visibility = if (vis3) View.VISIBLE else View.GONE
             val vis4 = matches(rows[6])
             rows[6].visibility = if (vis4) View.VISIBLE else View.GONE
+            val vis5 = matches(rows[7])
+            rows[7].visibility = if (vis5) View.VISIBLE else View.GONE
 
             val showS1 = q.isEmpty() || vis1.any { it }
             section1.visibility = if (showS1) View.VISIBLE else View.GONE
@@ -62,10 +65,13 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             section2.visibility = if (showS2) View.VISIBLE else View.GONE
             card2.visibility = if (showS2) View.VISIBLE else View.GONE
             divLibraryMaintenance.visibility = if (vis2[0] && vis2[1]) View.VISIBLE else View.GONE
-            val showS3 = q.isEmpty() || vis3 || vis4
+            val showS3 = q.isEmpty() || vis3 || vis4 || vis5
             section3.visibility = if (showS3) View.VISIBLE else View.GONE
             card3.visibility = if (showS3) View.VISIBLE else View.GONE
             card4.visibility = if (q.isEmpty() || vis4) View.VISIBLE else View.GONE
+            // An empty card under a badge looks like a bug; hide it too.
+            view.findViewById<View>(R.id.cardReportBug).visibility =
+                if (q.isEmpty() || vis5) View.VISIBLE else View.GONE
         }
 
         input.addTextChangedListener(object : android.text.TextWatcher {
@@ -82,7 +88,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     override fun onDestroyView() {
-        android.util.Log.d("SettingsLifecycle", "onDestroyView ${hashCode()}")
+        com.music.myusiq.utils.AppLog.d("SettingsLifecycle", "onDestroyView ${hashCode()}")
         super.onDestroyView()
     }
 
@@ -112,6 +118,9 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         view.findViewById<View>(R.id.hubMaintenance).performHapticClick {
             navigateTo(R.id.dest_settings_maintenance)
         }
+        view.findViewById<View>(R.id.hubReportBug).performHapticClick {
+            openFragment(BugReportFragment())
+        }
         view.findViewById<View>(R.id.hubAbout).performHapticClick {
             navigateTo(R.id.dest_about)
         }
@@ -121,8 +130,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     }
 
     private fun navigateTo(destinationId: Int) {
-        val fragment = createFragment(destinationId)
+        openFragment(createFragment(destinationId))
+    }
 
+    private fun openFragment(fragment: Fragment) {
         exitTransition = MaterialSharedAxis(MaterialSharedAxis.X, true)
         reenterTransition = MaterialSharedAxis(MaterialSharedAxis.X, false)
         fragment.enterTransition = MaterialSharedAxis(MaterialSharedAxis.X, true)

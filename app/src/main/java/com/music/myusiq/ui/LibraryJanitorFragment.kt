@@ -500,7 +500,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                         viewModel.requestDelete(intent, songsToDelete)
                     }
                 } catch (e: Exception) {
-                    android.util.Log.e("LibraryJanitorFragment", "Failed to create delete request for duplicates", e)
+                    com.music.myusiq.utils.AppLog.e("LibraryJanitorFragment", "Failed to create delete request for duplicates", e)
                     var deletedCount = 0
                     songsToDelete.forEach { if (File(it.path).delete()) deletedCount++ }
                     withContext(Dispatchers.Main) {

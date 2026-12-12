@@ -1,6 +1,6 @@
 package com.music.myusiq.utils
 
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.domain.models.Song
 import java.io.File
 

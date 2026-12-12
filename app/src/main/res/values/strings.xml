@@ -361,6 +361,20 @@
     <string name="about_myusiq">About Myusiq</string>
     <string name="version_format">Version %s</string>
     <string name="report_bug">Report a Bug / Issue</string>
+    <!-- Bug report screen: English only, because the report is published on GitHub. -->
+    <string name="report_bug_title">Report a bug</string>
+    <string name="report_bug_row_title">Report a bug</string>
+    <string name="report_bug_row_subtitle">Editable preview of the log, then share or open the web page</string>
+    <string name="report_bug_intro">The app fills in the app version, your device, the Android version and its last 300 log lines. You can edit the text. Nothing is sent by the app.</string>
+    <string name="report_bug_preview_label">Your report (you can edit it)</string>
+    <string name="report_bug_share">Share</string>
+    <string name="report_bug_share_chooser">Share the bug report</string>
+    <string name="report_bug_subject">Myusiq bug report</string>
+    <string name="report_bug_open_page">Open the report page</string>
+    <string name="report_bug_offline_note">Works offline. The share sheet is the only way out, and you pick the app that gets the report.</string>
+    <string name="report_bug_no_log">No log lines were recorded yet.</string>
+    <string name="report_bug_no_app">No app was found on this device for that action.</string>
+    <string name="report_bug_unknown">unknown</string>
 
     <!-- Poster Themes -->
     <string name="poster_theme_blur">Ambient Blur</string>

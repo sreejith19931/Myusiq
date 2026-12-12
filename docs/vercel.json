@@ -19,7 +19,7 @@
       ]
     },
     {
-      "source": "/(changelog|privacy|404).html",
+      "source": "/(changelog|privacy|report|404).html",
       "headers": [
         {
           "key": "Cache-Control",
@@ -44,6 +44,12 @@
           "value": "public, max-age=86400"
         }
       ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/report",
+      "destination": "/report.html"
     }
   ]
 }

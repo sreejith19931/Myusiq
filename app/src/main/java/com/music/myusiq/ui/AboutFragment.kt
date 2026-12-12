@@ -4,7 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast

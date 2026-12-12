@@ -83,6 +83,15 @@
                 app:hubTitle="About Myusiq"
                 app:hubSubtitle="Version info, updates, and more" />
 
+            <com.music.myusiq.ui.components.SettingsHubItem
+                android:id="@+id/hubReportBug"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:layout_columnWeight="1"
+                app:hubIcon="@drawable/ic_help_outline"
+                app:hubTitle="@string/report_bug_row_title"
+                app:hubSubtitle="@string/report_bug_row_subtitle" />
+
         </androidx.gridlayout.widget.GridLayout>
     </LinearLayout>
 </ScrollView>

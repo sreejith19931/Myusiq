@@ -1,7 +1,7 @@
 package com.music.myusiq.service
 
 import android.content.Intent
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService

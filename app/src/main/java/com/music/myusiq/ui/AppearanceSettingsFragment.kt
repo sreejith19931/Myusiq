@@ -150,6 +150,11 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         switchAppTypography: MaterialSwitch
     ) {
         toggleThemeMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            // Picking the saved mode above checks a button here. Without this
+            // guard that check looks like a choice and rebuilds the screen,
+            // and the next screen does the same: the page then never stops
+            // rebuilding, and it cannot be scrolled.
+            if (isInitialSetup) return@addOnButtonCheckedListener
             if (isChecked) {
                 val selection = when (checkedId) {
                     R.id.btnLightTheme -> "light"

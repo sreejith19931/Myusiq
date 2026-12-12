@@ -27,7 +27,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.core.net.toUri

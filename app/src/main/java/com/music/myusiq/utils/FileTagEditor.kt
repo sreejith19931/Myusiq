@@ -2,7 +2,7 @@ package com.music.myusiq.utils
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag

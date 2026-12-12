@@ -285,7 +285,7 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
             )
         } catch (e: Exception) {
-            android.util.Log.w("SetupFoldersFragment", "Could not take persistable URI permission for $uri: ${e.message}")
+            com.music.myusiq.utils.AppLog.w("SetupFoldersFragment", "Could not take persistable URI permission for $uri: ${e.message}")
         }
         selectedFolders.add(uri)
 

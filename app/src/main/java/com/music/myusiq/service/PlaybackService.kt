@@ -30,7 +30,7 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.MediaStore
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import java.util.concurrent.Executor
 import androidx.annotation.OptIn
 import com.google.android.gms.cast.framework.CastContext

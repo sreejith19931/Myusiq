@@ -4,7 +4,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 

@@ -65,7 +65,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.util.DisplayMetrics
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ViewTreeObserver
@@ -682,7 +682,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     // the current drawable would be skipped and the mini-player
                     // would keep the previous theme's blended color until the
                     // next track.
-                    android.util.Log.d("PF_DBG", "themeMode collector: mode=$it, song=${viewModel.currentPlayingSong.value?.id}")
+                    com.music.myusiq.utils.AppLog.d("PF_DBG", "themeMode collector: mode=$it, song=${viewModel.currentPlayingSong.value?.id}")
                     lastAnimatedSongId = -1L
                     updateSongUI(viewModel.currentPlayingSong.value)
                 } }
@@ -700,7 +700,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private fun updateSongUI(song: Song?) {
-        android.util.Log.d("PF_DBG", "updateSongUI: song=${song?.id} lastAnimated=$lastAnimatedSongId")
+        com.music.myusiq.utils.AppLog.d("PF_DBG", "updateSongUI: song=${song?.id} lastAnimated=$lastAnimatedSongId")
         if (song == null) {
             tvFullTrackTitle.text = getString(R.string.no_track_playing)
             tvFullArtistName.text = getString(R.string.unknown_artist)

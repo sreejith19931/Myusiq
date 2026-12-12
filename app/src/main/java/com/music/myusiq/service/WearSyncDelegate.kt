@@ -2,7 +2,7 @@ package com.music.myusiq.service
 
 import android.content.Context
 import android.media.AudioManager
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.google.android.gms.wearable.Asset

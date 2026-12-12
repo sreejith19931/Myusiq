@@ -2,7 +2,7 @@ package com.music.myusiq.service
 
 import android.content.Context
 import android.media.audiofx.Visualizer
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.os.PowerManager
 
 class FftEngineManager(

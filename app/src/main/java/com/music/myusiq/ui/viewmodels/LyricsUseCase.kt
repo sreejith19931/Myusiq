@@ -2,7 +2,7 @@ package com.music.myusiq.ui.viewmodels
 
 import android.app.Application
 import android.media.MediaScannerConnection
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.domain.models.LyricsOverride
 import com.music.myusiq.utils.LrcFetcher

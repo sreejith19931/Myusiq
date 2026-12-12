@@ -1,7 +1,7 @@
 package com.music.myusiq.service
 
 import android.content.Context
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.media3.cast.CastPlayer
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.Player

@@ -1,6 +1,6 @@
 package com.music.myusiq.domain.usecase
 
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.data.dao.MoodDao
 import com.music.myusiq.domain.models.MoodProfile

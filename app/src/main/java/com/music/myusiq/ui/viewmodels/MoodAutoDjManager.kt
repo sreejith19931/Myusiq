@@ -1,6 +1,6 @@
 package com.music.myusiq.ui.viewmodels
 
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import com.music.myusiq.domain.models.Song

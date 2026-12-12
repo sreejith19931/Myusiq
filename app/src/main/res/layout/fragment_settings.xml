@@ -208,5 +208,26 @@
 
         </com.google.android.material.card.MaterialCardView>
 
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardReportBug"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="20dp"
+            app:cardCornerRadius="16dp"
+            app:cardElevation="0dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="?attr/colorOutlineVariant"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
+
+            <com.music.myusiq.ui.components.SettingsHubItem
+                android:id="@+id/hubReportBug"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                app:hubIcon="@drawable/ic_help_outline"
+                app:hubTitle="@string/report_bug_row_title"
+                app:hubSubtitle="@string/report_bug_row_subtitle" />
+
+        </com.google.android.material.card.MaterialCardView>
+
     </LinearLayout>
 </ScrollView>

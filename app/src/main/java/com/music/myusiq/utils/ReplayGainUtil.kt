@@ -1,6 +1,6 @@
 package com.music.myusiq.utils
 
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import org.jaudiotagger.audio.AudioFileIO
 import java.io.File
 import kotlin.math.log10

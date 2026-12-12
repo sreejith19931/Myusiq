@@ -32,7 +32,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -208,10 +208,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         super.onCreate(savedInstanceState)
 
-        // With the theme choice on System the whole screen takes the phone's
-        // own Material theme: its page, its cards, its text and its accent.
-        // Light and Dark keep the Material light and dark themes instead.
-        if (cachedMode == "system") {
+        // All three choices take the phone's own Material colours, so the
+        // accent is the phone's accent in Light, Dark and System alike; the
+        // light and the dark theme give the light and the dark version of
+        // that palette. A chosen palette keeps its own colours.
+        if (cachedStyle == "system_colors") {
             DynamicColors.applyToActivityIfAvailable(this)
         }
 

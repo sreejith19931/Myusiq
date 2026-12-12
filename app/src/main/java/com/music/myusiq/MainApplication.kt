@@ -5,6 +5,8 @@ import android.content.Context
 import com.music.myusiq.data.AppDatabase
 import com.music.myusiq.service.PlaybackPersistence
 import com.music.myusiq.ui.ThemeSettingsManager
+import com.music.myusiq.utils.AppLog
+import com.music.myusiq.utils.CrashLog
 import kotlinx.coroutines.*
 
 class MainApplication : Application() {
@@ -22,6 +24,9 @@ class MainApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         appContext = applicationContext
+        // A crash from the last run is offered in the next bug report.
+        CrashLog.install(this)
+        AppLog.i("MainApplication", "Myusiq started")
         com.music.myusiq.audio.ParametricEqStore.load(this)
 
         val themeSettingsManager = ThemeSettingsManager(this)

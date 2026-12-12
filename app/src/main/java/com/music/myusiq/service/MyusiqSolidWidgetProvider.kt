@@ -12,7 +12,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.MediaStore
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.util.SizeF
 import android.widget.RemoteViews
 import androidx.core.content.ContextCompat

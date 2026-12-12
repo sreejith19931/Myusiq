@@ -12,7 +12,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.Settings
-import android.util.Log
+import com.music.myusiq.utils.AppLog as Log
 import android.widget.Toast
 import androidx.activity.result.IntentSenderRequest
 import com.music.myusiq.R
