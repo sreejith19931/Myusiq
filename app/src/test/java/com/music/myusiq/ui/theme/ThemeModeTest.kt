@@ -9,8 +9,9 @@ import org.junit.Test
  * Pins the colours of the three modes.
  *
  * Light and Dark are the Material light and dark themes, so the app must not
- * set a colour of its own. System is the phone's own Material theme, applied
- * at start and only for that choice.
+ * set a colour of its own. The phone's own Material colours (its accent
+ * included) are applied at start for all three choices, and a chosen palette
+ * keeps its own colours.
  */
 class ThemeModeTest {
 
@@ -33,14 +34,14 @@ class ThemeModeTest {
     }
 
     @Test
-    fun `the phone theme is used for the System choice only`() {
+    fun `the phone colours are used unless a palette is chosen`() {
         val text = file(main).readText()
         val calls = Regex("DynamicColors\\.applyToActivityIfAvailable").findAll(text).count()
         assertEquals(1, calls)
         val at = text.indexOf("DynamicColors.applyToActivityIfAvailable")
         val before = text.substring(0, at)
-        val guard = before.lastIndexOf("if (cachedMode == \"system\")")
-        assertTrue("the phone theme must sit behind the System choice", guard > 0)
+        val guard = before.lastIndexOf("if (cachedStyle == \"system_colors\")")
+        assertTrue("the phone colours must stay behind the default palette", guard > 0)
     }
 
     /** The colour items of the light or the dark Theme_Myusiq, from the real file. */
