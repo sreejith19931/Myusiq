@@ -76,6 +76,7 @@ class MusicRepositoryTest {
         duration: Int = 200_000,
         album: String = "Album",
         genre: String = "Rock",
+        year: String? = null,
     ) = RawSong(
         id = id,
         title = title,
@@ -87,6 +88,7 @@ class MusicRepositoryTest {
         genre = genre,
         dateAdded = 0L,
         size = 1_000L,
+        year = year,
     )
 
     // ---------------------------------------------------------------- short audio
@@ -150,6 +152,33 @@ class MusicRepositoryTest {
         assertEquals("Unknown Artist", result[0].artist)
         assertEquals("Unknown Album", result[0].album)
         assertEquals("Unknown Genre", result[0].genre)
+    }
+
+    @Test
+    fun `the year the scan read reaches the song and a missing year stays null`() = runTest {
+        coEvery { scanner.scanAllSongs() } returns listOf(
+            song(1, "Tagged", "A", "$storage/Music/a.mp3", year = "1999"),
+            song(2, "Untagged", "A", "$storage/Music/b.mp3", year = null),
+        )
+
+        val result = repository.getSongs(filterShortAudio = false)
+
+        assertEquals("1999", result[0].year)
+        assertEquals(null, result[1].year)
+    }
+
+    @Test
+    fun `a user override year wins over the scanned year`() = runTest {
+        coEvery { scanner.scanAllSongs() } returns listOf(
+            song(1, "Tagged", "A", "$storage/Music/a.mp3", year = "1999"),
+        )
+        coEvery { songDao.getAllOverrides() } returns listOf(
+            SongOverride("$storage/Music/a.mp3", "Tagged", "A", "Album", "2001", "Rock"),
+        )
+
+        val result = repository.getSongs(filterShortAudio = false)
+
+        assertEquals("2001", result[0].year)
     }
 
     // ---------------------------------------------------------------- blacklisting

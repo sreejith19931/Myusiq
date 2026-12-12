@@ -19,4 +19,6 @@ data class RawSong(
     val genre: String,
     val dateAdded: Long,
     val size: Long,
+    /** Four-digit year the store or the file gave, or null when the file has none. */
+    val year: String? = null,
 )

@@ -15,6 +15,7 @@ import com.music.myusiq.data.MusicScanner
 import com.music.myusiq.data.RawSong
 import com.music.myusiq.utils.FolderPreferences
 import com.music.myusiq.utils.PlatformUtils
+import com.music.myusiq.utils.YearParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -113,6 +114,9 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
             MediaStore.Audio.Media.SIZE,
         )
         projection.add(MediaStore.Audio.Media.DISPLAY_NAME)
+        // YEAR is the tag year the media store indexed (ID3 TYER/TDRC, Vorbis
+        // DATE, MP4 year). Without this column every song had no year at all.
+        projection.add(MediaStore.Audio.Media.YEAR)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             projection.add(MediaStore.Audio.Media.GENRE)
         }
@@ -135,6 +139,7 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                 val dateAddedColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                 val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
                 val displayNameColumn = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                val yearColumn = cursor.getColumnIndex(MediaStore.Audio.Media.YEAR)
                 val genreColumn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
                 } else -1
@@ -151,6 +156,12 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                     val genre = if (genreColumn >= 0) cursor.getString(genreColumn) ?: "" else ""
                     val dateAdded = cursor.getLong(dateAddedColumn)
                     val size = cursor.getLong(sizeColumn)
+                    // The store gives 0 for "no year"; keep that out of the library
+                    // instead of showing a real year 0.
+                    val rawYear = if (yearColumn >= 0 && !cursor.isNull(yearColumn)) {
+                        cursor.getInt(yearColumn)
+                    } else 0
+                    val year = YearParser.parse(rawYear.toString())?.toString()
 
                     // Never store a blank title: an empty row shows art and
                     // artist with nothing beside them.
@@ -163,7 +174,21 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                         album = "Unknown Album"
                     }
 
-                    songs.add(RawSong(id, title, artist, path, duration, albumId, album, genre, dateAdded, size))
+                    songs.add(
+                        RawSong(
+                            id = id,
+                            title = title,
+                            artist = artist,
+                            path = path,
+                            duration = duration,
+                            albumId = albumId,
+                            album = album,
+                            genre = genre,
+                            dateAdded = dateAdded,
+                            size = size,
+                            year = year,
+                        )
+                    )
                 }
             }
         } catch (e: Exception) {

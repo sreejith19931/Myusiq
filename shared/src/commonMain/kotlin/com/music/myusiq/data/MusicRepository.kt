@@ -74,6 +74,9 @@ class MusicRepository(
                 albumId = raw.albumId,
                 album = override?.album ?: raw.album.ifEmpty { "Unknown Album" },
                 genre = override?.genre ?: raw.genre.ifEmpty { "Unknown Genre" },
+                // The scanner's year is the one the file or the media store gave.
+                // An empty override means the user cleared it, so keep it empty.
+                year = if (override != null) override.year else raw.year,
                 dateAdded = raw.dateAdded,
                 size = raw.size
             )
