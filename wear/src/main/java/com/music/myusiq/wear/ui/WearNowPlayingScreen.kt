@@ -46,6 +46,8 @@ fun WearNowPlayingScreen(
     val isPlaying by controller.isPlaying.collectAsState()
     val title by controller.currentTitle.collectAsState()
     val artist by controller.currentArtist.collectAsState()
+    val phoneReachable by controller.phoneReachable.collectAsState()
+    val noPhone = phoneReachable == false
     val accentColor by controller.accentColor.collectAsState()
     val artwork by controller.artwork.collectAsState()
     val positionMs by controller.positionMs.collectAsState()
@@ -104,7 +106,9 @@ fun WearNowPlayingScreen(
         )
 
         Text(
-            text = artist,
+            // When no phone answers, the second line says what to do instead of
+            // leaving an empty player on screen.
+            text = if (noPhone) stringResource(R.string.open_phone_hint) else artist,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -199,13 +203,16 @@ fun WearNowPlayingScreen(
             }
 
             Button(
-                onClick = onOpenQueue,
+                onClick = { if (noPhone) controller.retry() else onOpenQueue() },
                 colors = queueColors,
                 modifier = Modifier
                     .height(34.dp)
                     .padding(horizontal = 8.dp)
             ) {
-                Text(text = stringResource(R.string.queue), style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = stringResource(if (noPhone) R.string.retry_phone else R.string.queue),
+                    style = MaterialTheme.typography.labelSmall
+                )
             }
 
             IconButton(

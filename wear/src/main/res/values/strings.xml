@@ -11,6 +11,10 @@
     <string name="cd_volume_up">Volume Up</string>
     <string name="cd_album_artwork">Album Artwork</string>
 
+    <!-- Shown when no phone answers the Data Layer -->
+    <string name="open_phone_hint">Open Myusiq on your phone</string>
+    <string name="retry_phone">Retry</string>
+
     <!-- Queue -->
     <string name="queue_back_to_player">← Back to Player</string>
     <string name="queue_header">Current Queue (%1$d)</string>

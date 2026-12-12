@@ -26,6 +26,44 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.music.myusiq.shared.WearCapabilities
+import java.util.concurrent.TimeUnit
+
+/** One playback state as the watch shows it. Empty input keeps the empty screen. */
+data class WearPlaybackState(
+    val isPlaying: Boolean,
+    val title: String,
+    val artist: String,
+    val queueTitles: List<String>,
+    val queueArtists: List<String>,
+)
+
+/** Turns a DataMap of primitives into [WearPlaybackState]; no Android types, so it is testable. */
+object WearStateParser {
+    const val NO_TRACK = "No Track Playing"
+    const val DEFAULT_ARTIST = "Myusiq"
+    const val UNKNOWN_ARTIST = "Unknown"
+
+    fun parse(
+        isPlaying: Boolean,
+        title: String?,
+        artist: String?,
+        queueTitles: List<String>?,
+        queueArtists: List<String>?,
+    ): WearPlaybackState {
+        val titles = queueTitles ?: emptyList()
+        val artists = titles.indices.map { index ->
+            queueArtists?.getOrNull(index)?.takeIf { it.isNotBlank() } ?: UNKNOWN_ARTIST
+        }
+        return WearPlaybackState(
+            isPlaying = isPlaying,
+            title = title?.takeIf { it.isNotBlank() } ?: NO_TRACK,
+            artist = artist?.takeIf { it.isNotBlank() } ?: DEFAULT_ARTIST,
+            queueTitles = titles,
+            queueArtists = artists,
+        )
+    }
+}
 
 class WearMediaController(private val context: Context) {
 
@@ -33,6 +71,10 @@ class WearMediaController(private val context: Context) {
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    // null = not checked yet, false = no phone node answered.
+    private val _phoneReachable = MutableStateFlow<Boolean?>(null)
+    val phoneReachable: StateFlow<Boolean?> = _phoneReachable.asStateFlow()
 
     private val _currentTitle = MutableStateFlow("No Track Playing")
     val currentTitle: StateFlow<String> = _currentTitle.asStateFlow()
@@ -75,9 +117,16 @@ class WearMediaController(private val context: Context) {
     }
 
     private fun processStateDataMap(dataMap: DataMap) {
-        val playing = dataMap.getBoolean("isPlaying")
-        val title = dataMap.getString("title", "No Track Playing")
-        val artist = dataMap.getString("artist", "Myusiq")
+        val state = WearStateParser.parse(
+            isPlaying = dataMap.getBoolean("isPlaying"),
+            title = dataMap.getString("title"),
+            artist = dataMap.getString("artist"),
+            queueTitles = dataMap.getStringArrayList("queueTitles"),
+            queueArtists = dataMap.getStringArrayList("queueArtists"),
+        )
+        val playing = state.isPlaying
+        val title = state.title
+        val artist = state.artist
 
         // State events also fire for play/pause toggles of the SAME track;
         // decoding the artwork asset again costs battery, so only refresh the
@@ -93,13 +142,10 @@ class WearMediaController(private val context: Context) {
         positionAnchorElapsed = SystemClock.elapsedRealtime()
         restartPositionTicker(playing)
 
-        val queueTitles = dataMap.getStringArrayList("queueTitles") ?: emptyList()
-        val queueArtists = dataMap.getStringArrayList("queueArtists") ?: emptyList()
-
         val items = mutableListOf<MediaItem>()
-        for (i in queueTitles.indices) {
-            val t = queueTitles[i]
-            val a = if (i < queueArtists.size) queueArtists[i] else "Unknown"
+        for (i in state.queueTitles.indices) {
+            val t = state.queueTitles[i]
+            val a = state.queueArtists[i]
             val item = MediaItem.Builder()
                 .setMediaId("item_$i")
                 .setMediaMetadata(
@@ -161,6 +207,13 @@ class WearMediaController(private val context: Context) {
         }
     }
 
+    /** Asks again after the phone app was opened; the screen shows a Retry button meanwhile. */
+    fun retry() {
+        _phoneReachable.value = null
+        fetchInitialData()
+        sendMessageToPhone("/myusiq/request_sync")
+    }
+
     private fun fetchInitialData() {
         scope.launch {
             try {
@@ -185,7 +238,8 @@ class WearMediaController(private val context: Context) {
 
                 // 1. Try NodeClient connectedNodes
                 try {
-                    val connected = Tasks.await(Wearable.getNodeClient(context).connectedNodes)
+                    // A timeout keeps the screen from waiting on Play services forever.
+                    val connected = Tasks.await(Wearable.getNodeClient(context).connectedNodes, 5, TimeUnit.SECONDS)
                     for (node in connected) {
                         nodeSet.add(node.id)
                     }
@@ -197,7 +251,9 @@ class WearMediaController(private val context: Context) {
                 try {
                     val capabilityClient = Wearable.getCapabilityClient(context)
                     val capInfoAll = Tasks.await(
-                        capabilityClient.getCapability("myusiq_phone_app", CapabilityClient.FILTER_ALL)
+                        capabilityClient.getCapability(WearCapabilities.PHONE_APP, CapabilityClient.FILTER_ALL),
+                        5,
+                        TimeUnit.SECONDS
                     )
                     for (node in capInfoAll.nodes) {
                         nodeSet.add(node.id)
@@ -206,6 +262,7 @@ class WearMediaController(private val context: Context) {
                     Log.e("WearMediaController", "Error fetching capability nodes", e)
                 }
 
+                _phoneReachable.value = nodeSet.isNotEmpty()
                 if (nodeSet.isEmpty()) {
                     Log.w("WearMediaController", "No phone nodes found for message: $path")
                 } else {

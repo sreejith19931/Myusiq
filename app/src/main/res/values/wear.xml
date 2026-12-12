@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Capabilities this node advertises over the Wearable Data Layer.
+         The watch app looks for "myusiq_phone_app" to find this phone.
+         Keep the value equal to WearCapabilities.PHONE_APP in the shared module. -->
+    <string-array name="android_wear_capabilities">
+        <item>myusiq_phone_app</item>
+    </string-array>
+</resources>

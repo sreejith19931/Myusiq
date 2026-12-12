@@ -117,4 +117,6 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.palette.ktx)
+
+    testImplementation(libs.junit)
 }
