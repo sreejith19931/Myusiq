@@ -155,7 +155,7 @@ async function refreshReleaseFromGitHub() {
 // keeps the chip hidden when the API is blocked, rate limited or offline, so it
 // can never hold up the first paint or leave an empty box behind.
 function formatStarCount(count) {
-    if (count < 1000) return String(count) + ' stars';
+    if (count < 1000) return String(count) + (count === 1 ? ' star' : ' stars');
     const thousands = count / 1000;
     return (thousands >= 10 ? Math.round(thousands) : thousands.toFixed(1).replace(/\.0$/, '')) + 'k stars';
 }

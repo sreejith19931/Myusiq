@@ -504,6 +504,18 @@ button, input, select {
     font-weight: 600;
 }
 
+/* Download facts under the hero: version, size, Android version, licence. */
+.hero-facts {
+    margin-bottom: 28px;
+    font-size: 0.9rem;
+    color: var(--on-surface-variant);
+}
+
+.hero-facts a {
+    color: var(--primary);
+    font-weight: 600;
+}
+
 /* Phone Frame Mockup with 3D Tilt & Audio Wave Canvas */
 .hero-visual {
     display: flex;
@@ -1002,8 +1014,9 @@ button:focus-visible,
     }
 
     .nav-container .btn-primary {
-        padding: 8px 16px;
+        padding: 8px 14px;
         font-size: 0.85rem;
+        white-space: nowrap;
     }
 
     #navbar {
@@ -1018,6 +1031,16 @@ button:focus-visible,
     .nav-logo img {
         width: 28px;
         height: 28px;
+    }
+
+    /* Footer rows wrap on a phone instead of running past the screen edge */
+    footer .container > div {
+        flex-wrap: wrap;
+        row-gap: 10px;
+    }
+
+    footer .container > div span {
+        margin-left: 0 !important;
     }
 }
 
@@ -1043,6 +1066,35 @@ button:focus-visible,
 
     .announcement-banner .banner-badge {
         display: none;
+    }
+
+    /* Keep the banner on one line: the close button is pinned and the text shrinks
+       instead of pushing the page wider than the screen. */
+    .announcement-banner {
+        position: relative;
+        padding-right: 36px;
+        justify-content: flex-start;
+    }
+
+    .announcement-banner .banner-text-short {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .announcement-banner .banner-link {
+        flex-shrink: 0;
+        white-space: nowrap;
+        margin-left: 2px;
+    }
+
+    .announcement-banner .banner-close {
+        position: absolute;
+        right: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        margin-left: 0;
     }
 
     /* Hero adjustments */
