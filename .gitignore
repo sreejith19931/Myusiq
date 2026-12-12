@@ -20,3 +20,6 @@ myusiq-release-keys
 # Release build output stays on disk but never in git
 /app/release/
 /wear/release/
+
+# The Wear APK the wear scripts push to the watch (download it, do not commit it)
+/tools/wear/apks/
