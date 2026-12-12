@@ -48,6 +48,18 @@
   ],
   "rewrites": [
     {
+      "source": "/index",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/changelog",
+      "destination": "/changelog.html"
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
       "source": "/report",
       "destination": "/report.html"
     }
