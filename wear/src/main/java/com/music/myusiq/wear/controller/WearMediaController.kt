@@ -39,6 +39,35 @@ data class WearPlaybackState(
 )
 
 /**
+ * Local playback position between phone updates. The phone sends the position
+ * only now and then, so the watch takes it, remembers when it arrived, and
+ * adds the time since then while the state is playing. A new state re-anchors
+ * the clock, which also moves the bar back when the phone position is smaller.
+ * No Android types, so it is testable.
+ */
+class WearPositionTracker {
+    private var baseMs = 0L
+    private var anchorMs = 0L
+    private var playing = false
+    private var durationMs = 0L
+
+    fun update(positionMs: Long, durationMs: Long, playing: Boolean, nowMs: Long) {
+        baseMs = positionMs.coerceAtLeast(0L)
+        this.durationMs = durationMs.coerceAtLeast(0L)
+        this.playing = playing
+        anchorMs = nowMs
+    }
+
+    fun positionAt(nowMs: Long): Long {
+        val raw = if (playing) baseMs + (nowMs - anchorMs).coerceAtLeast(0L) else baseMs
+        return if (durationMs > 0L) raw.coerceIn(0L, durationMs) else raw.coerceAtLeast(0L)
+    }
+
+    /** True when the bar has reached the end of a known duration. */
+    fun atEnd(nowMs: Long): Boolean = durationMs > 0L && positionAt(nowMs) >= durationMs
+}
+
+/**
  * What one state event does to the album art. A repeated state for the same
  * track must keep the art it already has, or the art blinks off and comes back.
  */
@@ -120,8 +149,7 @@ class WearMediaController(private val context: Context) {
     // moves without a per-second data sync from the phone.
     private val artworkGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
-    private var positionBaseMs = 0L
-    private var positionAnchorElapsed = 0L
+    private val positionTracker = WearPositionTracker()
     private var positionTicker: Job? = null
 
     private val dataClientListener = DataClient.OnDataChangedListener { dataEvents ->
@@ -155,8 +183,12 @@ class WearMediaController(private val context: Context) {
         _currentArtist.value = artist
         _currentIndex.value = dataMap.getInt("currentIndex", -1)
         _durationMs.value = dataMap.getLong("duration", 0L)
-        positionBaseMs = dataMap.getLong("position", 0L)
-        positionAnchorElapsed = SystemClock.elapsedRealtime()
+        positionTracker.update(
+            positionMs = dataMap.getLong("position", 0L),
+            durationMs = dataMap.getLong("duration", 0L),
+            playing = playing,
+            nowMs = SystemClock.elapsedRealtime()
+        )
         restartPositionTicker(playing)
 
         val items = mutableListOf<MediaItem>()
@@ -205,15 +237,14 @@ class WearMediaController(private val context: Context) {
 
     private fun restartPositionTicker(playing: Boolean) {
         positionTicker?.cancel()
-        if (!playing) {
-            _positionMs.value = positionBaseMs
-            return
-        }
+        _positionMs.value = positionTracker.positionAt(SystemClock.elapsedRealtime())
+        if (!playing) return
         positionTicker = scope.launch {
             while (true) {
-                val duration = _durationMs.value
-                val elapsed = positionBaseMs + (SystemClock.elapsedRealtime() - positionAnchorElapsed)
-                _positionMs.value = if (duration > 0) elapsed.coerceAtMost(duration) else elapsed
+                val now = SystemClock.elapsedRealtime()
+                _positionMs.value = positionTracker.positionAt(now)
+                // At the end of the track there is nothing left to advance.
+                if (positionTracker.atEnd(now)) break
                 delay(1000)
             }
         }

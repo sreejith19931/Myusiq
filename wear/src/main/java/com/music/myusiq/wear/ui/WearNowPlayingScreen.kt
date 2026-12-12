@@ -1,7 +1,10 @@
 package com.music.myusiq.wear.ui
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -13,6 +16,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -32,7 +37,6 @@ import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButton
 import androidx.wear.compose.material3.IconButtonDefaults
-import androidx.wear.compose.material3.LinearProgressIndicator
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
@@ -97,7 +101,30 @@ fun WearNowPlayingScreen(
     // screen still holds the title, the cover and the three main buttons.
     val columnState = rememberScalingLazyListState()
 
-    ScreenScaffold(scrollState = columnState) { contentPadding ->
+    Box(modifier = Modifier.fillMaxSize()) {
+        // Blurred and darkened copy of the cover behind everything, so the
+        // player fills the round screen. No animation and no extra decode: it
+        // uses the same bitmap the sharp cover uses and follows it as one
+        // static layer.
+        val background = artwork
+        if (background != null) {
+            Image(
+                bitmap = background.asImageBitmap(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(32.dp, edgeTreatment = BlurredEdgeTreatment.Unbounded)
+            )
+            // Dark scrim: keeps the text, the buttons and the sharp cover readable.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.62f))
+            )
+        }
+
+        ScreenScaffold(scrollState = columnState) { contentPadding ->
         ScalingLazyColumn(
             state = columnState,
             contentPadding = contentPadding,
@@ -151,12 +178,25 @@ fun WearNowPlayingScreen(
 
             if (durationMs > 0) {
                 item {
-                    LinearProgressIndicator(
-                        progress = { progress },
+                    // Drawn from the state, not from an animated indicator: the
+                    // fill must follow the local clock at once, with no tween
+                    // that can lag behind or freeze on the watch.
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 20.dp)
-                    )
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f))
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progress)
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(MaterialTheme.colorScheme.primary)
+                        )
+                    }
                 }
             }
 
@@ -247,6 +287,7 @@ fun WearNowPlayingScreen(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                }
                 }
             }
         }
