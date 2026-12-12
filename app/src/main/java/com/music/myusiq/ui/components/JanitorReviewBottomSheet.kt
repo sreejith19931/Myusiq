@@ -222,9 +222,18 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
 
                     if (!isCancelledByUser) {
                         markAllReviewed()
-                        val appliedCount = viewModel.bulkUpdateProgress.value.first.let { if (it > 0) it else selectedEdits.size }
+                        val report = viewModel.bulkFixReport.value
                         tvTitle.text = getString(R.string.janitor_sheet_applied_title)
-                        tvSub.text = getString(R.string.janitor_sheet_applied_sub, appliedCount)
+                        tvSub.text = if (report != null) {
+                            getString(
+                                if (report.stopped) R.string.janitor_fix_stopped else R.string.janitor_fix_report,
+                                report.fixed,
+                                report.skipped,
+                                report.failed,
+                            )
+                        } else {
+                            getString(R.string.janitor_sheet_applied_sub, selectedEdits.size)
+                        }
                         layoutProgress.isVisible = false
                         btnCancel.text = getString(R.string.done)
                         btnCancel.setOnClickListener {
@@ -421,6 +430,7 @@ class JanitorReviewAdapter(
         val tvFoundArtist: TextView = view.findViewById(R.id.tvFoundArtist)
         val tvFoundAlbum: TextView = view.findViewById(R.id.tvFoundAlbum)
         val tvFoundYearGenre: TextView = view.findViewById(R.id.tvFoundYearGenre)
+        val tvFixSummary: TextView = view.findViewById(R.id.tvFixSummary)
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -470,6 +480,22 @@ class JanitorReviewAdapter(
             .filter { it.isNotBlank() }
             .joinToString(" • ")
         holder.tvFoundYearGenre.text = foundYrGenre.ifBlank { "—" }
+
+        // One line for the whole pass: what changed and what is still missing.
+        val plan = item.fixPlan
+        holder.tvFixSummary.text = when {
+            plan == null -> ""
+            plan.changed.isEmpty() && plan.missing.isEmpty() ->
+                context.getString(R.string.janitor_fix_summary_none)
+            else -> listOfNotNull(
+                plan.changed.takeIf { it.isNotEmpty() }?.let {
+                    context.getString(R.string.janitor_fix_summary_changed, fieldNames(context, it))
+                },
+                plan.missing.takeIf { it.isNotEmpty() }?.let {
+                    context.getString(R.string.janitor_fix_summary_missing, fieldNames(context, it))
+                },
+            ).joinToString(" · ")
+        }
 
         if (item.proposedEdit.artworkUri != null) {
             Glide.with(context).load(item.proposedEdit.artworkUri).placeholder(R.drawable.ic_music_note_2).error(R.drawable.ic_music_note_2).into(holder.ivFoundArt)
@@ -655,6 +681,23 @@ class JanitorReviewAdapter(
 
         dialog.show()
         doSearch()
+    }
+
+    /** Field names for the review summary, in the app language. */
+    private fun fieldNames(
+        context: android.content.Context,
+        fields: List<com.music.myusiq.domain.usecase.MetadataField>,
+    ): String = fields.joinToString(", ") { field ->
+        context.getString(
+            when (field) {
+                com.music.myusiq.domain.usecase.MetadataField.TITLE -> R.string.field_title
+                com.music.myusiq.domain.usecase.MetadataField.ARTIST -> R.string.field_artist
+                com.music.myusiq.domain.usecase.MetadataField.ALBUM -> R.string.field_album
+                com.music.myusiq.domain.usecase.MetadataField.YEAR -> R.string.field_year
+                com.music.myusiq.domain.usecase.MetadataField.GENRE -> R.string.field_genre
+                com.music.myusiq.domain.usecase.MetadataField.ARTWORK -> R.string.field_artwork
+            }
+        )
     }
 
     override fun getItemCount(): Int = items.size

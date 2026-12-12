@@ -260,5 +260,16 @@
 
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/tvFixSummary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:maxLines="3"
+            android:ellipsize="end"
+            tools:text="Changed: Title, Year · Still missing: Genre, Cover" />
+
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

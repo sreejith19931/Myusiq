@@ -17,6 +17,9 @@ data class JanitorUpdateItem(
     var proposedEdit: PendingTrackEdit,
     var isSelected: Boolean = true,
     var suggestedMatches: List<SuggestedMetadataItem> = emptyList(),
+    /** One pass over every field: what was found, what changes, what is still missing. */
+    var fixPlan: com.music.myusiq.domain.usecase.MetadataFixPlan? = null,
+
     /** True when the genre came from the online match only, so the user can check it. */
     var genreGuessed: Boolean = false
 )

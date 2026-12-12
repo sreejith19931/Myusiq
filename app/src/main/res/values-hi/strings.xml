@@ -673,4 +673,16 @@
     <string name="update_retry">फिर कोशिश करें</string>
     <string name="update_downloading_title">अपडेट डाउनलोड हो रहा है</string>
     <string name="update_downloading_message">अपडेट पृष्ठभूमि में डाउनलोड हो रहा है। आप इसे बंद कर सकते हैं। फ़ाइल तैयार होने पर इंस्टॉलर खुलेगा।</string>
+    <string name="janitor_fix_metadata">मेटाडेटा ठीक करें</string>
+    <string name="janitor_fix_summary_changed">बदला: %1$s</string>
+    <string name="janitor_fix_summary_missing">अब भी गायब: %1$s</string>
+    <string name="janitor_fix_summary_none">बदलने के लिए कुछ नहीं</string>
+    <string name="janitor_fix_report">ठीक हुए %1$d, छोड़े %2$d, विफल %3$d</string>
+    <string name="janitor_fix_stopped">रोका गया। ठीक हुए %1$d, छोड़े %2$d, विफल %3$d</string>
+    <string name="field_title">शीर्षक</string>
+    <string name="field_artist">कलाकार</string>
+    <string name="field_album">एल्बम</string>
+    <string name="field_year">वर्ष</string>
+    <string name="field_genre">शैली</string>
+    <string name="field_artwork">कवर</string>
 </resources>

@@ -283,6 +283,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             forceScanMediaLibrary()
         }
 
+        override fun onBulkReport(report: com.music.myusiq.domain.usecase.FixReport) {
+            _bulkFixReport.value = report
+        }
+
         override fun onUpdateFinished(data: PendingTrackEdit, refreshLibrary: Boolean) {
             // Corrected metadata invalidates the old mood classification
             viewModelScope.launch(Dispatchers.IO) {
@@ -411,7 +415,12 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private val _bulkUpdateCurrentTitle = MutableStateFlow("")
     val bulkUpdateCurrentTitle: StateFlow<String> = _bulkUpdateCurrentTitle.asStateFlow()
 
+    /** What the last bulk fix did, or null while it runs. */
+    private val _bulkFixReport = MutableStateFlow<com.music.myusiq.domain.usecase.FixReport?>(null)
+    val bulkFixReport: StateFlow<com.music.myusiq.domain.usecase.FixReport?> = _bulkFixReport.asStateFlow()
+
     fun setBulkUpdateProgress(current: Int, total: Int, title: String) {
+        if (current == 0) _bulkFixReport.value = null
         _isBulkUpdating.value = true
         _bulkUpdateProgress.value = current to total
         _bulkUpdateCurrentTitle.value = title

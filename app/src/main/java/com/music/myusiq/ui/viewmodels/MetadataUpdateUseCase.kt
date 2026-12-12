@@ -45,6 +45,8 @@ class MetadataUpdateUseCase(
         fun onUpdateProgress(songId: Long, title: String, artist: String, album: String)
         fun onBulkProgress(current: Int, total: Int, title: String) {}
         fun onBulkFinished() {}
+        /** What the last bulk fix did: fixed, skipped and failed counts. */
+        fun onBulkReport(report: com.music.myusiq.domain.usecase.FixReport) {}
         fun onUpdateFinished(data: PendingTrackEdit, refreshLibrary: Boolean)
         fun getOriginalTrackList(): List<Song>
         fun getCurrentPlayingSong(): Song?
@@ -81,17 +83,18 @@ class MetadataUpdateUseCase(
         }
     }
 
+    /** Returns true only when the tags reached the disk and the row was updated. */
     suspend fun executeMediaStoreUpdate(
         context: Context,
         data: PendingTrackEdit,
         refreshLibrary: Boolean = true,
         showToast: Boolean = true,
         listener: MetadataUpdateListener
-    ) {
+    ): Boolean {
         val currentPlayingId = listener.getCurrentPlayingSong()?.id
         if ((currentPlayingId == data.songId) && !showToast) {
             Log.w("MetadataUpdateUseCase", "Skipping background update for currently playing track: ${data.songId}")
-            return
+            return false
         }
 
         val originalSong = listener.getOriginalTrackList().find { it.id == data.songId }
@@ -165,7 +168,7 @@ class MetadataUpdateUseCase(
                             }
                         }
                         listener.onUpdateFinished(data, refreshLibrary)
-                        return
+                        return false
                     }
                     // Auto-embed and save fetched lyrics if available
                     data.lyrics?.takeIf { it.isNotBlank() }?.let { lyricsText ->
@@ -370,11 +373,13 @@ class MetadataUpdateUseCase(
                     listener.onUpdateFinished(data.copy(path = newFilePath), refreshLibrary)
                 }
             }
+            return true
         } catch (e: Exception) {
             Log.e("MetadataUpdateUseCase", "Error in executeMediaStoreUpdate", e)
             withContext(Dispatchers.Main) {
                 listener.onUpdateFinished(data, refreshLibrary)
             }
+            return false
         }
     }
 
@@ -578,6 +583,23 @@ class MetadataUpdateUseCase(
                 listener.onBulkProgress(0, updates.size, "Preparing updates...")
             }
             savePreEditSnapshotsIfAvailable(context, updates, listener)
+            // One job per track: the plan says whether anything changes, and
+            // the runner counts fixed, skipped and failed tracks.
+            val songsById = listener.getOriginalTrackList().associateBy { it.id }
+            val jobs = updates.map { edit ->
+                edit to com.music.myusiq.domain.usecase.MetadataFixPlanner.planForEdit(
+                    songsById[edit.songId], edit
+                )
+            }
+            val runner = com.music.myusiq.domain.usecase.FixRunner<
+                Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>(
+                needsFix = { it.second.hasChanges },
+                apply = { (edit, _) ->
+                    executeMediaStoreUpdate(
+                        context, edit, refreshLibrary = false, showToast = false, listener = listener
+                    )
+                },
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
                     val uris = updates.map { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.songId) }
@@ -587,29 +609,34 @@ class MetadataUpdateUseCase(
                     }
                 } catch (e: Exception) {
                     Log.e("MetadataUpdateUseCase", "Failed to create write request for bulk updates", e)
-                    updates.forEachIndexed { index, edit ->
-                        if (isBulkCancelled) return@forEachIndexed
-                        withContext(Dispatchers.Main) {
-                            listener.onBulkProgress(index + 1, updates.size, edit.title)
-                        }
-                        executeMediaStoreUpdate(context, edit, refreshLibrary = false, showToast = false, listener = listener)
-                    }
-                    withContext(Dispatchers.Main) {
-                        listener.onBulkFinished()
-                    }
+                    runFixJobs(runner, jobs, listener)
                 }
             } else {
-                updates.forEachIndexed { index, edit ->
-                    if (isBulkCancelled) return@forEachIndexed
-                    withContext(Dispatchers.Main) {
-                        listener.onBulkProgress(index + 1, updates.size, edit.title)
-                    }
-                    executeMediaStoreUpdate(context, edit, refreshLibrary = false, showToast = false, listener = listener)
-                }
-                withContext(Dispatchers.Main) {
-                    listener.onBulkFinished()
-                }
+                runFixJobs(runner, jobs, listener)
             }
+        }
+    }
+
+    /** Runs the fix and reports what it did, including a stop in the middle. */
+    private suspend fun runFixJobs(
+        runner: com.music.myusiq.domain.usecase.FixRunner<
+            Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>,
+        jobs: List<Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>,
+        listener: MetadataUpdateListener,
+    ) {
+        val report = runner.run(
+            items = jobs,
+            isStopped = { isBulkCancelled },
+            onProgress = { current, total ->
+                val title = jobs.getOrNull(current - 1)?.first?.title.orEmpty()
+                withContext(Dispatchers.Main) {
+                    listener.onBulkProgress(current, total, title)
+                }
+            },
+        )
+        withContext(Dispatchers.Main) {
+            listener.onBulkReport(report)
+            listener.onBulkFinished()
         }
     }
 

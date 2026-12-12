@@ -675,4 +675,16 @@
     <string name="update_retry">Try again</string>
     <string name="update_downloading_title">Update downloading</string>
     <string name="update_downloading_message">The update is downloading in the background. You can close this. The installer opens when the file is ready.</string>
+    <string name="janitor_fix_metadata">Fix metadata</string>
+    <string name="janitor_fix_summary_changed">Changed: %1$s</string>
+    <string name="janitor_fix_summary_missing">Still missing: %1$s</string>
+    <string name="janitor_fix_summary_none">Nothing to change</string>
+    <string name="janitor_fix_report">Fixed %1$d, skipped %2$d, failed %3$d</string>
+    <string name="janitor_fix_stopped">Stopped. Fixed %1$d, skipped %2$d, failed %3$d</string>
+    <string name="field_title">Title</string>
+    <string name="field_artist">Artist</string>
+    <string name="field_album">Album</string>
+    <string name="field_year">Year</string>
+    <string name="field_genre">Genre</string>
+    <string name="field_artwork">Cover</string>
 </resources>

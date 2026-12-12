@@ -674,4 +674,16 @@
     <string name="update_retry">വീണ്ടും ശ്രമിക്കുക</string>
     <string name="update_downloading_title">അപ്ഡേറ്റ് ഡൗൺലോഡ് ചെയ്യുന്നു</string>
     <string name="update_downloading_message">അപ്ഡേറ്റ് പിന്നിൽ ഡൗൺലോഡ് ചെയ്യുന്നു. ഇത് അടയ്ക്കാം. ഫയൽ തയ്യാറാകുമ്പോൾ ഇൻസ്റ്റാളർ തുറക്കും.</string>
+    <string name="janitor_fix_metadata">മെറ്റാഡാറ്റ ശരിയാക്കുക</string>
+    <string name="janitor_fix_summary_changed">മാറ്റിയത്: %1$s</string>
+    <string name="janitor_fix_summary_missing">ഇപ്പോഴും ഇല്ല: %1$s</string>
+    <string name="janitor_fix_summary_none">മാറ്റാൻ ഒന്നുമില്ല</string>
+    <string name="janitor_fix_report">ശരിയാക്കി %1$d, ഒഴിവാക്കി %2$d, പരാജയം %3$d</string>
+    <string name="janitor_fix_stopped">നിർത്തി. ശരിയാക്കി %1$d, ഒഴിവാക്കി %2$d, പരാജയം %3$d</string>
+    <string name="field_title">ശീർഷകം</string>
+    <string name="field_artist">കലാകാരൻ</string>
+    <string name="field_album">ആൽബം</string>
+    <string name="field_year">വർഷം</string>
+    <string name="field_genre">വിഭാഗം</string>
+    <string name="field_artwork">കവർ</string>
 </resources>

@@ -37,8 +37,14 @@ sealed class ScanState {
     data class ScanCompleted(val results: List<JanitorUpdateItem>) : ScanState()
 }
 
-/** Year and genre a track carries on its own, before any online lookup. */
-private data class LocalTrackText(val year: String?, val genre: String?)
+/** What a track carries on its own, before any online lookup. */
+private data class LocalTrackText(
+    val year: String?,
+    val genre: String?,
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+)
 
 /**
  * Reads the track's own year and genre. Tags come first, then the name of the
@@ -49,12 +55,18 @@ private fun readLocalTrackText(song: Song): LocalTrackText {
     val file = File(song.path)
     var tagYear: String? = null
     var tagGenre: String? = null
+    var tagTitle: String? = null
+    var tagArtist: String? = null
+    var tagAlbum: String? = null
     if (file.exists()) {
         try {
             val tag = AudioFileIO.read(file).tag
             if (tag != null) {
                 tagYear = readYearFromTag(tag)
                 tagGenre = runCatching { tag.getFirst(FieldKey.GENRE) }.getOrNull()
+                tagTitle = runCatching { tag.getFirst(FieldKey.TITLE) }.getOrNull()
+                tagArtist = runCatching { tag.getFirst(FieldKey.ARTIST) }.getOrNull()
+                tagAlbum = runCatching { tag.getFirst(FieldKey.ALBUM) }.getOrNull()
             }
         } catch (_: Exception) {
             // A broken or unsupported file must not stop the scan.
@@ -67,7 +79,7 @@ private fun readLocalTrackText(song: Song): LocalTrackText {
         ?: YearParser.parse(file.parentFile?.name)
         ?: YearParser.parse(file.parentFile?.parentFile?.name)
     val genre = GenreNormalizer.normalize(tagGenre) ?: GenreNormalizer.normalize(song.genre)
-    return LocalTrackText(year?.toString(), genre)
+    return LocalTrackText(year?.toString(), genre, tagTitle, tagArtist, tagAlbum)
 }
 
 /**
@@ -157,6 +169,10 @@ class JanitorScanUseCase(
                             var matchDismissed = false
                             // What the file itself says, before any network call.
                             val localText = readLocalTrackText(song)
+                            // The file and folder names, cleaned, as the second source.
+                            val fallbackMeta = CloudMetadataResolver.extractOfflineFallbackMetadata(
+                                song.path, song.title, song.artist, song.album
+                            )
                             kotlinx.coroutines.withTimeoutOrNull(30000L) {
                                 // 1. Sanitize metadata using song properties, with
                                 // the year the tags or the folder names gave us.
@@ -214,17 +230,43 @@ class JanitorScanUseCase(
                                         artFile?.let { Uri.fromFile(it) } ?: albumArtworkMap[albumKey]
                                     }
 
-                                    // The cloud is a fallback: a year or genre the
-                                    // file gave us is never overwritten by it.
+                                    // One pass over every field: the file's own tags
+                                    // first, then the file and folder names, then the
+                                    // online match. A placeholder is never written.
                                     val cloudYear = YearParser.parse(bestMatch.suggestedYear)?.toString()
                                     val cloudGenre = GenreNormalizer.normalize(bestMatch.suggestedGenre)
+                                    val fixPlan = MetadataFixPlanner.plan(
+                                        TrackFixInput(
+                                            currentTitle = song.title,
+                                            currentArtist = song.artist,
+                                            currentAlbum = song.album,
+                                            currentYear = song.year,
+                                            currentGenre = song.genre,
+                                            tagTitle = localText.title,
+                                            tagArtist = localText.artist,
+                                            tagAlbum = localText.album,
+                                            tagYear = localText.year,
+                                            tagGenre = localText.genre,
+                                            fileNameTitle = fallbackMeta.foundTitle,
+                                            fileNameArtist = fallbackMeta.foundArtist,
+                                            folderAlbum = fallbackMeta.album,
+                                            folderYear = YearParser.fromPath(song.path)?.toString(),
+                                            onlineTitle = bestMatch.suggestedTitle,
+                                            onlineArtist = bestMatch.suggestedArtist,
+                                            onlineAlbum = bestMatch.suggestedAlbum,
+                                            onlineYear = cloudYear,
+                                            onlineGenre = cloudGenre,
+                                            hasArtwork = hasArtNow,
+                                            onlineArtwork = artworkUri != null,
+                                        )
+                                    )
                                     val pendingEdit = PendingTrackEdit(
                                         songId = song.id,
-                                        title = bestMatch.suggestedTitle,
-                                        artist = bestMatch.suggestedArtist,
-                                        album = bestMatch.suggestedAlbum,
-                                        year = localText.year ?: cloudYear.orEmpty(),
-                                        genre = localText.genre ?: cloudGenre.orEmpty(),
+                                        title = fixPlan.title.value ?: song.title,
+                                        artist = fixPlan.artist.value ?: song.artist,
+                                        album = fixPlan.album.value ?: song.album,
+                                        year = fixPlan.year.value.orEmpty(),
+                                        genre = fixPlan.genre.value.orEmpty(),
                                         artworkUri = artworkUri,
                                         path = song.path,
                                         matchConfidence = (bestMatch.confidenceScore * 100).toInt()
@@ -245,9 +287,10 @@ class JanitorScanUseCase(
                                             "genre" to pendingEdit.genre
                                         ),
                                         proposedEdit = pendingEdit,
-                                        isSelected = isHighConfidence,
+                                        isSelected = isHighConfidence && fixPlan.hasChanges,
                                         suggestedMatches = suggestions,
-                                        genreGuessed = localText.genre == null && cloudGenre != null
+                                        fixPlan = fixPlan,
+                                        genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE
                                     )
                                     results.add(item)
                                 }
@@ -365,13 +408,32 @@ class JanitorScanUseCase(
 
         val fallbackYear = YearParser.parse(fallbackMeta.year)?.toString()
         val fallbackGenre = GenreNormalizer.normalize(fallbackMeta.genre)
+        val fixPlan = MetadataFixPlanner.plan(
+            TrackFixInput(
+                currentTitle = song.title,
+                currentArtist = song.artist,
+                currentAlbum = song.album,
+                currentYear = song.year,
+                currentGenre = song.genre,
+                tagTitle = localText?.title,
+                tagArtist = localText?.artist,
+                tagAlbum = localText?.album,
+                tagYear = localText?.year,
+                tagGenre = localText?.genre,
+                fileNameTitle = fallbackMeta.foundTitle,
+                fileNameArtist = fallbackMeta.foundArtist,
+                folderAlbum = fallbackMeta.album,
+                folderYear = YearParser.fromPath(song.path)?.toString(),
+                hasArtwork = artworkUri != null,
+            )
+        )
         val pendingEdit = PendingTrackEdit(
             songId = song.id,
-            title = fallbackMeta.foundTitle ?: song.title,
-            artist = fallbackMeta.foundArtist ?: song.artist,
-            album = fallbackMeta.album ?: song.album,
-            year = localText?.year ?: fallbackYear.orEmpty(),
-            genre = localText?.genre ?: fallbackGenre.orEmpty(),
+            title = fixPlan.title.value ?: song.title,
+            artist = fixPlan.artist.value ?: song.artist,
+            album = fixPlan.album.value ?: song.album,
+            year = fixPlan.year.value ?: fallbackYear.orEmpty(),
+            genre = fixPlan.genre.value ?: fallbackGenre.orEmpty(),
             artworkUri = artworkUri,
             path = song.path,
             matchConfidence = 50
@@ -389,7 +451,8 @@ class JanitorScanUseCase(
             proposedEdit = pendingEdit,
             isSelected = false,
             suggestedMatches = emptyList(),
-            genreGuessed = localText?.genre == null && fallbackGenre != null
+            fixPlan = fixPlan,
+            genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE
         )
         results.add(item)
     }

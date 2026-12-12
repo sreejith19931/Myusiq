@@ -674,4 +674,16 @@
     <string name="update_retry">மீண்டும் முயலவும்</string>
     <string name="update_downloading_title">புதுப்பிப்பு பதிவிறக்கம்</string>
     <string name="update_downloading_message">புதுப்பிப்பு பின்னணியில் பதிவிறங்குகிறது. இதை மூடலாம். கோப்பு தயாரானதும் நிறுவி திறக்கும்.</string>
+    <string name="janitor_fix_metadata">மெட்டாடேட்டாவை சரிசெய்</string>
+    <string name="janitor_fix_summary_changed">மாற்றியது: %1$s</string>
+    <string name="janitor_fix_summary_missing">இன்னும் இல்லை: %1$s</string>
+    <string name="janitor_fix_summary_none">மாற்ற எதுவும் இல்லை</string>
+    <string name="janitor_fix_report">சரிசெய்தவை %1$d, தவிர்த்தவை %2$d, தோல்வி %3$d</string>
+    <string name="janitor_fix_stopped">நிறுத்தப்பட்டது. சரிசெய்தவை %1$d, தவிர்த்தவை %2$d, தோல்வி %3$d</string>
+    <string name="field_title">தலைப்பு</string>
+    <string name="field_artist">கலைஞர்</string>
+    <string name="field_album">ஆல்பம்</string>
+    <string name="field_year">ஆண்டு</string>
+    <string name="field_genre">வகை</string>
+    <string name="field_artwork">அட்டை</string>
 </resources>
