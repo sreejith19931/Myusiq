@@ -14,22 +14,32 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.music.myusiq.R
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
  * Sideload channel only: fetches the latest GitHub release and offers an in-place
  * update. Play builds compile the stub in `src/play` instead, so no updater code,
  * no dialog and no install permission ship in the store build.
+ *
+ * Every dialog here can be closed, and the "downloading" state comes from
+ * [UpdateDownloadState], which the worker always leaves when the work ends.
  */
 object SideloadUpdates {
 
     private const val TAG = "SideloadUpdates"
 
+    /** True while one of our dialogs is on screen. Cleared on dismiss, on error and on close. */
+    @Volatile
     private var dialogOpen = false
 
     /** Called from [InAppUpdates] on launch and from the Settings entry. */
     fun check(activity: AppCompatActivity, automatic: Boolean) {
         activity.lifecycleScope.launch {
+            if (UpdateDownloadState.isDownloading()) {
+                showDownloadingDialog(activity)
+                return@launch
+            }
             if (!automatic) toast(activity, R.string.update_checking)
             val release = GitHubUpdates.fetchLatestRelease()
             if (release == null) {
@@ -40,8 +50,15 @@ object SideloadUpdates {
                 if (!automatic) toast(activity, R.string.update_up_to_date)
                 return@launch
             }
-            if (dialogOpen) return@launch
-            dialogOpen = true
+            showUpdateDialog(activity, release)
+        }
+    }
+
+    /** The offer dialog. Its only failure mode is a dialog that cannot show. */
+    private fun showUpdateDialog(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+        if (dialogOpen) return
+        dialogOpen = true
+        try {
             MaterialAlertDialogBuilder(activity)
                 .setTitle(R.string.update_available_title)
                 .setMessage(
@@ -53,7 +70,7 @@ object SideloadUpdates {
                 )
                 .setPositiveButton(R.string.update_download) { _, _ ->
                     dialogOpen = false
-                    enqueueDownload(activity, release)
+                    startDownload(activity, release)
                 }
                 .setNeutralButton(R.string.update_view_releases) { _, _ ->
                     dialogOpen = false
@@ -62,6 +79,71 @@ object SideloadUpdates {
                 .setNegativeButton(R.string.update_later) { _, _ -> dialogOpen = false }
                 .setOnDismissListener { dialogOpen = false }
                 .show()
+        } catch (e: Exception) {
+            // Never leave the flag set: the next check must be able to ask again.
+            dialogOpen = false
+            Log.w(TAG, "Update dialog could not open: ${e.message}")
+            toast(activity, R.string.update_check_failed)
+        }
+    }
+
+    /** Says that a download is already running, and lets the user close it. */
+    private fun showDownloadingDialog(activity: AppCompatActivity) {
+        if (dialogOpen) return
+        dialogOpen = true
+        try {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.update_downloading_title)
+                .setMessage(R.string.update_downloading_message)
+                .setPositiveButton(R.string.close, null)
+                .setOnDismissListener { dialogOpen = false }
+                .show()
+        } catch (e: Exception) {
+            dialogOpen = false
+            Log.w(TAG, "Download notice could not open: ${e.message}")
+        }
+    }
+
+    /** A clear failure with a retry, and a working Close button. */
+    private fun showRetryDialog(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+        if (dialogOpen) return
+        dialogOpen = true
+        try {
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.update_failed)
+                .setMessage(R.string.update_failed_message)
+                .setPositiveButton(R.string.update_retry) { _, _ ->
+                    dialogOpen = false
+                    startDownload(activity, release)
+                }
+                .setNegativeButton(R.string.close, null)
+                .setOnDismissListener { dialogOpen = false }
+                .show()
+        } catch (e: Exception) {
+            dialogOpen = false
+            Log.w(TAG, "Retry dialog could not open: ${e.message}")
+            toast(activity, R.string.update_failed_message)
+        }
+    }
+
+    /**
+     * Starts the download and watches the shared state. The watch ends as soon
+     * as the worker leaves DOWNLOADING, so the UI cannot keep showing progress.
+     */
+    private fun startDownload(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+        UpdateDownloadState.set(UpdateDownloadState.Phase.DOWNLOADING)
+        enqueueDownload(activity, release)
+        toast(activity, R.string.update_installing)
+        activity.lifecycleScope.launch {
+            val end = UpdateDownloadState.phase.first { it != UpdateDownloadState.Phase.DOWNLOADING }
+            when (end) {
+                UpdateDownloadState.Phase.FAILED -> {
+                    UpdateDownloadState.reset()
+                    showRetryDialog(activity, release)
+                }
+                UpdateDownloadState.Phase.HANDED_TO_INSTALLER -> UpdateDownloadState.reset()
+                else -> UpdateDownloadState.reset()
+            }
         }
     }
 
@@ -100,7 +182,6 @@ object SideloadUpdates {
             .build()
         WorkManager.getInstance(activity.applicationContext)
             .enqueueUniqueWork(UpdateDownloadWorker.WORK_NAME, ExistingWorkPolicy.REPLACE, request)
-        toast(activity, R.string.update_installing)
     }
 
     private fun versionName(activity: AppCompatActivity): String = try {
