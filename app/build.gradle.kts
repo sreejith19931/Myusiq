@@ -31,6 +31,9 @@ android {
         // Translations (hi/ta/ml) are added incrementally; the ~110 hardcoded
         // layout strings still awaiting round 2 are tracked as i18n debt, so
         // MissingTranslation must not fail the build until they land.
+        // Re-enabling this needs every new English string translated into hi,
+        // ta and ml first (about 40 strings in this tree). Until then the check
+        // stays off, and the scanned rules still fail the build on an error.
         disable += "MissingTranslation"
     }
 

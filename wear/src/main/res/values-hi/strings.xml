@@ -7,6 +7,8 @@
     <string name="cd_volume_down">वॉल्यूम कम</string>
     <string name="cd_volume_up">वॉल्यूम बढ़ाएँ</string>
     <string name="cd_album_artwork">एल्बम आर्टवर्क</string>
+    <string name="open_phone_hint">फ़ोन पर Myusiq खोलें</string>
+    <string name="retry_phone">फिर कोशिश करें</string>
     <string name="queue_back_to_player">← प्लेयर पर वापस</string>
     <string name="queue_header">मौजूदा क्यू (%1$d)</string>
     <string name="queue_empty">क्यू में कोई गाना नहीं</string>

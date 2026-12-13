@@ -7,6 +7,8 @@
     <string name="cd_volume_down">ശബ്ദം കുറയ്ക്കുക</string>
     <string name="cd_volume_up">ശബ്ദം കൂട്ടുക</string>
     <string name="cd_album_artwork">ആൽബം ചിത്രം</string>
+    <string name="open_phone_hint">ഫോണിൽ Myusiq തുറക്കുക</string>
+    <string name="retry_phone">വീണ്ടും ശ്രമിക്കുക</string>
     <string name="queue_back_to_player">← പ്ലെയറിലേക്ക് മടങ്ങുക</string>
     <string name="queue_header">നിലവിലെ ക്യു (%1$d)</string>
     <string name="queue_empty">ക്യുവിൽ പാട്ടുകൾ ഇല്ല</string>

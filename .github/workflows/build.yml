@@ -129,7 +129,7 @@ jobs:
 
     - name: Build Debug APK, Run Unit Tests and Lint
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      run: ./gradlew assembleDebug testPlayDebugUnitTest testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug --build-cache --parallel --configuration-cache
+      run: ./gradlew assembleDebug testPlayDebugUnitTest testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache
 
     # R8 only ran on a tag, so a keep-rule mistake was first found during a
     # release. This build is minified, signed with the debug key and never

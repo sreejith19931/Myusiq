@@ -7,6 +7,8 @@
     <string name="cd_volume_down">ஒலி அளவு குறை</string>
     <string name="cd_volume_up">ஒலி அளவு அதிகம்</string>
     <string name="cd_album_artwork">ஆல்பம் படம்</string>
+    <string name="open_phone_hint">ஃபோனில் Myusiq திறக்கவும்</string>
+    <string name="retry_phone">மீண்டும் முயற்சி</string>
     <string name="queue_back_to_player">← பிளேயருக்குத் திரும்பு</string>
     <string name="queue_header">தற்போதைய வரிசை (%1$d)</string>
     <string name="queue_empty">வரிசையில் பாடல்கள் இல்லை</string>
