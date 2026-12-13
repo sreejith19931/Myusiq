@@ -39,6 +39,9 @@ class VisualizerComponent(
                 launch {
                     viewModel.currentPosition.collectLatest { pos ->
                         val dur = viewModel.currentPlayingSong.value?.duration ?: 0
+                        // The bar needs the length for the spoken position and the
+                        // TalkBack step, so it is handed over with every tick.
+                        waveformSeekBar.durationMs = dur.toLong()
                         if (dur > 0) waveformSeekBar.progress = pos.toFloat() / dur.toFloat()
                     }
                 }

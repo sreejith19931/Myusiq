@@ -14,6 +14,7 @@ import androidx.core.graphics.withClip
 import com.google.android.material.color.MaterialColors
 import kotlin.math.*
 import com.music.myusiq.R
+import com.music.myusiq.utils.SeekAccessibility
 import com.music.myusiq.utils.ThemeUtils
 
 class AnimatedWaveSeekBar @JvmOverloads constructor(
@@ -45,12 +46,41 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
     private var thumbAnimator: ValueAnimator? = null
     private var isSeeking = false
 
+    /** Length of the current track, used for the step and the spoken position. */
+    var durationMs: Long = 0L
+        set(value) {
+            field = value.coerceAtLeast(0L)
+            refreshAccessibilityState()
+        }
+
     var progress: Float = 0f
         set(value) {
             field = value.coerceIn(0f, 1f)
             updatePaints()
             invalidate()
+            refreshAccessibilityState()
         }
+
+    /** The position on the current track, in milliseconds. */
+    fun positionMs(): Long = (progress * durationMs).toLong()
+
+    /** What a screen reader reads for this bar: "1 minute 12 seconds of 3 minutes 40 seconds". */
+    fun accessibilityLabel(): String = SeekAccessibility.describe(positionMs(), durationMs)
+
+    /** Keeps the spoken position in step with playback and with a drag. */
+    private fun refreshAccessibilityState() {
+        val label = accessibilityLabel()
+        if (label.isNotEmpty()) setSpokenState(label)
+    }
+
+    @Suppress("NewApi")
+    private fun setSpokenState(label: String) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            stateDescription = label
+        } else {
+            contentDescription = label
+        }
+    }
 
     private fun updatePaints() {
         if (width > 0) {
@@ -141,13 +171,13 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
         Color.DKGRAY
     }
 
-    /** How far one accessibility scroll step moves the position. */
-    private val accessibilityStep = 0.05f
-
     /**
-     * A screen reader can now change the position. Without the range info and
-     * these actions, TalkBack could only focus the bar and say nothing.
+     * A screen reader can change the position: a swipe up or down moves it by
+     * one step, and the bar says where it is. The bar is a plain View, so the
+     * node has to carry the seek bar class, the range and the actions itself,
+     * else TalkBack can only focus it and say nothing.
      */
+    @Suppress("NewApi")
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = android.widget.SeekBar::class.java.name
@@ -157,6 +187,14 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
             100f,
             progress * 100f,
         )
+        val label = accessibilityLabel()
+        if (label.isNotEmpty()) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                info.stateDescription = label
+            } else {
+                info.contentDescription = label
+            }
+        }
         if (isEnabled) {
             info.isScrollable = true
             info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
@@ -168,15 +206,16 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
         when (action) {
             AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.id ->
-                return seekByAccessibility(accessibilityStep)
+                return seekByAccessibility(SeekAccessibility.stepFraction(durationMs))
             AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.id ->
-                return seekByAccessibility(-accessibilityStep)
+                return seekByAccessibility(-SeekAccessibility.stepFraction(durationMs))
             AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id -> {
                 val value = arguments
                     ?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
                     ?: return false
                 progress = value / 100f
                 onSeekBarChangeListener?.invoke(progress)
+                announcePosition()
                 return true
             }
         }
@@ -187,7 +226,14 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
         if (!isEnabled) return false
         progress = (progress + delta).coerceIn(0f, 1f)
         onSeekBarChangeListener?.invoke(progress)
+        announcePosition()
         return true
+    }
+
+    /** Reads the new position after a screen reader moves the bar. */
+    private fun announcePosition() {
+        val label = accessibilityLabel()
+        if (label.isNotEmpty()) announceForAccessibility(label)
     }
 
     fun setColors(played: Int, unplayed: Int) {
