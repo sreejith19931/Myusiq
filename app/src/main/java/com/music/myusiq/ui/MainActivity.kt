@@ -235,7 +235,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     .apply()
             }
         }
-        enableEdgeToEdge()
+        // The bars follow the surface that is painted, not the phone mode:
+        // Light plus a dark palette painted dark icons on a dark bar.
+        val barSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
+        val barSurfaceIsDark = com.music.myusiq.utils.SystemBarIcons.isDark(barSurface)
+        enableEdgeToEdge(
+            statusBarStyle = androidx.activity.SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { _ -> barSurfaceIsDark },
+            navigationBarStyle = androidx.activity.SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT,
+            ) { _ -> barSurfaceIsDark },
+        )
 
         setContentView(R.layout.activity_main)
 
