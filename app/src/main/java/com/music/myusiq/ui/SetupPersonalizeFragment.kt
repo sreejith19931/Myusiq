@@ -107,6 +107,13 @@ class SetupPersonalizeFragment : Fragment(R.layout.fragment_setup_personalize) {
         }
     }
 
+    /** One colour of the theme that is applied now, so a palette keeps its own border. */
+    private fun themeColor(context: android.content.Context, attr: Int): Int {
+        val value = android.util.TypedValue()
+        context.theme.resolveAttribute(attr, value, true)
+        return value.data
+    }
+
     private fun updatePaletteSelection() {
         val ctx = requireContext()
         val palettes = listOf(
@@ -123,9 +130,9 @@ class SetupPersonalizeFragment : Fragment(R.layout.fragment_setup_personalize) {
             item.cardCheckBadge.visibility = if (isSelected) View.VISIBLE else View.GONE
             item.root.strokeWidth = if (isSelected) 6 else 2
             item.root.strokeColor = if (isSelected) {
-                ctx.getColor(R.color.md_theme_default_primary)
+                themeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
             } else {
-                ctx.getColor(android.R.color.darker_gray)
+                themeColor(ctx, com.google.android.material.R.attr.colorOutline)
             }
         }
     }

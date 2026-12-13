@@ -46,7 +46,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         themeManager = ThemeSettingsManager(requireContext())
 
         val header = view.findViewById<View>(R.id.appearanceHeader)
-        header.findViewById<TextView>(R.id.tvHeaderTitle).text = "Look & Feel"
+        header.findViewById<TextView>(R.id.tvHeaderTitle).text = getString(R.string.appearance_title)
         header.findViewById<TextView>(R.id.tvHeaderSubtitle).visibility = View.GONE
         header.findViewById<View>(R.id.btnBack).apply {
             visibility = View.VISIBLE
@@ -109,9 +109,11 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 val isSelected = id == currentStyle
                 v.findViewById<View>(R.id.cardCheckBadge)?.visibility = if (isSelected) View.VISIBLE else View.GONE
                 (v as? MaterialCardView)?.strokeWidth = if (isSelected) 6 else 2
-                (v as? MaterialCardView)?.strokeColor = if (isSelected) 
-                    ContextCompat.getColor(requireContext(), R.color.md_theme_default_primary) 
-                else ContextCompat.getColor(requireContext(), android.R.color.darker_gray)
+                (v as? MaterialCardView)?.strokeColor = if (isSelected) {
+                    themeColor(androidx.appcompat.R.attr.colorPrimary)
+                } else {
+                    themeColor(com.google.android.material.R.attr.colorOutline)
+                }
             }
 
             // Adaptive Colors
@@ -265,6 +267,13 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         sharedPreferences.edit {
             putBoolean("fft_visualizer_enabled", enabled)
         }
+    }
+
+    /** One colour of the theme that is applied now, so a palette keeps its own border. */
+    private fun themeColor(attr: Int): Int {
+        val value = android.util.TypedValue()
+        requireContext().theme.resolveAttribute(attr, value, true)
+        return value.data
     }
 
     private fun setupPaletteItem(view: View, paletteId: String, name: String) {

@@ -43,7 +43,7 @@
                 android:layout_height="wrap_content"
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_palette"
-                app:hubTitle="Look &amp; Feel"
+                app:hubTitle="@string/appearance_title"
                 app:hubSubtitle="Themes, Colors, Visualizers" />
 
             <com.music.myusiq.ui.components.SettingsHubItem

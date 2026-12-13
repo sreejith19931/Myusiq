@@ -85,7 +85,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:hubIcon="@drawable/ic_palette"
-                    app:hubTitle="Look &amp; Feel"
+                    app:hubTitle="@string/appearance_title"
                     app:hubSubtitle="Themes, Colors, Glassmorphism, Visualizers" />
 
                 <View

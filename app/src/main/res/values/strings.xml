@@ -85,6 +85,7 @@
     <string name="light">Light</string>
     <string name="dark">Dark</string>
     <string name="system_default">System</string>
+    <string name="appearance_title">Look &amp; Feel</string>
     <string name="launch_application">Launch</string>
 
     <!-- Navigation -->

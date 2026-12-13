@@ -58,7 +58,7 @@
     <fragment
         android:id="@+id/dest_settings_appearance"
         android:name="com.music.myusiq.ui.AppearanceSettingsFragment"
-        android:label="Look &amp; Feel" />
+        android:label="@string/appearance_title" />
 
     <fragment
         android:id="@+id/dest_settings_lyrics"
