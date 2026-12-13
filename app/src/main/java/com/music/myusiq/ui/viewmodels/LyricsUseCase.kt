@@ -89,16 +89,10 @@ class LyricsUseCase(
     private fun deleteFileSafely(file: File) {
         if (!file.exists()) return
 
-        // 1. Try truncating file content first to 0 bytes so even if File.delete() is blocked by Scoped Storage, the file content is empty
-        try {
-            file.writeText("")
-        } catch (_: Exception) {
-            try {
-                java.io.FileOutputStream(file).use { }
-            } catch (_: Exception) {}
-        }
+        // Never truncate first: if the delete is blocked, an empty .lrc is
+        // worse than the old lyric. Try the delete, then MediaStore.
 
-        // 2. Try standard Java File.delete()
+        // 1. Try standard Java File.delete()
         var deleted = false
         try {
             deleted = file.delete()
@@ -137,12 +131,9 @@ class LyricsUseCase(
 
                     val baseName = musicFile.nameWithoutExtension
 
-                    // Clean up any existing lyrics files first to ensure replacement
-                    listOf(".lrc", ".txt").forEach { ext ->
-                        deleteFileSafely(File(lyricsDir, "$baseName$ext"))
-                        deleteFileSafely(File(parentFolder, "$baseName$ext"))
-                        if (appLyricsDir != null) deleteFileSafely(File(appLyricsDir, "$baseName$ext"))
-                    }
+                    // The writes below overwrite the old lyric, so nothing is
+                    // deleted first. A `.txt` sidecar and an `.lrc` that this app
+                    // did not write belong to the user and must survive a save.
 
                     // 1. Write .lrc file in 'lyrics' subfolder ONLY
                     val lrcFile = File(lyricsDir, "$baseName.lrc")
