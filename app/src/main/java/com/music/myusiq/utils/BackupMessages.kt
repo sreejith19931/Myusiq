@@ -29,6 +29,7 @@ object BackupMessages {
         BackupManager.RestoreResult.PasswordRequired -> context.getString(R.string.restore_password_required)
         BackupManager.RestoreResult.WrongPassword -> context.getString(R.string.restore_wrong_password)
         BackupManager.RestoreResult.NotABackup -> context.getString(R.string.restore_not_a_backup)
+        BackupManager.RestoreResult.Cancelled -> context.getString(R.string.restore_cancelled)
         // The reason is for the log, not for the user: a Java message in a
         // toast tells nobody what to do next.
         is BackupManager.RestoreResult.Failed -> {

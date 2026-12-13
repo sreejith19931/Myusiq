@@ -101,6 +101,17 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY name ASC")
     fun getAllPlaylists(): Flow<List<Playlist>>
 
+    /** Used by a merge restore to append to a playlist of the same name. */
+    @Query("SELECT * FROM playlists WHERE name = :name ORDER BY id ASC LIMIT 1")
+    suspend fun getPlaylistByNameSync(name: String): Playlist?
+
+    @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
+    suspend fun getPlaylistByIdSync(playlistId: Long): Playlist?
+
+    /** The rows of a playlist in their manual order, for an undo after a delete. */
+    @Query("SELECT trackId FROM playlist_track_cross_ref WHERE playlistId = :playlistId ORDER BY position")
+    suspend fun getOrderedPlaylistTrackIdsSync(playlistId: Long): List<String>
+
     @Transaction
     @Query("SELECT * FROM playlists")
     fun getPlaylistsWithTracks(): Flow<List<PlaylistWithTracks>>

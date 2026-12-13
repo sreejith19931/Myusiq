@@ -39,8 +39,14 @@ data class BackupPlaylist(
 )
 
 data class BackupPlaylistTrack(
+    /** MediaStore id on the phone that wrote the file. Not stable across devices. */
     var trackId: String? = null,
     var position: Int = 0,
+    /**
+     * File path of the row, which IS stable across devices. A restore on a new
+     * phone resolves this to the id that phone uses.
+     */
+    var path: String? = null,
 )
 
 data class BackupTrack(

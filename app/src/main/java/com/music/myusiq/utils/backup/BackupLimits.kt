@@ -17,17 +17,41 @@ object BackupLimits {
     class TooLargeException(val limit: Long) :
         Exception("The file is larger than ${limit / (1024 * 1024)} MB")
 
-    fun readAll(input: InputStream, max: Long = MAX_BYTES): ByteArray {
+    /** The user pressed Cancel while the file was being read or written. */
+    class CancelledException : Exception("Cancelled by the user")
+
+    /**
+     * Reads the whole stream.
+     *
+     * [total] is the size the picker reported, when it did. [onProgress] gets a
+     * fraction from 0 to 1 so the screen can show a real bar instead of a
+     * spinner that says nothing. [shouldContinue] is checked between chunks so
+     * Cancel stops the read instead of running to the end.
+     */
+    fun readAll(
+        input: InputStream,
+        max: Long = MAX_BYTES,
+        total: Long? = null,
+        onProgress: ((Float) -> Unit)? = null,
+        shouldContinue: () -> Boolean = { true },
+    ): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(64 * 1024)
-        var total = 0L
+        var readTotal = 0L
+        val expected = total?.takeIf { it > 0L }
+        onProgress?.invoke(0f)
         while (true) {
+            if (!shouldContinue()) throw CancelledException()
             val read = input.read(buffer)
             if (read < 0) break
-            total += read
-            if (total > max) throw TooLargeException(max)
+            readTotal += read
+            if (readTotal > max) throw TooLargeException(max)
             out.write(buffer, 0, read)
+            if (expected != null) {
+                onProgress?.invoke((readTotal.toFloat() / expected).coerceIn(0f, 1f))
+            }
         }
+        onProgress?.invoke(1f)
         return out.toByteArray()
     }
 }

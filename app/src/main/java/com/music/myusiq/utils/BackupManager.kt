@@ -3,6 +3,7 @@ package com.music.myusiq.utils
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.music.myusiq.utils.AppLog as Log
 import androidx.documentfile.provider.DocumentFile
 import androidx.room.withTransaction
@@ -21,6 +22,7 @@ import com.music.myusiq.utils.backup.NotABackupException
 import com.music.myusiq.utils.backup.WrongPasswordException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 
@@ -37,6 +39,15 @@ object BackupManager {
 
     /** REPLACE clears the current user data first; MERGE adds to it. */
     enum class RestoreMode { REPLACE, MERGE }
+
+    sealed interface ExportResult {
+        data object Success : ExportResult
+
+        /** The user pressed Cancel; the target file must be treated as junk. */
+        data object Cancelled : ExportResult
+
+        data class Failed(val message: String) : ExportResult
+    }
 
     sealed interface RestoreResult {
         data class Success(
@@ -61,8 +72,24 @@ object BackupManager {
         /** The file is not a Myusiq backup. */
         data object NotABackup : RestoreResult
 
+        /** The user pressed Cancel while the file was read or applied. */
+        data object Cancelled : RestoreResult
+
         data class Failed(val message: String) : RestoreResult
     }
+
+    /** What the restore dialog shows before anything is written. */
+    data class Preview(
+        val createdAt: Long,
+        val appVersion: String,
+        val formatVersion: Int,
+        val playlists: Int,
+        val playlistTracks: Int,
+        val favorites: Int,
+        val edits: Int,
+        val historyEntries: Int,
+        val folders: Int,
+    )
 
     private const val PREFS_APP = "app_prefs"
     private const val PREFS_FOLDERS = "music_player_folders"
@@ -71,22 +98,101 @@ object BackupManager {
     /** Key in [PREFS_FOLDERS] that holds the tree URIs the user picked. */
     private const val KEY_ALLOWED_FOLDER_URIS = "scannable_folder_uris"
 
+    /** The verified copy written before the user's file is touched. */
+    private const val EXPORT_CACHE_NAME = "backup-export.json"
+
     // ---------------------------------------------------------------- export
 
+    /**
+     * Writes a backup into the given stream.
+     *
+     * Kept for callers that already hold a stream. The body is encoded to a
+     * cache file, checked, and only then copied, so a full disk or a revoked
+     * URI never leaves a half-written file that looks like a backup.
+     */
     suspend fun exportBackup(
         context: Context,
         outputStream: OutputStream,
         password: String? = null,
+        onProgress: ((Float) -> Unit)? = null,
+        shouldContinue: () -> Boolean = { true },
     ): Boolean = withContext(Dispatchers.IO) {
+        writeVerified(context, outputStream, password, onProgress, shouldContinue) is ExportResult.Success
+    }
+
+    /** Writes a backup to a document the user picked, and says why if it fails. */
+    suspend fun exportToUri(
+        context: Context,
+        uri: Uri,
+        onProgress: ((Float) -> Unit)? = null,
+        shouldContinue: () -> Boolean = { true },
+    ): ExportResult = withContext(Dispatchers.IO) {
         try {
-            val json = BackupCodec.encode(collect(context.applicationContext))
-            val bytes = json.toByteArray(Charsets.UTF_8)
-            val body = if (password.isNullOrEmpty()) bytes else BackupCrypto.encrypt(bytes, password)
-            outputStream.use { it.write(body) }
-            true
+            val stream = context.contentResolver.openOutputStream(uri)
+                ?: return@withContext ExportResult.Failed("Cannot open the chosen file for writing")
+            stream.use { writeVerified(context, it, null, onProgress, shouldContinue) }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "No permission to write the backup to $uri", e)
+            ExportResult.Failed("No permission to write the chosen file")
         } catch (e: Exception) {
-            e.printStackTrace()
-            false
+            Log.e(TAG, "Could not open the backup target $uri", e)
+            ExportResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    private suspend fun writeVerified(
+        context: Context,
+        outputStream: OutputStream,
+        password: String?,
+        onProgress: ((Float) -> Unit)?,
+        shouldContinue: () -> Boolean,
+    ): ExportResult {
+        val cacheFile = File(context.cacheDir, EXPORT_CACHE_NAME)
+        return try {
+            val json = BackupCodec.encode(collect(context.applicationContext))
+            val plain = json.toByteArray(Charsets.UTF_8)
+            val body = if (password.isNullOrEmpty()) plain else BackupCrypto.encrypt(plain, password)
+            cacheFile.writeBytes(body)
+
+            // Verify the cache before the user's file is touched.
+            if (cacheFile.length() != body.size.toLong()) {
+                Log.e(TAG, "Backup cache holds ${cacheFile.length()} of ${body.size} bytes")
+                return ExportResult.Failed("The backup could not be written in full")
+            }
+            if (password.isNullOrEmpty()) {
+                val check = readText(cacheFile.readBytes(), null)
+                    ?: return ExportResult.Failed("The backup could not be read back")
+                BackupCodec.decode(check)
+            }
+
+            val total = body.size.toLong().coerceAtLeast(1L)
+            onProgress?.invoke(0f)
+            var copied = 0L
+            cacheFile.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (!shouldContinue()) return ExportResult.Cancelled
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    outputStream.write(buffer, 0, read)
+                    copied += read
+                    onProgress?.invoke((copied.toFloat() / total).coerceIn(0f, 1f))
+                }
+            }
+            outputStream.flush()
+            if (copied != total) {
+                Log.e(TAG, "Backup copy stopped at $copied of $total bytes")
+                return ExportResult.Failed("The backup file is incomplete")
+            }
+            onProgress?.invoke(1f)
+            ExportResult.Success
+        } catch (e: BackupLimits.CancelledException) {
+            ExportResult.Cancelled
+        } catch (e: Exception) {
+            Log.e(TAG, "Backup export failed", e)
+            ExportResult.Failed(e.message ?: e.javaClass.simpleName)
+        } finally {
+            runCatching { if (cacheFile.exists()) cacheFile.delete() }
         }
     }
 
@@ -95,6 +201,12 @@ object BackupManager {
         val playlistDao = db.playlistDao()
 
         val crossRefs = playlistDao.getAllCrossRefsSync().groupBy { it.playlistId }
+
+        // A playlist row used to carry only the MediaStore id, which changes on
+        // a new phone. Store the path too, so the restore can find the file.
+        val referencedIds = crossRefs.values.flatten().map { it.trackId }.toSet()
+        val pathById = PlaylistTrackResolver.mediaStorePathsById(context, referencedIds)
+
         val playlists = playlistDao.getAllPlaylistsWithTracksSync().map { pwt ->
             BackupPlaylist(
                 name = pwt.playlist.name,
@@ -102,7 +214,13 @@ object BackupManager {
                 tracks = crossRefs[pwt.playlist.id]
                     .orEmpty()
                     .sortedBy { it.position }
-                    .map { BackupPlaylistTrack(trackId = it.trackId, position = it.position) },
+                    .map { ref ->
+                        BackupPlaylistTrack(
+                            trackId = ref.trackId,
+                            path = pathById[ref.trackId],
+                            position = ref.position,
+                        )
+                    },
             )
         }
 
@@ -123,16 +241,59 @@ object BackupManager {
         )
     }
 
+    // --------------------------------------------------------------- preview
+
+    /**
+     * Reads a backup far enough to show what it holds, without writing
+     * anything. Null when the file is not a readable backup.
+     */
+    suspend fun inspectBackup(context: Context, uri: Uri): Preview? = withContext(Dispatchers.IO) {
+        try {
+            val size = querySize(context, uri)
+            val stream = context.contentResolver.openInputStream(uri) ?: return@withContext null
+            val bytes = stream.use { BackupLimits.readAll(it, total = size) }
+            val text = readText(bytes, null) ?: return@withContext null
+            val payload = BackupCodec.decode(text)
+            Preview(
+                createdAt = payload.createdAt,
+                appVersion = payload.appVersion.orEmpty(),
+                formatVersion = payload.formatVersion,
+                playlists = payload.playlists.orEmpty().filterNotNull().size,
+                playlistTracks = payload.playlists.orEmpty().filterNotNull()
+                    .sumOf { it.tracks.orEmpty().filterNotNull().size },
+                favorites = payload.tracks.orEmpty().filterNotNull().count { it.isFavorite },
+                edits = payload.overrides.orEmpty().filterNotNull().size,
+                historyEntries = payload.history.orEmpty().filterNotNull().size,
+                folders = payload.folders.orEmpty().filterNotNull().size,
+            )
+        } catch (e: WrongPasswordException) {
+            null
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read the backup preview", e)
+            null
+        }
+    }
+
     // --------------------------------------------------------------- restore
 
+    /**
+     * Restores a backup from a stream.
+     *
+     * [total] is the size the picker reported, used only for the progress bar.
+     */
     suspend fun restoreBackup(
         context: Context,
         inputStream: InputStream,
         password: String? = null,
         mode: RestoreMode = RestoreMode.REPLACE,
+        total: Long? = null,
+        onProgress: ((Float) -> Unit)? = null,
+        shouldContinue: () -> Boolean = { true },
     ): RestoreResult = withContext(Dispatchers.IO) {
         try {
-            val bytes = inputStream.use { BackupLimits.readAll(it) }
+            val bytes = inputStream.use {
+                BackupLimits.readAll(it, total = total, onProgress = onProgress, shouldContinue = shouldContinue)
+            }
             if (bytes.isEmpty()) return@withContext RestoreResult.NotABackup
 
             val text = readText(bytes, password) ?: return@withContext when {
@@ -141,17 +302,59 @@ object BackupManager {
             }
 
             val payload = BackupCodec.decode(text)
-            apply(context.applicationContext, payload, mode)
+            apply(context.applicationContext, payload, mode, shouldContinue)
         } catch (e: WrongPasswordException) {
             RestoreResult.WrongPassword
         } catch (e: BackupLimits.TooLargeException) {
             RestoreResult.Failed(e.message ?: "The file is too large")
+        } catch (e: BackupLimits.CancelledException) {
+            RestoreResult.Cancelled
         } catch (e: NotABackupException) {
             RestoreResult.NotABackup
         } catch (e: Exception) {
             Log.e(TAG, "Restore failed before the database step", e)
             RestoreResult.Failed(e.message ?: e.javaClass.simpleName)
         }
+    }
+
+    /** Restores a backup from a document the user picked. */
+    suspend fun restoreFromUri(
+        context: Context,
+        uri: Uri,
+        mode: RestoreMode,
+        onProgress: ((Float) -> Unit)? = null,
+        shouldContinue: () -> Boolean = { true },
+    ): RestoreResult = withContext(Dispatchers.IO) {
+        try {
+            val size = querySize(context, uri)
+            val stream = context.contentResolver.openInputStream(uri)
+                ?: return@withContext RestoreResult.Failed("Cannot open the chosen file")
+            stream.use {
+                restoreBackup(
+                    context,
+                    it,
+                    mode = mode,
+                    total = size,
+                    onProgress = onProgress,
+                    shouldContinue = shouldContinue,
+                )
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "No permission to read $uri", e)
+            RestoreResult.Failed("No permission to read the chosen file")
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not open the backup $uri", e)
+            RestoreResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+    }
+
+    /** The document's size, when the provider reports one. */
+    private fun querySize(context: Context, uri: Uri): Long? = try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0).takeIf { it > 0L } else null
+        }
+    } catch (e: Exception) {
+        null
     }
 
     /** Returns the JSON body as text, or null when a password must be given. */
@@ -188,6 +391,7 @@ object BackupManager {
         context: Context,
         payload: BackupPayload,
         mode: RestoreMode,
+        shouldContinue: () -> Boolean,
     ): RestoreResult {
         val db = DatabaseProvider.getDatabase(context)
         val playlistDao = db.playlistDao()
@@ -204,7 +408,11 @@ object BackupManager {
         val lyrics = payload.lyrics.orEmpty().filterNotNull().mapNotNull(BackupMapper::lyrics)
         val smart = payload.smartPlaylists.orEmpty().filterNotNull().mapNotNull(BackupMapper::smartPlaylist)
 
+        // Playlist rows carry a path now, so they resolve on a new phone.
+        val idsByPath = PlaylistTrackResolver.mediaStoreIdsByPath(context)
+
         var playlistCount = 0
+        var historyAdded = 0
 
         try {
             db.withTransaction {
@@ -233,8 +441,20 @@ object BackupManager {
                     track.id?.let { playlistDao.updateFavoriteStatus(it, true) }
                 }
 
-                if (history.isNotEmpty()) {
-                    historyDao.insertHistory(history.map { it.copy(id = 0) })
+                // Two merges used to double every play count, which then fed
+                // the mixes and the "top artist" ranking. Same song at the same
+                // moment is the same play.
+                val toInsert = if (mode == RestoreMode.MERGE) {
+                    val seen = historyDao.getAllHistorySync()
+                        .map { historyKey(it.songId, it.timestamp) }
+                        .toMutableSet()
+                    history.filter { seen.add(historyKey(it.songId, it.timestamp)) }
+                } else {
+                    history
+                }
+                if (toInsert.isNotEmpty()) {
+                    historyDao.insertHistory(toInsert.map { it.copy(id = 0) })
+                    historyAdded = toInsert.size
                 }
                 if (overrides.isNotEmpty()) songDao.insertSongOverrides(overrides)
                 if (lyrics.isNotEmpty()) songDao.insertLyricsOverrides(lyrics)
@@ -253,17 +473,41 @@ object BackupManager {
 
                 payload.playlists.orEmpty().filterNotNull().forEach { entry ->
                     val name = entry.name?.takeIf { it.isNotBlank() } ?: return@forEach
-                    val newId = playlistDao.createPlaylist(
-                        Playlist(id = 0, name = name, createdAt = entry.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis()),
+                    if (!shouldContinue()) throw BackupLimits.CancelledException()
+
+                    // Merge appends to a playlist of the same name instead of
+                    // creating a twin, so two merges do not leave two "Drive".
+                    val existing = if (mode == RestoreMode.MERGE) {
+                        playlistDao.getPlaylistByNameSync(name)
+                    } else {
+                        null
+                    }
+                    val targetId = existing?.id ?: playlistDao.createPlaylist(
+                        Playlist(
+                            id = 0,
+                            name = name,
+                            createdAt = entry.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
+                        ),
                     )
                     val refs = entry.tracks.orEmpty().filterNotNull().mapNotNull { track ->
-                        val id = track.trackId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                        PlaylistTrackCrossRef(playlistId = newId, trackId = id, position = track.position)
+                        val id = PlaylistTrackResolver.resolveTrackId(track.path, track.trackId, idsByPath)
+                            ?: return@mapNotNull null
+                        PlaylistTrackCrossRef(playlistId = targetId, trackId = id, position = track.position)
                     }
-                    if (refs.isNotEmpty()) playlistDao.insertPlaylistTrackCrossRefs(refs)
+                    if (refs.isNotEmpty()) {
+                        if (existing != null) {
+                            // Positions in an existing playlist belong to it.
+                            playlistDao.addTracksAtEnd(refs.map { it.copy(playlistId = targetId) })
+                        } else {
+                            playlistDao.insertPlaylistTrackCrossRefs(refs)
+                        }
+                    }
                     playlistCount++
                 }
             }
+        } catch (e: BackupLimits.CancelledException) {
+            // Room rolled the transaction back: the old library is intact.
+            return RestoreResult.Cancelled
         } catch (e: Exception) {
             // Room rolled the transaction back: the old library is intact.
             Log.e(TAG, "Restore failed and was rolled back", e)
@@ -280,11 +524,13 @@ object BackupManager {
         return RestoreResult.Success(
             playlists = playlistCount,
             favorites = payload.tracks.orEmpty().filterNotNull().count { it.isFavorite },
-            historyEntries = history.size,
+            historyEntries = historyAdded,
             mode = mode,
             missingFolders = missingFolders,
         )
     }
+
+    private fun historyKey(songId: String, timestamp: Long): String = "$songId|$timestamp"
 
     // --------------------------------------------------------------- folders
 
@@ -322,6 +568,14 @@ object BackupManager {
             }
         }
     }
+
+    /**
+     * Folders from a previous phone that this one cannot open. Checked at start
+     * when the library is empty, so an Android Auto Backup restore does not
+     * leave the user with a blank app and no explanation.
+     */
+    fun restoredFoldersUnreadable(context: Context): Int =
+        runCatching { countUnreadableFolders(context) }.getOrDefault(0)
 
     /** Pure part of the folder check, so it has a unit test. */
     internal fun countUnreadable(uris: Collection<String>, canRead: (String) -> Boolean): Int =
@@ -370,7 +624,7 @@ object BackupManager {
                 }
             } catch (e: Exception) {
                 // A key that changed type must not stop the rest of the restore.
-                e.printStackTrace()
+                Log.w(TAG, "Skipped the preference $key of type ${entry.type}", e)
             }
         }
         editor.apply()
