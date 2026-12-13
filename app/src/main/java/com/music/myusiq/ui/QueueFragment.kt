@@ -40,7 +40,9 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
         rvQueue = view.findViewById(R.id.rvQueue)
         tvEmptyQueue = view.findViewById(R.id.tvEmptyQueue)
         llEmptyQueueContainer = view.findViewById(R.id.llEmptyQueueContainer)
-        view.findViewById<View>(R.id.btnQueueEmptyAction).setOnClickListener {
+        // The button exists in both layouts now. The safe call keeps an older
+        // or reworked layout from crashing the tab on rotate.
+        view.findViewById<View?>(R.id.btnQueueEmptyAction)?.setOnClickListener {
             viewModel.navigateToTab(R.id.dest_tracks)
         }
         rvQueue.layoutManager = SafeLinearLayoutManager(requireContext())
