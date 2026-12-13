@@ -10,12 +10,11 @@ import java.io.File
  * Remembers which tracks the Library Janitor has already reviewed or fixed,
  * keyed by a fingerprint of the file path AND the track's current metadata.
  *
- * The record is written to the PUBLIC `.myusiq_backup` directory, so it
- * survives app-data clears and reinstalls: a fresh install will not
- * re-scan or re-propose fixes for tracks it already healed, as long as
- * the file's tags still carry the fixed values. If the user (or another
- * app) later edits the tags, the fingerprint changes and the track is
- * reviewed again.
+ * The record lives in the app's own external files folder. It is never
+ * written to a public folder: on modern Android that write fails silently,
+ * and it also puts app data where the user did not ask for it. If the user
+ * (or another app) later edits the tags, the fingerprint changes and the
+ * track is reviewed again.
  */
 object JanitorProcessedCache {
     private const val FILE_NAME = "janitor_processed.json"
@@ -60,14 +59,6 @@ object JanitorProcessedCache {
         set.toList().takeLast(MAX_ENTRIES).forEach { json.put(it) }
         val text = json.toString()
         try {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                ".myusiq_backup"
-            )
-            if (!dir.exists()) dir.mkdirs()
-            File(dir, FILE_NAME).writeText(text)
-        } catch (_: Exception) {}
-        try {
             context.getExternalFilesDir(null)?.let { appDir ->
                 if (!appDir.exists()) appDir.mkdirs()
                 File(appDir, FILE_NAME).writeText(text)
@@ -79,27 +70,17 @@ object JanitorProcessedCache {
     private fun load(context: Context): MutableSet<String> {
         memoryCache?.let { return it }
         val set = LinkedHashSet<String>()
-        val publicFile = try {
-            val dir = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                ".myusiq_backup"
-            )
-            File(dir, FILE_NAME)
-        } catch (_: Exception) { null }
         val appFile = try {
             context.getExternalFilesDir(null)?.let { File(it, FILE_NAME) }
         } catch (_: Exception) { null }
 
-        for (file in listOfNotNull(publicFile, appFile)) {
-            if (file.exists() && file.length() > 0) {
-                try {
-                    val arr = JSONArray(file.readText())
-                    for (i in 0 until arr.length()) {
-                        arr.optString(i).takeIf { it.isNotBlank() }?.let { set.add(it) }
-                    }
-                    break // public copy wins
-                } catch (_: Exception) {}
-            }
+        if (appFile != null && appFile.exists() && appFile.length() > 0) {
+            try {
+                val arr = JSONArray(LyricsText.read(appFile))
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }?.let { set.add(it) }
+                }
+            } catch (_: Exception) {}
         }
         memoryCache = set
         return set

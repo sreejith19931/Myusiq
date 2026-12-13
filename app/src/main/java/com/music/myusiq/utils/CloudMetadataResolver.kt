@@ -235,18 +235,9 @@ object CloudMetadataResolver {
                     }
                 }
 
-                // 4. Fetch synchronized LRC lyrics if artist and title are available
-                if (metadata != null) {
-                    val searchArtist = metadata.foundArtist ?: cleanArtist
-                    val searchTitle = metadata.foundTitle ?: cleanTitle
-                    if (searchArtist.isNotBlank() && searchTitle.isNotBlank()) {
-                        val lyrics = fetchLrcLibLyrics(searchArtist, searchTitle)
-                        if (!lyrics.isNullOrBlank()) {
-                            metadata = metadata.copy(lyrics = lyrics)
-                        }
-                    }
-                }
-
+                // No lyrics fetch here: the review sheet has no field for them,
+                // so every match spent a request on a payload that was thrown
+                // away. Lyrics come from files already on the phone.
                 metadata
             } catch (e: Exception) {
                 Log.e("CloudMetadata", "Error resolving metadata for $title", e)
