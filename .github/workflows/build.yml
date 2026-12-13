@@ -56,7 +56,9 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4
       with:
-        cache-read-only: ${{ github.ref_name != 'main' && github.ref_name != 'master' && !startsWith(github.ref, 'refs/tags/v') }}
+        # Restore only: every run used to save a new Gradle cache entry, and the
+        # store grew past 10 GB. A build still restores the newest entry.
+        cache-read-only: true
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
@@ -128,18 +130,6 @@ jobs:
     - name: Build Debug APK, Run Unit Tests and Lint
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
       run: ./gradlew assembleDebug test :app:lintSideloadDebug --build-cache --parallel --configuration-cache
-
-    - name: Upload APKs and lint report
-      if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      uses: actions/upload-artifact@v4
-      with:
-        name: myusiq-debug-and-lint
-        if-no-files-found: warn
-        path: |
-          app/build/outputs/apk/*/**/*.apk
-          wear/build/outputs/apk/*/**/*.apk
-          app/build/reports/lint-results-*.html
-          app/build/reports/lint-results-*.txt
 
     - name: Prepare APKs for Release
       if: startsWith(github.ref, 'refs/tags/v')

@@ -185,7 +185,7 @@ cd Myusiq
 
 For a **release** build you need your own signing key: create a `keystore.properties` file in the project root with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`, then run `./gradlew :app:assembleRelease`. See `keystore.properties.example` and [CONTRIBUTING.md](CONTRIBUTING.md). The release build stops with a clear error when the key or a password is missing; it never falls back to the debug key.
 
-CI runs `assembleDebug`, the unit tests and Android Lint on every push, and uploads the debug APKs and the lint report as run artifacts. A `v*` tag builds the signed release APKs, verifies the assets, syncs the website and sends the Telegram announcement.
+CI runs `assembleDebug`, the unit tests and Android Lint on every push; the lint report is in the run log. A `v*` tag builds the signed release APKs, verifies the assets, syncs the website and sends the Telegram announcement.
 
 ---
 
