@@ -225,7 +225,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         val timeMs: Long, 
         val text: String,
         var durationMs: Long = 0,
-        var preGapMs: Long = 0
+        var preGapMs: Long = 0,
+        /** Word timings from enhanced LRC; empty when the line has none. */
+        val words: List<com.music.myusiq.utils.LrcWord> = emptyList(),
     )
 
     private fun setUpCastButton(view: View) {
@@ -1454,7 +1456,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // One parser for every `.lrc` shape: [mm:ss], [mm:ss.xx], two stamps
         // on one line, and the [offset:] tag.
         val lines = com.music.myusiq.utils.LrcParser.parse(raw)
-            .map { LyricLine(it.timeMs, it.text) }
+            .map { LyricLine(it.timeMs, it.text, words = it.words) }
         
         val sorted = lines.sortedBy { it.timeMs }
         val songDuration = viewModel.currentPlayingSong.value?.duration?.toLong()?.times(1000) ?: 0L
@@ -1610,6 +1612,26 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 firstHolder?.updateCountdown(timeToFirst, activeColor)
             }
         }
+    }
+
+    /**
+     * How much of [lyric] is already sung, from its word stamps.
+     *
+     * The reveal is a character fraction, which is exactly what the lyric view
+     * draws, so a word lights when its own stamp passes. The loop allocates
+     * nothing: this runs on every position tick. Returns -1 when the line has
+     * no word tags, so the caller keeps the old time-based sweep.
+     */
+    private fun wordProgress(lyric: LyricLine, posMs: Long): Float {
+        val words = lyric.words
+        val length = lyric.text.length
+        if (words.isEmpty() || length <= 0) return -1f
+        var sungTo = 0
+        for (index in words.indices) {
+            if (posMs < words[index].timeMs) break
+            sungTo = words[index].end
+        }
+        return (sungTo.toFloat() / length).coerceIn(0f, 1f)
     }
 
     private fun smoothScrollToCenter(position: Int) {
@@ -2010,7 +2032,15 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 tvLine.setActive(isActive, isLyricFocusBlurCached)
                 
                 if (isActive && lyric.durationMs > 0) {
-                    val progress = (viewModel.currentPosition.value + lyricOffsetMs - lyric.timeMs).toFloat() / lyric.durationMs
+                    val adjusted = viewModel.currentPosition.value + lyricOffsetMs
+                    // Enhanced LRC carries the start of every word, so the
+                    // reveal can follow the voice instead of a flat sweep.
+                    val wordFraction = wordProgress(lyric, adjusted)
+                    val progress = if (wordFraction >= 0f) {
+                        wordFraction
+                    } else {
+                        (adjusted - lyric.timeMs).toFloat() / lyric.durationMs
+                    }
                     tvLine.setProgress(progress, color, inactiveLineColor)
                 } else {
                     tvLine.setProgress(0f, color, inactiveLineColor)
@@ -2057,11 +2087,19 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
 
             fun updateProgress(pos: Long, activeColor: Int) {
-                val lyric = currentLyrics[layoutPosition]
-                if (lyric.durationMs > 0) {
-                    val progress = (pos - lyric.timeMs).toFloat() / lyric.durationMs
-                    tvLine.setProgress(progress, activeColor, lyricTextColors().second)
+                val index = layoutPosition
+                // A rebound or removed row has no position; indexing the list
+                // with NO_POSITION crashed the ticker.
+                if (index !in currentLyrics.indices) return
+                val lyric = currentLyrics[index]
+                if (lyric.durationMs <= 0) return
+                val wordFraction = wordProgress(lyric, pos)
+                val progress = if (wordFraction >= 0f) {
+                    wordFraction
+                } else {
+                    (pos - lyric.timeMs).toFloat() / lyric.durationMs
                 }
+                tvLine.setProgress(progress, activeColor, lyricTextColors().second)
             }
 
             fun updateCountdown(timeToNext: Long, activeColor: Int) {
