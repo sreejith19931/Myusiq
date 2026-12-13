@@ -82,4 +82,6 @@
     <color name="palette_error">#F87171</color>
     <color name="palette_error_container">#7F1D1D</color>
     <color name="palette_on_error_container">#FCA5A5</color>
+    <!-- Splash surface: the colour the first frame paints, per mode. -->
+    <color name="splash_background">#FFFFFF</color>
 </resources>

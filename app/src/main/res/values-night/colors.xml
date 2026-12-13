@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The colour of the splash frame in dark mode. The splash is drawn by the
+         system before the app can apply a palette, so it follows DayNight. -->
+    <color name="splash_background">#1A1A1A</color>
+</resources>
