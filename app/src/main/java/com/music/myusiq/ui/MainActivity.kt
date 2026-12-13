@@ -294,6 +294,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             viewModel.loadSongs()
             permissionManager.checkNotificationPermission()
             checkRestoredFoldersOnce()
+            // The library has been asked for; the next frame after it lands is
+            // the moment the user can see the app. Logcat now has a number.
+            window.decorView.post { reportFullyDrawn() }
         }
         permissionManager.onStoragePermissionDenied = {
             showPermissionDeniedNotice(
@@ -316,10 +319,17 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
 
-        ChangelogManager.checkAndShowChangelog(this)
         showDatabaseRecoveryNotice()
-        inAppUpdates.onLaunch()
         setupBulkUpdateObserver()
+
+        // What's New and the update check are not needed to draw the first
+        // row, so they wait for the first layout of the list instead of
+        // holding up the start-up path.
+        findViewById<View?>(R.id.navHostFragment)?.post {
+            if (isFinishing || isDestroyed) return@post
+            ChangelogManager.checkAndShowChangelog(this)
+            inAppUpdates.onLaunch()
+        }
 
         if (intent?.getBooleanExtra("auto_start_janitor", false) == true) {
             intent.removeExtra("auto_start_janitor")

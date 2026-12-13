@@ -8,6 +8,10 @@ import org.json.JSONObject
  * Shared, live-editable configuration for [ParametricEqProcessor], persisted
  * in app_prefs. The processor follows [configVersion] so UI edits apply
  * glitch-free mid-stream.
+ *
+ * The band JSON is read on the first read of a value, not in
+ * Application.onCreate: the equaliser is off in most sessions, and the parse
+ * sat on the start-up path before the first row was drawn.
  */
 object ParametricEqStore {
 
@@ -17,17 +21,39 @@ object ParametricEqStore {
         val q: Double,
     )
 
+    /** Set by [attach], so the first read can load without a caller context. */
     @Volatile
-    var enabled: Boolean = false
-        private set
+    private var appContext: Context? = null
 
     @Volatile
-    var preampDb: Double = 0.0
-        private set
+    private var loaded: Boolean = false
 
     @Volatile
-    var bands: List<Band> = emptyList()
-        private set
+    private var enabledValue: Boolean = false
+
+    @Volatile
+    private var preampValue: Double = 0.0
+
+    @Volatile
+    private var bandsValue: List<Band> = emptyList()
+
+    val enabled: Boolean
+        get() {
+            ensureLoaded()
+            return enabledValue
+        }
+
+    val preampDb: Double
+        get() {
+            ensureLoaded()
+            return preampValue
+        }
+
+    val bands: List<Band>
+        get() {
+            ensureLoaded()
+            return bandsValue
+        }
 
     @Volatile
     var configVersion: Long = 0L
@@ -37,32 +63,56 @@ object ParametricEqStore {
     private const val KEY_PREAMP = "peq_preamp_db"
     private const val KEY_BANDS = "peq_bands_json"
 
+    /**
+     * Remembers the application context so [ensureLoaded] can run on the first
+     * read. Cheap enough for Application.onCreate: it stores one reference and
+     * reads no preference.
+     */
+    fun attach(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    /**
+     * Loads the stored bands once. Safe from more than one thread; after the
+     * first call this is one volatile read.
+     */
+    fun ensureLoaded() {
+        if (loaded) return
+        val context = appContext ?: return
+        synchronized(this) {
+            if (loaded) return
+            load(context)
+        }
+    }
+
     fun load(context: Context) {
         val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        enabled = prefs.getBoolean(KEY_ENABLED, false)
-        preampDb = Double.fromBits(prefs.getLong(KEY_PREAMP, 0.0.toRawBits()))
-        bands = parseBandsJson(prefs.getString(KEY_BANDS, null))
+        enabledValue = prefs.getBoolean(KEY_ENABLED, false)
+        preampValue = Double.fromBits(prefs.getLong(KEY_PREAMP, 0.0.toRawBits()))
+        bandsValue = parseBandsJson(prefs.getString(KEY_BANDS, null))
+        loaded = true
         configVersion++
     }
 
     fun setEnabled(context: Context, value: Boolean) {
-        enabled = value
+        enabledValue = value
         prefs(context).edit().putBoolean(KEY_ENABLED, value).apply()
         configVersion++
     }
 
-    fun setBands(context: Context, newBands: List<Band>, newPreampDb: Double = preampDb) {
-        bands = newBands.filter { it.freqHz > 0.0 }
-        preampDb = newPreampDb
+    fun setBands(context: Context, newBands: List<Band>, newPreampDb: Double = preampValue) {
+        bandsValue = newBands.filter { it.freqHz > 0.0 }
+        preampValue = newPreampDb
         prefs(context).edit()
-            .putString(KEY_BANDS, bandsToJson(bands))
-            .putLong(KEY_PREAMP, preampDb.toRawBits())
+            .putString(KEY_BANDS, bandsToJson(bandsValue))
+            .putLong(KEY_PREAMP, preampValue.toRawBits())
             .apply()
+
         configVersion++
     }
 
     fun setPreamp(context: Context, value: Double) {
-        preampDb = value
+        preampValue = value
         prefs(context).edit().putLong(KEY_PREAMP, value.toRawBits()).apply()
         configVersion++
     }

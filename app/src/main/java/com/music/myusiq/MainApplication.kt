@@ -27,7 +27,9 @@ class MainApplication : Application() {
         // A crash from the last run is offered in the next bug report.
         CrashLog.install(this)
         AppLog.i("MainApplication", "Myusiq started")
-        com.music.myusiq.audio.ParametricEqStore.load(this)
+        // Only a reference is stored here: the band JSON is read on the first
+        // read of the equaliser, not before the first row is drawn.
+        com.music.myusiq.audio.ParametricEqStore.attach(this)
 
         val themeSettingsManager = ThemeSettingsManager(this)
 
