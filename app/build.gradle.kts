@@ -78,7 +78,14 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            // A CI check builds this variant signed with the debug key, so a
+            // keep-rule mistake is found on a branch, not on a tag. It is never
+            // uploaded: a release and a Play upload use the release key.
+            signingConfig = if (project.hasProperty("ciDebugSigning")) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
