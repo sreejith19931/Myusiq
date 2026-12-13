@@ -79,6 +79,7 @@ import com.music.myusiq.domain.models.Song
 import com.music.myusiq.service.PlaybackService
 import com.music.myusiq.R
 import com.music.myusiq.ui.viewmodels.LyricsResponse
+import com.music.myusiq.ui.viewmodels.PlayerUiState
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.TransliterationUtil
 import com.music.myusiq.service.FftEngineManager
@@ -186,6 +187,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         animationHelper.setTransitionAlpha(alpha, isLyricsShowing, isBlurredModeCached) {
             syncControlTints()
         }
+        // A rotation makes the sheet fold and open again. The fold drops the
+        // card to the album-art face for the morph, so when the sheet is open
+        // again the face the user had comes back.
+        if (alpha >= 0.99f && !isLyricsShowing && viewModel.playerUiState.lyricsFace) {
+            flipCard()
+        }
     }
 
     private fun updateDurationDisplay() {
@@ -205,6 +212,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var isAutoScrolling = true
     private var isUserScrollParked = false
     private var lyricOffsetMs: Long = 0L
+
+    /**
+     * The button colour taken from the current cover, or null when the cover has
+     * no colour worth using. Kept across a song change until the new palette is
+     * ready, so the buttons never flash back to the theme colour.
+     */
+    private var artButtonColor: Int? = null
 
     // Lyric card surface, resolved from the theme. The card stays a dark stage
     // (its tool icons are drawn white), but the tone and the two lyric colours
@@ -439,6 +453,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         tvTotalDuration.setOnClickListener {
             isShowingRemainingTime = !isShowingRemainingTime
             updateDurationDisplay()
+            syncPlayerState()
         }
 
         waveformSeekBar.onSeekBarChangeListener = { progress ->
@@ -480,10 +495,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         btnLyricsPlus.setOnClickListener {
             lyricOffsetMs += 500
             updateOffsetUI()
+            syncPlayerState()
         }
         btnLyricsMinus.setOnClickListener {
             lyricOffsetMs -= 500
             updateOffsetUI()
+            syncPlayerState()
         }
         btnLyricsTransliterate.setOnClickListener {
             if (originalLyricsText.isNullOrBlank()) return@setOnClickListener
@@ -491,6 +508,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val toastMsg = if (showTransliteratedLyrics) R.string.showing_transliterated_lyrics else R.string.showing_original_lyrics
             Toast.makeText(requireContext(), toastMsg, Toast.LENGTH_SHORT).show()
             updateTransliterateButtonState()
+            syncPlayerState()
 
             val textToDisplay = if (showTransliteratedLyrics && !transliteratedLyricsText.isNullOrBlank()) {
                 transliteratedLyricsText!!
@@ -798,7 +816,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     override fun onLoadCleared(placeholder: Drawable?) {}
                     override fun onLoadFailed(errorDrawable: Drawable?) {
                         ivFullAlbumArt.setImageResource(R.drawable.ic_music_note_2)
+                        // No cover means no cover colour: the buttons go back to
+                        // the theme colours instead of keeping the last song's.
+                        artButtonColor = null
                         resetAdaptiveColors()
+                        syncControlTints()
                     }
                 })
             lastAnimatedSongId = song.id
@@ -991,6 +1013,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 else -> false
             }
             if (staleContext) return@launch
+
+            // The buttons follow the cover even when the background theming is
+            // off, so the colour is taken here, before that switch is checked.
+            artButtonColor = palette.getVibrantSwatch()?.rgb ?: palette.getDominantSwatch()?.rgb
+            syncControlTints()
+
             if (!themeManager.useAlbumArtThemingFlow.first()) {
                 viewModel.currentVibrantColor.value = null
                 viewModel.currentBgColor.value = null
@@ -1039,6 +1067,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             
             // Sync mini progress indicator
             progressPlayer.setIndicatorColor(vibrant)
+            syncControlTints()
         }
     }
 
@@ -1155,6 +1184,32 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             else ColorStateList.valueOf(Color.TRANSPARENT)
             btnPlaybackSpeed.alpha = 1.0f
 
+            // Player buttons: only the icons take the cover's colour. The button
+            // shade stays as it is, so the player keeps its look. A cover colour
+            // that does not read on the surface keeps the theme tint.
+            val buttonSurface = viewModel.currentBgColor.value
+                ?: ThemeUtils.getThemeColor(requireContext(), android.R.attr.colorBackground)
+            val artIcon = com.music.myusiq.utils.PlayerButtonColors.iconOn(
+                artButtonColor, buttonSurface, accent,
+            )
+            val artIconTint = ColorStateList.valueOf(artIcon)
+            listOf(
+                btnShuffle, btnPrevious, btnNext, btnRepeat,
+                btnRewind, btnForward, btnVolumeToggle, btnSleepTimer,
+                btnMoreLikeThis, btnDrivingMode, btnPlaybackSpeed, btnFavorite,
+            ).forEach { button ->
+                button.setIconTint(artIconTint)
+                button.setTextColor(artIcon)
+            }
+            // The play button sits on a filled circle, so its icon has to read
+            // on that fill instead of on the page surface.
+            val playFallback = btnPlayPause.iconTint?.defaultColor ?: Color.WHITE
+            btnPlayPause.setIconTint(
+                ColorStateList.valueOf(
+                    com.music.myusiq.utils.PlayerButtonColors.iconOn(artButtonColor, accent, playFallback)
+                )
+            )
+
             tvLyricsOffset.setTextColor(accent)
 
             // Update utility buttons background to a translucent accent
@@ -1190,6 +1245,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             updateLyricsVisibility = { updateLyricsVisibility(it) },
             onFlipEnd = { showing ->
                 isLyricsShowing = showing
+                syncPlayerState()
                 // Keep the accessibility click label in sync with the face and
                 // announce the change for TalkBack users.
                 if (!isAdded) return@flipCard
@@ -1732,13 +1788,52 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      * load, because loadLyrics() clears both for the new song.
      */
     private fun restorePlayerState(savedInstanceState: Bundle?) {
-        if (savedInstanceState == null) return
-        isLyricsShowing = savedInstanceState.getBoolean(STATE_LYRICS_FACE, false)
-        pendingRestoreOffsetMs = savedInstanceState.getLong(STATE_LYRIC_OFFSET_MS, 0L)
-        pendingRestoreTransliteration = savedInstanceState.getBoolean(STATE_TRANSLITERATED, false)
-        isShowingRemainingTime = savedInstanceState.getBoolean(STATE_REMAINING_TIME, false)
+        // The view model outlives a rotation, so it is the source of truth; the
+        // Bundle only covers a process restart.
+        val fromBundle = if (savedInstanceState != null) {
+            PlayerUiState(
+                lyricsFace = savedInstanceState.getBoolean(STATE_LYRICS_FACE, false),
+                offsetMs = savedInstanceState.getLong(STATE_LYRIC_OFFSET_MS, 0L),
+                transliterated = savedInstanceState.getBoolean(STATE_TRANSLITERATED, false),
+                remainingTime = savedInstanceState.getBoolean(STATE_REMAINING_TIME, false),
+            )
+        } else {
+            null
+        }
+        // The activity keeps the view model across a rotation, so a state that
+        // is not the default one is the truth, even when the Bundle disagrees.
+        val state = viewModel.playerUiState.takeIf { it != PlayerUiState() }
+            ?: fromBundle
+            ?: viewModel.playerUiState
+        isLyricsShowing = state.lyricsFace
+        lyricOffsetMs = state.offsetMs
+        // loadLyrics() resets the offset for a new song; it has to keep this one.
+        pendingRestoreOffsetMs = state.offsetMs
+        pendingRestoreTransliteration = state.transliterated
+        isShowingRemainingTime = state.remainingTime
+        viewModel.playerUiState = state
         updateOffsetUI()
         updateDurationDisplay()
+
+        // The face is drawn by AnimationHelper, so setting the flag alone left
+        // the album art on screen after a rotation.
+        if (state.lyricsFace) {
+            view?.post {
+                if (!isAdded || view == null) return@post
+                animationHelper.setFace(true)
+                updateLyricsVisibility(true)
+            }
+        }
+    }
+
+    /** Writes the player page state where a rotation cannot lose it. */
+    private fun syncPlayerState() {
+        viewModel.playerUiState = PlayerUiState(
+            lyricsFace = isLyricsShowing,
+            offsetMs = lyricOffsetMs,
+            transliterated = showTransliteratedLyrics,
+            remainingTime = isShowingRemainingTime,
+        )
     }
 
     private fun updateOffsetUI() {
@@ -2129,6 +2224,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     override fun onResume() {
         super.onResume()
         visualizerComponent.onResume()
+        // A rotation rebuilds this view, and the activity then pushes the sheet
+        // offset, which draws the card on the album-art face again. Put the
+        // saved face and offset back on the first frame after that.
+        view?.post { restoreSavedFace() }
         try {
             requireContext().registerReceiver(volumeReceiver,
                 IntentFilter("android.media.VOLUME_CHANGED_ACTION")
@@ -2186,12 +2285,29 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        syncPlayerState()
         // A rotation or a split-screen resize used to send the user back to the
         // artwork face at offset 0 with their lyric options lost.
         outState.putBoolean(STATE_LYRICS_FACE, isLyricsShowing)
         outState.putLong(STATE_LYRIC_OFFSET_MS, lyricOffsetMs)
         outState.putBoolean(STATE_TRANSLITERATED, showTransliteratedLyrics)
         outState.putBoolean(STATE_REMAINING_TIME, isShowingRemainingTime)
+    }
+
+    /** Re-applies the face and the offset from the state the player keeps. */
+    private fun restoreSavedFace() {
+        if (!isAdded || view == null || !::animationHelper.isInitialized) return
+        val saved = viewModel.playerUiState
+        if (saved.lyricsFace != isLyricsShowing) {
+            isLyricsShowing = saved.lyricsFace
+            animationHelper.setFace(saved.lyricsFace)
+            updateLyricsVisibility(saved.lyricsFace)
+        }
+        if (saved.offsetMs != lyricOffsetMs) {
+            lyricOffsetMs = saved.offsetMs
+            pendingRestoreOffsetMs = saved.offsetMs
+            updateOffsetUI()
+        }
     }
 
     override fun onDestroyView() {

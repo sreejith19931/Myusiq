@@ -389,6 +389,28 @@ class AnimationHelper(
         }
     }
 
+    /**
+     * Puts the card on the chosen face with no animation.
+     *
+     * Used when the player is rebuilt after a rotation: the saved state says
+     * which face the user was on, and the card has to be drawn on that face
+     * instead of the album art.
+     */
+    fun setFace(showingLyrics: Boolean) {
+        flipAnimator?.cancel()
+        flipAnimator = null
+        val density = context.resources.displayMetrics.density
+        val cameraDist = 12000 * density
+        layoutCardContainer.cameraDistance = cameraDist
+        layoutLyricsBack.cameraDistance = cameraDist
+        layoutCardContainer.rotationY = if (showingLyrics) 180f else 0f
+        layoutCardContainer.scaleX = 1f
+        layoutCardContainer.scaleY = 1f
+        layoutLyricsBack.rotationY = 180f
+        ivFullAlbumArt.visibility = if (showingLyrics) View.GONE else View.VISIBLE
+        layoutLyricsBack.visibility = if (showingLyrics) View.VISIBLE else View.GONE
+    }
+
     /** Cancels any in-flight flip and resets the card to the album-art side,
      *  so collapsing the player mid-flip cannot leave the card stuck on the
      *  lyrics face with a dangling rotation animation. */

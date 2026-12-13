@@ -564,6 +564,13 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private var pendingTrackEditData: PendingTrackEdit? = null
     private var pendingBulkTrackEditData: List<PendingTrackEdit>? = null
     
+    /**
+     * Player page state that must survive a rotation: the face, the lyric
+     * offset and the two toggles. The view model outlives the activity, so a
+     * rotation cannot send the user back to the artwork at offset 0.
+     */
+    var playerUiState: PlayerUiState = PlayerUiState()
+
     val currentVibrantColor = MutableStateFlow<Int?>(null)
     val currentOnBgColor = MutableStateFlow<Int?>(null)
     val currentBgColor = MutableStateFlow<Int?>(null)
