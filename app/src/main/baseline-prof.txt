@@ -1,0 +1,35 @@
+# Baseline profile for Myusiq.
+#
+# Human-readable ART profile, installed by androidx.profileinstaller on the
+# first run after an install. It covers the three slowest moments of the app:
+# cold start, the first scroll of the track list and of the album grid, and the
+# first draw of the player. A macrobenchmark run on a phone would refine it; no
+# entry here can break a build, because ART ignores a rule that matches nothing.
+#
+# Format: <H|S|P><class descriptor>;-><method>(<params>)<return>
+#   H = hot (runs many times), S = startup, P = post-startup.
+
+# Cold start: application, activity, first frame of the list screen.
+HSPLcom/music/myusiq/MainApplication;->onCreate()V
+HSPLcom/music/myusiq/ui/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/music/myusiq/ui/TracksFragment;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V
+HSPLcom/music/myusiq/ui/MainActivity;->setupBottomNavigation()V
+
+# The track list: the adapter and the row inflate are the first-scroll cost.
+HSPLcom/music/myusiq/ui/adapters/TrackAdapter;->onCreateViewHolder(Landroid/view/ViewGroup;I)Landroidx/recyclerview/widget/RecyclerView$ViewHolder;
+HSPLcom/music/myusiq/ui/adapters/TrackAdapter;->onBindViewHolder(Landroidx/recyclerview/widget/RecyclerView$ViewHolder;I)V
+HSPLandroidx/recyclerview/widget/RecyclerView;-><init>(Landroid/content/Context;)V
+HSPLandroidx/recyclerview/widget/RecyclerView;->setAdapter(Landroidx/recyclerview/widget/RecyclerView$Adapter;)V
+HSPLandroidx/recyclerview/widget/LinearLayoutManager;-><init>(Landroid/content/Context;)V
+
+# The album grid.
+HSPLcom/music/myusiq/ui/AlbumsFragment;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V
+HSPLcom/music/myusiq/ui/adapters/AlbumsAdapter;->onCreateViewHolder(Landroid/view/ViewGroup;I)Landroidx/recyclerview/widget/RecyclerView$ViewHolder;
+HSPLcom/music/myusiq/ui/adapters/AlbumsAdapter;->onBindViewHolder(Landroidx/recyclerview/widget/RecyclerView$ViewHolder;I)V
+
+# The player: opened from the mini bar, so it must not stutter on the first tap.
+HSPLcom/music/myusiq/ui/PlayerFragment;->onCreateView(Landroid/view/LayoutInflater;Landroid/view/ViewGroup;Landroid/os/Bundle;)Landroid/view/View;
+HSPLcom/music/myusiq/ui/PlayerFragment;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V
+HSPLcom/music/myusiq/ui/PlayerFragment;->updatePlayerUiForCurrentSong()V
+HSPLcom/music/myusiq/ui/components/AnimatedWaveSeekBar;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+HSPLcom/bumptech/glide/Glide;->with(Landroidx/fragment/app/Fragment;)Lcom/bumptech/glide/RequestManager;

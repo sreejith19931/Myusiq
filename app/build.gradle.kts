@@ -152,6 +152,7 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.sqlite.jdbc)
+    testImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
     implementation(libs.androidx.navigation.fragment.ktx)
@@ -176,6 +177,8 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.play.app.update)
     implementation("androidx.work:work-runtime-ktx:2.9.0")
+    // Applies app/src/main/baseline-prof.txt on first run after an install.
+    implementation(libs.androidx.profileinstaller)
     implementation("androidx.documentfile:documentfile:1.0.1")
     ksp(libs.androidx.room.compiler)
 }
