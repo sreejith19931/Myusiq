@@ -101,6 +101,10 @@ class JanitorBackgroundWorker(
                 Log.i(TAG, "Background janitor scan finished with nothing to review")
             }
 
+            // A Janitor pass deletes and rewrites rows; without a VACUUM the
+            // file keeps the space of every row it removed.
+            com.music.myusiq.DatabaseProvider.vacuum(applicationContext)
+
             ListenableWorker.Result.success()
         } catch (e: Exception) {
             // A failure used to vanish without a trace; log it so the reason
