@@ -36,7 +36,7 @@ activityCompose = "1.9.3"
 okhttp = "4.12.0"
 gson = "2.10.1"
 coil = "2.6.0"
-coroutinesAndroid = "1.8.0"
+coroutinesAndroid = "1.9.0"
 sqliteJdbc = "3.45.3.0"
 
 [libraries]

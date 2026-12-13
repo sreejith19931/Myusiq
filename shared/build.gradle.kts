@@ -7,7 +7,7 @@ kotlin {
     android {
         namespace = "com.music.myusiq.shared"
         compileSdk = 37
-        minSdk = 24
+        minSdk = 26
     }
 
     jvmToolchain(17)

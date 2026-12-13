@@ -132,8 +132,14 @@ EOF
 # ---- 5. build ---------------------------------------------------------------
 say "Building signed APKs (this takes a couple of minutes)"
 [ "$DRY_RUN" = 1 ] || ./gradlew :app:assembleRelease :wear:assembleRelease -q
-APP_APK="app/build/outputs/apk/release/app-release.apk"
-WEAR_APK="wear/build/outputs/apk/release/wear-release.apk"
+# Each flavour has its own output folder (play/, sideload/) since the channel
+# split, so the old apk/release path is not written any more. Find the file.
+APP_APK="$(find app/build/outputs/apk -name 'app-*-release.apk' | sort | head -1)"
+WEAR_APK="$(find wear/build/outputs/apk -name 'wear-*-release.apk' | sort | head -1)"
+if [ -z "$APP_APK" ] || [ -z "$WEAR_APK" ]; then
+  echo "Release APK not found under app/build/outputs/apk or wear/build/outputs/apk." >&2
+  exit 1
+fi
 
 # ---- 6. verify --------------------------------------------------------------
 say "Verifying APKs"
