@@ -1,6 +1,7 @@
 package com.music.myusiq.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -16,6 +17,10 @@ import androidx.core.content.ContextCompat
  * explain a refusal and offer the app settings page.
  */
 class PermissionManager(private val activity: AppCompatActivity) {
+
+    private companion object {
+        const val PREFS = "permission_prefs"
+    }
 
     var onStoragePermissionGranted: (() -> Unit)? = null
     var onStoragePermissionDenied: (() -> Unit)? = null
@@ -45,6 +50,7 @@ class PermissionManager(private val activity: AppCompatActivity) {
         if (ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED) {
             onStoragePermissionGranted?.invoke()
         } else {
+            markPromptShown(permission)
             storagePermissionLauncher.launch(permission)
         }
     }
@@ -60,13 +66,44 @@ class PermissionManager(private val activity: AppCompatActivity) {
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            markPromptShown(Manifest.permission.POST_NOTIFICATIONS)
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    /** False when Android will no longer show the dialog: the user must use Settings. */
+    /**
+     * False only when Android will no longer show the dialog.
+     *
+     * `shouldShowRequestPermissionRationale` is false both before the first ask
+     * and after a permanent refusal, so a first "no" used to look permanent.
+     * The record of the prompt separates the two cases.
+     */
     fun canAskAgain(permission: String): Boolean =
-        ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+        ActivityCompat.shouldShowRequestPermissionRationale(activity, permission) ||
+            !wasPromptShown(permission)
+
+    /** Asks again after a refusal, and notes that the dialog was shown. */
+    fun requestAgain(permission: String) {
+        markPromptShown(permission)
+        // Each launcher reports its own answer, so the media and the
+        // notification permission must go back to their own one.
+        if (permission == Manifest.permission.POST_NOTIFICATIONS) {
+            notificationPermissionLauncher.launch(permission)
+        } else {
+            storagePermissionLauncher.launch(permission)
+        }
+    }
+
+    private fun prefs() = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun promptKey(permission: String) = "prompt_shown_" + permission.substringAfterLast('.')
+
+    private fun wasPromptShown(permission: String): Boolean =
+        prefs().getBoolean(promptKey(permission), false)
+
+    private fun markPromptShown(permission: String) {
+        prefs().edit().putBoolean(promptKey(permission), true).apply()
+    }
 
     fun openAppSettings() {
         val intent = Intent(

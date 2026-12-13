@@ -33,6 +33,7 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
     private var pendingRemovalIndex = RecyclerView.NO_POSITION
     private lateinit var queueAdapter: TrackAdapter
     private lateinit var tvHeaderSubtitle: TextView
+    private var lastProgressShown = -1f
     private var favoriteTrackIds: Set<String> = emptySet()
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -79,7 +80,10 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
                 launch { viewModel.currentQueue.collect { updateQueueDisplay() } }
                 launch { viewModel.isPlaying.collect { updateQueueDisplay() } }
                 launch { viewModel.artworkRefreshSignatures.collect { updateQueueDisplay() } }
-                launch { viewModel.currentPosition.collect { updateQueueDisplay() } }
+                // A position tick changes one row only. Rebuilding the whole
+                // list here made the queue flicker and scroll while a song
+                // played.
+                launch { viewModel.currentPosition.collect { updateQueueProgressOnly() } }
                 launch { 
                     viewModel.favoriteTrackIds.collect { ids ->
                         favoriteTrackIds = ids
@@ -177,9 +181,37 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
             }
             
             queueAdapter.submitList(uiModels)
+            // A full submit sends the real progress values, so the cheap path
+            // starts again from the current position.
+            lastProgressShown = -1f
         }
     }
 
+
+    /**
+     * Rebinds the current row with the new progress and nothing else. The row
+     * payload is a Float, which the adapter turns into one guideline move.
+     */
+    private fun updateQueueProgressOnly() {
+        if (!isAdded || !::queueAdapter.isInitialized) return
+        val models = queueAdapter.currentList
+        if (models.isEmpty()) return
+        val index = viewModel.currentSongIndex.value
+        if (index !in models.indices) {
+            updateQueueDisplay()
+            return
+        }
+        val duration = models[index].song.duration
+        val progress = if (duration > 0) {
+            (viewModel.currentPosition.value.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        // Only a visible move is worth a rebind (half a percent of the track).
+        if (lastProgressShown >= 0f && kotlin.math.abs(progress - lastProgressShown) < 0.005f) return
+        lastProgressShown = progress
+        queueAdapter.notifyItemChanged(index, progress)
+    }
 
     private fun setupQueueTouchActions() {
         // One swipe direction only: a two-way swipe deleted on any accidental

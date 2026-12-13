@@ -4,7 +4,9 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.*
 import android.util.AttributeSet
+import android.os.Bundle
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.View
 import android.view.animation.LinearInterpolator
 import androidx.core.graphics.ColorUtils
@@ -121,10 +123,71 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
         }
 
         playedPaint.color = playedColor
-        thumbPaint.color = Color.WHITE
+        // The thumb was hard-coded white, so it disappeared on a near-white
+        // page. It follows the theme now: dark ink on a light surface and the
+        // reverse in the dark theme.
+        thumbPaint.color = thumbColor()
+        isFocusable = true
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         
         // Disable hardware acceleration artifacts
         setLayerType(LAYER_TYPE_SOFTWARE, null)
+    }
+
+    /** Thumb colour from the theme, so it stays visible in light and dark. */
+    private fun thumbColor(): Int = try {
+        MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.DKGRAY)
+    } catch (_: Exception) {
+        Color.DKGRAY
+    }
+
+    /** How far one accessibility scroll step moves the position. */
+    private val accessibilityStep = 0.05f
+
+    /**
+     * A screen reader can now change the position. Without the range info and
+     * these actions, TalkBack could only focus the bar and say nothing.
+     */
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = android.widget.SeekBar::class.java.name
+        info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(
+            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_PERCENT,
+            0f,
+            100f,
+            progress * 100f,
+        )
+        if (isEnabled) {
+            info.isScrollable = true
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD)
+            info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD)
+        }
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        when (action) {
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.id ->
+                return seekByAccessibility(accessibilityStep)
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.id ->
+                return seekByAccessibility(-accessibilityStep)
+            AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id -> {
+                val value = arguments
+                    ?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
+                    ?: return false
+                progress = value / 100f
+                onSeekBarChangeListener?.invoke(progress)
+                return true
+            }
+        }
+        return super.performAccessibilityAction(action, arguments)
+    }
+
+    private fun seekByAccessibility(delta: Float): Boolean {
+        if (!isEnabled) return false
+        progress = (progress + delta).coerceIn(0f, 1f)
+        onSeekBarChangeListener?.invoke(progress)
+        return true
     }
 
     fun setColors(played: Int, unplayed: Int) {

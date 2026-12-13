@@ -354,7 +354,16 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             .setTitle(R.string.permission_needed_title)
             .setMessage(messageRes)
             .setNegativeButton(R.string.cancel, null)
-        if (!askAgain) {
+        if (askAgain) {
+            // A first "no" is not permanent. Offer the dialog again and keep a
+            // route to Settings, so the user is never left on a blank screen.
+            builder.setPositiveButton(R.string.permission_try_again) { _, _ ->
+                permissionManager.requestAgain(permission)
+            }
+            builder.setNeutralButton(R.string.open_settings) { _, _ ->
+                permissionManager.openAppSettings()
+            }
+        } else {
             builder.setPositiveButton(R.string.open_settings) { _, _ -> permissionManager.openAppSettings() }
         }
         builder.show()

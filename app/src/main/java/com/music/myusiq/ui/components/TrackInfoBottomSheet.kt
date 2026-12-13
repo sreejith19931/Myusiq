@@ -1,6 +1,7 @@
 package com.music.myusiq.ui.components
 
 import android.content.ContentUris
+import android.content.Context
 import android.os.Bundle
 import android.provider.MediaStore
 import android.view.LayoutInflater
@@ -39,7 +40,7 @@ import com.music.myusiq.utils.fetchTrackDetailedInfo
 
 class TrackInfoBottomSheet : BottomSheetDialogFragment() {
     private val viewModel: PlaybackViewModel by activityViewModels()
-    
+
     private var selectedArtworkUri: Uri? = null
     private var ivEditAlbumArtRef: ImageView? = null
 
@@ -63,7 +64,7 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
 
         fun newInstance(songId: Long, startEdit: Boolean = false): TrackInfoBottomSheet {
             return TrackInfoBottomSheet().apply {
-                arguments = Bundle().apply { 
+                arguments = Bundle().apply {
                     putLong(ARG_SONG_ID, songId)
                     putBoolean(ARG_START_EDIT, startEdit)
                 }
@@ -86,37 +87,26 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
         val ivInfoAlbumArt = view.findViewById<ImageView>(R.id.ivInfoAlbumArt)
         val btnEdit = view.findViewById<MaterialButton>(R.id.btnEditFromInfo)
 
-        lifecycleScope.launch(Dispatchers.IO) {
+        // The lookup runs in the view lifecycle, so closing the sheet cancels
+        // it. It also holds the application context, so a slow answer cannot
+        // touch a dead fragment.
+        val appContext = requireContext().applicationContext
+
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val library = viewModel.songsLibrary.value
             val song = library.find { it.id == songId } ?: return@launch
-            
-            val details = fetchTrackDetailedInfo(requireContext(), song)
-            
-            val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(requireContext(), song.id, song.path)
-            val bitmap: Bitmap? = if (artFile != null && artFile.exists() && artFile.length() > 0) {
-                BitmapFactory.decodeFile(artFile.absolutePath)
-            } else {
-                try {
-                    val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        requireContext().contentResolver.loadThumbnail(trackUri, Size(300, 300), null)
-                    } else {
-                        val retriever = MediaMetadataRetriever()
-                        retriever.setDataSource(requireContext(), trackUri)
-                        val artBytes = retriever.embeddedPicture
-                        retriever.release()
-                        artBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    }
-                } catch (_: Exception) { null }
-            }
+
+            val details = fetchTrackDetailedInfo(appContext, song)
+            val bitmap = loadArtwork(appContext, song)
 
             withContext(Dispatchers.Main) {
+                if (!isAdded || view == null) return@withContext
                 if (startEdit) {
                     displayEditTagsDialog(song)
                 }
                 progressBar.visibility = View.GONE
                 container.visibility = View.VISIBLE
-                
+
                 ivInfoAlbumArt?.let { iv ->
                     iv.visibility = View.VISIBLE
                     if (bitmap != null) {
@@ -127,16 +117,16 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                 }
 
                 container.removeAllViews()
-                addPropertyRow(container, "Title", details.title)
-                addPropertyRow(container, "Artist", details.artist)
-                addPropertyRow(container, "Album", details.album)
-                addPropertyRow(container, "Year", details.year)
-                addPropertyRow(container, "Genre", details.genre)
-                addPropertyRow(container, "Format", details.format)
-                addPropertyRow(container, "Bitrate", details.bitrate)
-                addPropertyRow(container, "Duration", details.duration)
-                addPropertyRow(container, "Size", details.size)
-                addPropertyRow(container, "Path", details.path)
+                addPropertyRow(container, getString(R.string.field_title), details.title)
+                addPropertyRow(container, getString(R.string.field_artist), details.artist)
+                addPropertyRow(container, getString(R.string.field_album), details.album)
+                addPropertyRow(container, getString(R.string.field_year), details.year)
+                addPropertyRow(container, getString(R.string.field_genre), details.genre)
+                addPropertyRow(container, getString(R.string.track_info_format), details.format)
+                addPropertyRow(container, getString(R.string.track_info_bitrate), details.bitrate)
+                addPropertyRow(container, getString(R.string.track_info_duration), details.duration)
+                addPropertyRow(container, getString(R.string.track_info_size), details.size)
+                addPropertyRow(container, getString(R.string.track_info_path), details.path)
 
                 btnEdit.setOnClickListener {
                     displayEditTagsDialog(song)
@@ -145,6 +135,28 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                     showMoodDialog(song)
                 }
             }
+        }
+    }
+
+    /** Album art for a track: the cached file first, then the audio tag. */
+    private fun loadArtwork(context: Context, song: Song): Bitmap? {
+        val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path)
+        if (artFile != null && artFile.exists() && artFile.length() > 0) {
+            return BitmapFactory.decodeFile(artFile.absolutePath)
+        }
+        return try {
+            val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                context.contentResolver.loadThumbnail(trackUri, Size(300, 300), null)
+            } else {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(context, trackUri)
+                val artBytes = retriever.embeddedPicture
+                retriever.release()
+                artBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -163,8 +175,10 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
      * in the chosen mood mix, or clears it to restore engine classification.
      */
     private fun showMoodDialog(song: Song) {
-        lifecycleScope.launch {
+        val context = context ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
             val profile = withContext(Dispatchers.IO) { viewModel.getTrackMood(song.id) }
+            if (!isAdded) return@launch
             val hasOverride = profile?.sources
                 ?.split(',')
                 ?.any { it.trim() == "USER" } == true
@@ -172,14 +186,15 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
             val labels = moods.map { moodLabel(it) }.toTypedArray()
             val checked = moods.indexOf(profile?.primaryMood).coerceAtLeast(0)
 
-            val builder = MaterialAlertDialogBuilder(requireContext())
+            val builder = MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.set_mood_title)
                 .setSingleChoiceItems(labels, checked) { dialog, which ->
                     dialog.dismiss()
-                    lifecycleScope.launch {
+                    viewLifecycleOwner.lifecycleScope.launch {
                         viewModel.setTrackMood(song.id, moods[which])
+                        if (!isAdded) return@launch
                         Toast.makeText(
-                            requireContext(),
+                            context,
                             getString(R.string.mood_override_set, labels[which]),
                             Toast.LENGTH_SHORT
                         ).show()
@@ -190,10 +205,11 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
             if (hasOverride) {
                 builder.setNeutralButton(R.string.clear_mood_override) { dialog, _ ->
                     dialog.dismiss()
-                    lifecycleScope.launch {
+                    viewLifecycleOwner.lifecycleScope.launch {
                         viewModel.clearTrackMood(song.id)
+                        if (!isAdded) return@launch
                         Toast.makeText(
-                            requireContext(),
+                            context,
                             R.string.mood_override_cleared,
                             Toast.LENGTH_SHORT
                         ).show()
@@ -205,7 +221,8 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun displayEditTagsDialog(song: Song) {
-        val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_edit_tags, null)
+        val context = context ?: return
+        val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_edit_tags, null)
         val ivEditAlbumArt = dialogView.findViewById<ImageView>(R.id.ivEditAlbumArt)
         val btnChangeArt = dialogView.findViewById<View>(R.id.btnChangeArt)
         val etTitle = dialogView.findViewById<TextInputEditText>(R.id.etTitle)
@@ -220,33 +237,23 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
         etArtist.setText(song.artist)
         etAlbum.setText(song.album)
 
-        etYear.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) etYear.setText("") }
-        etGenre.setOnFocusChangeListener { _, hasFocus -> if (hasFocus) etGenre.setText("") }
+        // Year and genre used to be cleared when the field took focus, so
+        // editing one field could wipe another. The value stays; a focus only
+        // selects it, so typing replaces it in one move.
+        etYear.setOnFocusChangeListener { field, hasFocus -> if (hasFocus) selectAll(field) }
+        etGenre.setOnFocusChangeListener { field, hasFocus -> if (hasFocus) selectAll(field) }
 
-        lifecycleScope.launch(Dispatchers.IO) {
-            val details = fetchTrackDetailedInfo(requireContext(), song)
-            val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(requireContext(), song.id, song.path)
-            val bitmap: Bitmap? = if (artFile != null && artFile.exists() && artFile.length() > 0) {
-                BitmapFactory.decodeFile(artFile.absolutePath)
-            } else {
-                try {
-                    val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        requireContext().contentResolver.loadThumbnail(trackUri, Size(300, 300), null)
-                    } else {
-                        val retriever = MediaMetadataRetriever()
-                        retriever.setDataSource(requireContext(), trackUri)
-                        val artBytes = retriever.embeddedPicture
-                        retriever.release()
-                        artBytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-                    }
-                } catch (_: Exception) { null }
-            }
+        val appContext = context.applicationContext
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val details = fetchTrackDetailedInfo(appContext, song)
+            val bitmap = loadArtwork(appContext, song)
 
             withContext(Dispatchers.Main) {
-                etYear.setText(details.year)
-                etGenre.setText(details.genre)
-                
+                if (!isAdded) return@withContext
+                // A value the user typed while the lookup ran must win.
+                if (etYear.text.isNullOrBlank()) etYear.setText(details.year)
+                if (etGenre.text.isNullOrBlank()) etGenre.setText(details.genre)
+
                 if (selectedArtworkUri == null) {
                     if (bitmap != null) {
                         ivEditAlbumArt.setImageBitmap(bitmap)
@@ -266,14 +273,14 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
         }
 
         val containerLayout = (dialogView as? android.widget.ScrollView)?.getChildAt(0) as? LinearLayout
-        val btnSearchOnline = MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "Search Online & Fix Metadata"
+        val btnSearchOnline = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = context.getString(R.string.search_online_fix_metadata)
             setIconResource(R.drawable.ic_search)
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = 16
             }
             setOnClickListener {
-                showManualSearchDialog(requireContext(), song) { candidate, artUri ->
+                showManualSearchDialog(context, song) { candidate, artUri ->
                     etTitle.setText(candidate.foundTitle ?: song.title)
                     etArtist.setText(candidate.foundArtist ?: song.artist)
                     etAlbum.setText(candidate.album ?: song.album)
@@ -283,14 +290,15 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                         selectedArtworkUri = artUri
                         ivEditAlbumArt.setImageURI(artUri)
                     } else if (!candidate.artworkUrl.isNullOrBlank()) {
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            val downloadedUri = viewModel.downloadImageToCache(requireContext(), candidate.artworkUrl)
+                        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                            val downloadedUri = viewModel.downloadImageToCache(appContext, candidate.artworkUrl)
                             withContext(Dispatchers.Main) {
+                                if (!isAdded) return@withContext
                                 if (downloadedUri != null) {
                                     selectedArtworkUri = downloadedUri
                                     ivEditAlbumArt.setImageURI(downloadedUri)
                                 } else {
-                                    com.bumptech.glide.Glide.with(requireContext()).load(candidate.artworkUrl).into(ivEditAlbumArt)
+                                    com.bumptech.glide.Glide.with(appContext).load(candidate.artworkUrl).into(ivEditAlbumArt)
                                 }
                             }
                         }
@@ -300,11 +308,11 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
         }
         containerLayout?.addView(btnSearchOnline, 1)
 
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Edit Metadata")
+        MaterialAlertDialogBuilder(context)
+            .setTitle(R.string.edit_metadata_title)
             .setView(dialogView)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Save") { _, _ ->
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save) { _, _ ->
                 val newTitle = etTitle.text?.toString()?.trim().orEmpty().ifBlank { song.title }
                 val newArtist = etArtist.text?.toString()?.trim().orEmpty().ifBlank { song.artist }
                 val newAlbum = etAlbum.text?.toString()?.trim().orEmpty().ifBlank { song.album }
@@ -312,13 +320,20 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                 val newGenre = etGenre.text?.toString()?.trim().orEmpty()
 
                 viewModel.permanentUpdateSongMetadata(
-                    requireContext(), song.id, newTitle, newArtist, newAlbum,
+                    appContext, song.id, newTitle, newArtist, newAlbum,
                     newYear, newGenre, selectedArtworkUri, song.path,
                 )
-                dismiss() // Close info sheet after saving
+                if (isAdded) dismiss() // Close info sheet after saving
             }
             .show()
     }
+
+    /** Selects the whole value, so a tap in the field does not erase it. */
+    private fun selectAll(field: View) {
+        val editText = field as? android.widget.EditText ?: return
+        editText.post { editText.setSelection(0, editText.text?.length ?: 0) }
+    }
+
     private fun addPropertyRow(parent: LinearLayout, label: String, value: String) {
         val context = parent.context
         val itemLayout = LinearLayout(context).apply {
@@ -365,23 +380,25 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
             progress.visibility = View.VISIBLE
             rvResults.visibility = View.GONE
 
-            lifecycleScope.launch(Dispatchers.IO) {
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                 val results = com.music.myusiq.utils.CloudMetadataResolver.searchMultiple(q, song.title, song.artist)
                 withContext(Dispatchers.Main) {
+                    if (!isAdded) return@withContext
                     progress.visibility = View.GONE
                     rvResults.visibility = View.VISIBLE
                     if (results.isNotEmpty()) {
                         rvResults.adapter = CandidateResultsAdapter(results) { selectedCandidate ->
-                            lifecycleScope.launch(Dispatchers.IO) {
+                            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                                 val uri = selectedCandidate.artworkUrl?.let { viewModel.downloadImageToCache(context, it) }
                                 withContext(Dispatchers.Main) {
+                                    if (!isAdded) return@withContext
                                     onSelected(selectedCandidate, uri)
                                     dialog?.dismiss()
                                 }
                             }
                         }
                     } else {
-                        android.widget.Toast.makeText(context, "No online matches found", android.widget.Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, R.string.no_online_matches, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -391,7 +408,7 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
 
         dialog = MaterialAlertDialogBuilder(context)
             .setView(dialogView)
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .create()
 
         dialog.show()
