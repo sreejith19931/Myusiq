@@ -14,7 +14,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
     @SuppressLint("SetTextI18n")
     private fun setUpSettingsSearch(view: View) {
         val input = view.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etSettingsSearch)
-        val rows = listOf(
+        // The landscape settings page has no search bar and fewer rows, so the
+        // search setup must not run there. It used to crash on rotation.
+        if (input == null) return
+        val rows = listOfNotNull(
             view.findViewById<View>(R.id.hubAudio),
             view.findViewById<View>(R.id.hubAppearance),
             view.findViewById<View>(R.id.hubLyrics),
@@ -24,15 +27,16 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             view.findViewById<View>(R.id.hubWhatsNew),
             view.findViewById<View>(R.id.hubReportBug),
         )
+        if (rows.size < 8) return
         val section1 = view.findViewById<View>(R.id.sectionSound)
-        val card1 = rows[0].parent.parent as android.view.ViewGroup // card containing rows 0..2
+        val card1 = rows[0].parent?.parent as? android.view.ViewGroup ?: return // card holding rows 0..2
         val section2 = view.findViewById<View>(R.id.sectionLibrary)
-        val card2 = rows[3].parent.parent as android.view.ViewGroup // card containing rows 3..4
+        val card2 = rows[3].parent?.parent as? android.view.ViewGroup ?: return // card holding rows 3..4
         val section3 = view.findViewById<View>(R.id.sectionAbout)
         // The About card hosts its row directly (no inner LinearLayout like
         // the other two cards), so one parent step reaches the card itself
-        val card3 = rows[5].parent as android.view.ViewGroup
-        val card4 = rows[6].parent as android.view.ViewGroup
+        val card3 = rows[5].parent as? android.view.ViewGroup ?: return
+        val card4 = rows[6].parent as? android.view.ViewGroup ?: return
         val divAudioAppearance = view.findViewById<View>(R.id.divAudioAppearance)
         val divAppearanceLyrics = view.findViewById<View>(R.id.divAppearanceLyrics)
         val divLibraryMaintenance = view.findViewById<View>(R.id.divLibraryMaintenance)
@@ -98,33 +102,25 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         
         setUpSettingsSearch(view)
         val header = view.findViewById<View>(R.id.settingsHeader)
-        header.visibility = View.VISIBLE
-        header.findViewById<TextView>(R.id.tvHeaderTitle).text = "Settings"
-        header.findViewById<TextView>(R.id.tvHeaderSubtitle).visibility = View.GONE
-        header.findViewById<View>(R.id.btnBack).visibility = View.GONE
+        header?.visibility = View.VISIBLE
+        header?.findViewById<TextView>(R.id.tvHeaderTitle)?.text = "Settings"
+        header?.findViewById<TextView>(R.id.tvHeaderSubtitle)?.visibility = View.GONE
+        header?.findViewById<View>(R.id.btnBack)?.visibility = View.GONE
 
-        view.findViewById<View>(R.id.hubAudio).performHapticClick {
-            navigateTo(R.id.dest_settings_audio)
+        // The landscape page has fewer rows than the portrait one, so every row
+        // is looked up as a possible null. A missing row used to crash the page
+        // on rotation.
+        fun bindRow(id: Int, action: () -> Unit) {
+            view.findViewById<View>(id)?.performHapticClick { action() }
         }
-        view.findViewById<View>(R.id.hubAppearance).performHapticClick {
-            navigateTo(R.id.dest_settings_appearance)
-        }
-        view.findViewById<View>(R.id.hubLyrics).performHapticClick {
-            navigateTo(R.id.dest_settings_lyrics)
-        }
-        view.findViewById<View>(R.id.hubLibrary).performHapticClick {
-            navigateTo(R.id.dest_settings_library)
-        }
-        view.findViewById<View>(R.id.hubMaintenance).performHapticClick {
-            navigateTo(R.id.dest_settings_maintenance)
-        }
-        view.findViewById<View>(R.id.hubReportBug).performHapticClick {
-            openFragment(BugReportFragment())
-        }
-        view.findViewById<View>(R.id.hubAbout).performHapticClick {
-            navigateTo(R.id.dest_about)
-        }
-        view.findViewById<View>(R.id.hubWhatsNew).performHapticClick {
+        bindRow(R.id.hubAudio) { navigateTo(R.id.dest_settings_audio) }
+        bindRow(R.id.hubAppearance) { navigateTo(R.id.dest_settings_appearance) }
+        bindRow(R.id.hubLyrics) { navigateTo(R.id.dest_settings_lyrics) }
+        bindRow(R.id.hubLibrary) { navigateTo(R.id.dest_settings_library) }
+        bindRow(R.id.hubMaintenance) { navigateTo(R.id.dest_settings_maintenance) }
+        bindRow(R.id.hubReportBug) { openFragment(BugReportFragment()) }
+        bindRow(R.id.hubAbout) { navigateTo(R.id.dest_about) }
+        bindRow(R.id.hubWhatsNew) {
             com.music.myusiq.utils.ChangelogManager.showChangelog(requireActivity())
         }
     }
