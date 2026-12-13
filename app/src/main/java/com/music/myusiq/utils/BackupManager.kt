@@ -11,6 +11,7 @@ import com.music.myusiq.domain.models.Playlist
 import com.music.myusiq.domain.models.PlaylistTrackCrossRef
 import com.music.myusiq.utils.backup.BackupCodec
 import com.music.myusiq.utils.backup.BackupCrypto
+import com.music.myusiq.utils.backup.BackupLimits
 import com.music.myusiq.utils.backup.BackupMapper
 import com.music.myusiq.utils.backup.BackupPayload
 import com.music.myusiq.utils.backup.BackupPlaylist
@@ -131,7 +132,7 @@ object BackupManager {
         mode: RestoreMode = RestoreMode.REPLACE,
     ): RestoreResult = withContext(Dispatchers.IO) {
         try {
-            val bytes = inputStream.use { it.readBytes() }
+            val bytes = inputStream.use { BackupLimits.readAll(it) }
             if (bytes.isEmpty()) return@withContext RestoreResult.NotABackup
 
             val text = readText(bytes, password) ?: return@withContext when {
@@ -143,6 +144,8 @@ object BackupManager {
             apply(context.applicationContext, payload, mode)
         } catch (e: WrongPasswordException) {
             RestoreResult.WrongPassword
+        } catch (e: BackupLimits.TooLargeException) {
+            RestoreResult.Failed(e.message ?: "The file is too large")
         } catch (e: NotABackupException) {
             RestoreResult.NotABackup
         } catch (e: Exception) {
@@ -152,7 +155,7 @@ object BackupManager {
     }
 
     /** Returns the JSON body as text, or null when a password must be given. */
-    private fun readText(bytes: ByteArray, password: String?): String? {
+    internal fun readText(bytes: ByteArray, password: String?): String? {
         val hasPassword = !password.isNullOrEmpty()
         if (BackupCrypto.isEncrypted(bytes)) {
             if (!hasPassword) return null
@@ -165,7 +168,10 @@ object BackupManager {
         return try {
             String(BackupCrypto.decryptLegacy(bytes, password!!), Charsets.UTF_8)
         } catch (e: WrongPasswordException) {
-            String(bytes, Charsets.UTF_8)
+            // A plain file starts with '{'. Anything else was meant to be
+            // encrypted, so the password is wrong: say that, not "not a backup".
+            val text = String(bytes, Charsets.UTF_8)
+            if (text.trimStart().startsWith("{")) text else throw e
         }
     }
 
