@@ -89,6 +89,10 @@
     <string name="janitor_scan_stopped">Scan stopped. Nothing else was changed.</string>
     <string name="driving_previous">Previous track</string>
     <string name="driving_next">Next track</string>
+    <string name="restart_needed_title">Restart to finish</string>
+    <string name="restart_needed_message">The library is restored. The theme, the language and the equalizer change after a restart.</string>
+    <string name="restart_now">Restart now</string>
+    <string name="later">Later</string>
     <string name="launch_application">Launch</string>
 
     <!-- Navigation -->

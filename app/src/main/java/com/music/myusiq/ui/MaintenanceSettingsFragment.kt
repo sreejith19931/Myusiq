@@ -51,6 +51,12 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                     mode = pendingRestoreMode,
                 )
                 Toast.makeText(requireContext(), BackupMessages.of(requireContext(), result), Toast.LENGTH_LONG).show()
+                // The database is new but the theme, language and EQ still come
+                // from the running app, so offer the restart instead of making
+                // the user find it.
+                if (result is BackupManager.RestoreResult.Success && result.mode == BackupManager.RestoreMode.REPLACE) {
+                    showRestartDialog()
+                }
             }
         }
     }
@@ -248,6 +254,16 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 .setNegativeButton(R.string.cancel, null)
                 .show()
         }
+    }
+
+    private fun showRestartDialog() {
+        if (!isAdded) return
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.restart_needed_title)
+            .setMessage(R.string.restart_needed_message)
+            .setNegativeButton(R.string.later, null)
+            .setPositiveButton(R.string.restart_now) { _, _ -> requireActivity().recreate() }
+            .show()
     }
 
     private fun showResetConfirmationDialog() {

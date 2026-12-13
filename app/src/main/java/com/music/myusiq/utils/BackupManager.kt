@@ -239,13 +239,17 @@ object BackupManager {
                 if (overrides.isNotEmpty()) songDao.insertSongOverrides(overrides)
                 if (lyrics.isNotEmpty()) songDao.insertLyricsOverrides(lyrics)
 
-                if (mode == RestoreMode.REPLACE) {
-                    if (smart.isNotEmpty()) smart.forEach { smartDao.insert(it.copy(id = 0)) }
-                    payload.moodProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::moodProfile)
-                        .forEach { moodDao.upsertMoodProfile(it) }
-                    payload.playlistProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::playlistProfile)
-                        .forEach { moodDao.upsertPlaylistProfile(it) }
+                if (mode == RestoreMode.REPLACE && smart.isNotEmpty()) {
+                    smart.forEach { smartDao.insert(it.copy(id = 0)) }
                 }
+
+                // Mood profiles belong to a track, so they merge safely. Writing
+                // them only on REPLACE left every merged track unclassified and
+                // the mood mixes empty.
+                payload.moodProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::moodProfile)
+                    .forEach { moodDao.upsertMoodProfile(it) }
+                payload.playlistProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::playlistProfile)
+                    .forEach { moodDao.upsertPlaylistProfile(it) }
 
                 payload.playlists.orEmpty().filterNotNull().forEach { entry ->
                     val name = entry.name?.takeIf { it.isNotBlank() } ?: return@forEach
