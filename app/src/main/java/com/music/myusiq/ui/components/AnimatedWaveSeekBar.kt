@@ -274,20 +274,27 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
                 handleTouch(event)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+            MotionEvent.ACTION_UP -> {
                 isSeeking = false
                 animateThumb(expand = false)
+                // Seek once, on release. Seeking on every move made the audio
+                // chase the finger and stutter.
+                onSeekBarChangeListener?.invoke(progress)
                 performClick()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                isSeeking = false
+                animateThumb(expand = false)
                 return true
             }
         }
         return super.onTouchEvent(event)
     }
 
+    /** Shows where the finger is. The seek itself happens on release. */
     private fun handleTouch(event: MotionEvent) {
-        val touchProgress = (event.x / width.toFloat()).coerceIn(0f, 1f)
-        progress = touchProgress
-        onSeekBarChangeListener?.invoke(touchProgress)
+        progress = (event.x / width.toFloat()).coerceIn(0f, 1f)
     }
 
     override fun performClick(): Boolean {
