@@ -106,6 +106,15 @@ class BackupFormatTest {
         assertNotBackup("{\"format\": \"other-app\", \"playlists\": []}")
     }
 
+    @Test
+    fun `a backup from a newer version is refused`() {
+        val newer = BackupCodec.encode(samplePayload())
+            .replace("\"formatVersion\": ${BackupPayload.FORMAT_VERSION}", "\"formatVersion\": 99")
+        assertNotBackup(newer)
+        // The current version still reads.
+        assertEquals(BackupPayload.FORMAT_VERSION, BackupCodec.decode(BackupCodec.encode(samplePayload())).formatVersion)
+    }
+
     private fun assertNotBackup(text: String) {
         try {
             BackupCodec.decode(text)

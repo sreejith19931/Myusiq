@@ -53,6 +53,14 @@ object BackupCodec {
         if (format == null) {
             payload.formatVersion = BackupPayload.LEGACY_FORMAT_VERSION
             applyLegacyShape(root, payload)
+        } else if (payload.formatVersion > BackupPayload.FORMAT_VERSION) {
+            // A file from a later app version can hold fields this build does
+            // not know. Refuse it with one plain sentence instead of restoring
+            // a half-read library.
+            throw NotABackupException(
+                "This backup was written by a newer Myusiq (format ${payload.formatVersion}). " +
+                    "Update the app first.",
+            )
         }
         return payload
     }
