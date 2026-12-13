@@ -1411,23 +1411,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private fun parseLyrics(raw: String) {
-        val lines = mutableListOf<LyricLine>()
-        val lrcRegex = Regex("""\[(\d{2}):(\d{2})\.(\d{2,3})](.*)""")
-        
-        raw.lines().forEach { line ->
-            val match = lrcRegex.find(line)
-            if (match != null) {
-                val min = match.groupValues[1].toLong()
-                val sec = match.groupValues[2].toLong()
-                val msStr = match.groupValues[3]
-                val ms = if (msStr.length == 2) msStr.toLong() * 10 else msStr.toLong()
-                val time = (min * 60 + sec) * 1000 + ms
-                lines.add(LyricLine(time, match.groupValues[4].trim()))
-            } else if (line.isNotBlank()) {
-                // If not LRC, treat as plain text (assigning -1 as timestamp)
-                lines.add(LyricLine(-1, line.trim()))
-            }
-        }
+        // One parser for every `.lrc` shape: [mm:ss], [mm:ss.xx], two stamps
+        // on one line, and the [offset:] tag.
+        val lines = com.music.myusiq.utils.LrcParser.parse(raw)
+            .map { LyricLine(it.timeMs, it.text) }
         
         val sorted = lines.sortedBy { it.timeMs }
         val songDuration = viewModel.currentPlayingSong.value?.duration?.toLong()?.times(1000) ?: 0L
