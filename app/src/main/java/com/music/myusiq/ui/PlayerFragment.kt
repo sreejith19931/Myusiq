@@ -49,6 +49,7 @@ import com.bumptech.glide.request.transition.Transition
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -205,6 +206,21 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var isUserScrollParked = false
     private var lyricOffsetMs: Long = 0L
 
+    // Lyric card surface, resolved from the theme. The card stays a dark stage
+    // (its tool icons are drawn white), but the tone and the two lyric colours
+    // now come from the theme instead of a fixed slate and pure blue/grey.
+    private var lyricsStageColor: Int = Color.TRANSPARENT
+
+    // One lyrics load at a time: a slow request for the previous song must not
+    // paint over the new song's spinner or open its prompt.
+    private var lyricsLoadJob: Job? = null
+    private var lyricsSongPath: String? = null
+
+    // Rotation: the offset and the transliteration choice are re-applied after
+    // the first lyrics load, because loadLyrics() resets both.
+    private var pendingRestoreOffsetMs: Long? = null
+    private var pendingRestoreTransliteration: Boolean = false
+
     data class LyricLine(
         val timeMs: Long, 
         val text: String,
@@ -233,6 +249,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         audioManager = requireContext().getSystemService(Context.AUDIO_SERVICE) as AudioManager
 
         initViews(view)
+        restorePlayerState(savedInstanceState)
         
         visualizerComponent = VisualizerComponent(requireContext(), waveformSeekBar, viewModel)
         animationHelper = AnimationHelper(requireContext(), viewModel, view)
@@ -334,6 +351,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         layoutLyricsError = view.findViewById(R.id.layoutLyricsError)
         tvLyricsError = view.findViewById(R.id.tvLyricsError)
         btnLyricsRetry = view.findViewById(R.id.btnLyricsRetry)
+        applyLyricsStageColors()
         updateOffsetUI()
 
         layoutSuggestionBanner = view.findViewById(R.id.layoutSuggestionBanner)
@@ -1023,6 +1041,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private fun syncControlTints() {
+        // A theme or palette change moves the card tone and the lyric colours too.
+        applyLyricsStageColors()
         viewLifecycleOwner.lifecycleScope.launch {
             val ctx = context ?: return@launch
             val useAdaptive = themeManager.useAlbumArtThemingFlow.first()
@@ -1196,10 +1216,21 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private fun applyAndParseSongLyrics(rawLyrics: String) {
         originalLyricsText = rawLyrics
         transliteratedLyricsText = TransliterationUtil.transliterateLyrics(rawLyrics)
-        showTransliteratedLyrics = false
+        // After a rotation the lyric face keeps the transliteration the user had.
+        val restoredTransliteration = pendingRestoreTransliteration &&
+            !transliteratedLyricsText.isNullOrBlank() &&
+            transliteratedLyricsText != rawLyrics
+        pendingRestoreTransliteration = false
+        showTransliteratedLyrics = restoredTransliteration
         updateTransliterateButtonState()
-        parseLyrics(rawLyrics)
+        parseLyrics(if (restoredTransliteration) transliteratedLyricsText!! else rawLyrics)
     }
+
+    /** True while this song is still the one the lyrics request belongs to. */
+    private fun isCurrentLyricsLoad(song: Song): Boolean =
+        isAdded && view != null &&
+            lyricsSongPath == song.path &&
+            viewModel.currentPlayingSong.value?.id == song.id
 
     private fun updateLyricsVisibility(showingLyrics: Boolean = isLyricsShowing) {
         // Synchronous on the UI thread; the lyric-mode prefs are cached by the
@@ -1246,9 +1277,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private fun loadLyrics(song: Song) {
+        // Only the newest request may touch the screen: drop the previous one.
+        lyricsLoadJob?.cancel()
         lyricsPromptDialog?.dismiss()
         lyricsPromptDialog = null
-        lyricOffsetMs = 0L
+        lyricsSongPath = song.path
+        lyricOffsetMs = pendingRestoreOffsetMs ?: 0L
+        pendingRestoreOffsetMs = null
         updateOffsetUI()
 
         // Clear all lyrics state immediately for the new song
@@ -1267,7 +1302,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         tvMinimalistLyric.isVisible = false
         updateLyricsVisibility()
 
-        viewLifecycleOwner.lifecycleScope.launch {
+        lyricsLoadJob = viewLifecycleOwner.lifecycleScope.launch {
             layoutLyricsLoading.visibility = View.VISIBLE
             layoutLyricsError.visibility = View.GONE
             layoutSuggestionBanner.visibility = View.GONE
@@ -1275,6 +1310,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             tvMinimalistLyric.visibility = View.GONE
             
             val local = viewModel.getLyricsForSong(song.path)
+            // A slow answer for a song the user already left is dropped here.
+            if (!isCurrentLyricsLoad(song)) return@launch
             
             if (local != null) {
                 layoutLyricsLoading.visibility = View.GONE
@@ -1283,6 +1320,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             } else {
                 // Try to auto-discover online lyrics when a track is played
                 val online = viewModel.fetchLyricsOnline(song.title, song.artist)
+                if (!isCurrentLyricsLoad(song)) return@launch
                 layoutLyricsLoading.visibility = View.GONE
                 
                 if (online != null && !online.lyricContent.isNullOrBlank()) {
@@ -1309,6 +1347,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     private fun showLyricsPromptDialog(result: LyricsResponse, song: Song) {
         val ctx = context ?: return
+        // Never prompt for a song that is no longer on screen.
+        if (!isCurrentLyricsLoad(song)) return
         val lyricsText = result.lyricContent ?: return
 
         val container = LinearLayout(ctx).apply {
@@ -1496,7 +1536,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
         }
 
-        val activeColor = viewModel.currentVibrantColor.value ?: Color.BLUE
+        val activeColor = lyricTextColors().first
 
         if (newIndex != activeLyricIndex) {
             val oldIndex = activeLyricIndex
@@ -1584,6 +1624,99 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
         scroller.targetPosition = position
         layoutManager.startSmoothScroll(scroller)
+    }
+
+    /** WCAG contrast ratio between two colours (1.0 to 21.0). */
+    private fun contrastRatio(foreground: Int, background: Int): Double {
+        val a = ColorUtils.calculateLuminance(foreground) + 0.05
+        val b = ColorUtils.calculateLuminance(background) + 0.05
+        return if (a > b) a / b else b / a
+    }
+
+    /**
+     * The lyric card's surface, taken from the theme.
+     *
+     * The lyric tools are drawn white, so a bright theme surface (Light) is
+     * taken down to the same dark stage the card always had; a palette surface
+     * is already dark and is used as it is.
+     */
+    private fun resolveLyricsStageColor(): Int {
+        val ctx = context ?: return lyricsStageColor
+        val base = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorSurfaceVariant)
+        return if (ColorUtils.calculateLuminance(base) > 0.10) {
+            ColorUtils.blendARGB(base, Color.BLACK, 0.85f)
+        } else {
+            base
+        }
+    }
+
+    /**
+     * Active and inactive lyric colours for the card surface.
+     *
+     * Each candidate is checked against the surface, so the active line is never
+     * the least readable line on the page: the artwork accent is used when it
+     * passes, then the theme primary, then the theme on-surface text.
+     */
+    private fun lyricTextColors(): Pair<Int, Int> {
+        val stage = if (lyricsStageColor == Color.TRANSPARENT) resolveLyricsStageColor() else lyricsStageColor
+        val ctx = context
+        val vibrant = viewModel.currentVibrantColor.value
+        val primary = if (ctx != null) {
+            ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
+        } else {
+            Color.WHITE
+        }
+        val onSurface = if (ctx != null) {
+            ThemeUtils.getThemeColor(ctx, android.R.attr.textColorPrimary)
+        } else {
+            Color.WHITE
+        }
+        val onSurfaceVariant = if (ctx != null) {
+            ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant)
+        } else {
+            Color.LTGRAY
+        }
+        val fallback = if (ColorUtils.calculateLuminance(stage) < 0.5) Color.WHITE else Color.BLACK
+
+        val active = when {
+            vibrant != null && contrastRatio(vibrant, stage) >= 4.5 -> vibrant
+            contrastRatio(primary, stage) >= 4.5 -> primary
+            contrastRatio(onSurface, stage) >= 4.5 -> onSurface
+            else -> fallback
+        }
+        val inactive = when {
+            contrastRatio(onSurfaceVariant, stage) >= 4.5 -> onSurfaceVariant
+            contrastRatio(onSurface, stage) >= 4.5 -> onSurface
+            else -> fallback
+        }
+        return active to inactive
+    }
+
+    /** Tints the lyric card from the theme and repaints the lines when it moves. */
+    private fun applyLyricsStageColors() {
+        if (!isAdded || !::layoutLyricsBack.isInitialized) return
+        val stage = resolveLyricsStageColor()
+        if (stage == lyricsStageColor) return
+        lyricsStageColor = stage
+        layoutLyricsBack.backgroundTintList = ColorStateList.valueOf(stage)
+        if (::lyricsAdapter.isInitialized && currentLyrics.isNotEmpty()) {
+            lyricsAdapter.notifyItemRangeChanged(0, currentLyrics.size)
+        }
+    }
+
+    /**
+     * Puts back the face, the offset and the two toggles from before a rotation.
+     * The offset and the transliteration are re-applied by the first lyrics
+     * load, because loadLyrics() clears both for the new song.
+     */
+    private fun restorePlayerState(savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) return
+        isLyricsShowing = savedInstanceState.getBoolean(STATE_LYRICS_FACE, false)
+        pendingRestoreOffsetMs = savedInstanceState.getLong(STATE_LYRIC_OFFSET_MS, 0L)
+        pendingRestoreTransliteration = savedInstanceState.getBoolean(STATE_TRANSLITERATED, false)
+        isShowingRemainingTime = savedInstanceState.getBoolean(STATE_REMAINING_TIME, false)
+        updateOffsetUI()
+        updateDurationDisplay()
     }
 
     private fun updateOffsetUI() {
@@ -1864,9 +1997,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 tvLine.text = lyric.text
                 
                 val isActive = position == activeLyricIndex
-                val color = if (isActive) viewModel.currentVibrantColor.value ?: Color.BLUE else Color.GRAY
+                val (activeLineColor, inactiveLineColor) = lyricTextColors()
+                val color = if (isActive) activeLineColor else inactiveLineColor
                 val textSizePx = itemView.context.resources.getDimension(if (isActive) R.dimen.text_size_lyric_active else R.dimen.text_size_lyric_inactive)
-                val alpha = if (isActive) 1.0f else 0.5f
+                // The inactive colour is already a quiet tone; 0.5 alpha on top
+                // of it sank the line to about 2:1 on a dark card.
+                val alpha = if (isActive) 1.0f else 0.75f
                 
                 tvLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSizePx)
                 tvLine.alpha = alpha
@@ -1875,9 +2011,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 
                 if (isActive && lyric.durationMs > 0) {
                     val progress = (viewModel.currentPosition.value + lyricOffsetMs - lyric.timeMs).toFloat() / lyric.durationMs
-                    tvLine.setProgress(progress, color, Color.GRAY)
+                    tvLine.setProgress(progress, color, inactiveLineColor)
                 } else {
-                    tvLine.setProgress(0f, color, Color.GRAY)
+                    tvLine.setProgress(0f, color, inactiveLineColor)
                 }
 
                 // Countdown logic: Show dots if this line has a significant pre-gap
@@ -1924,7 +2060,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 val lyric = currentLyrics[layoutPosition]
                 if (lyric.durationMs > 0) {
                     val progress = (pos - lyric.timeMs).toFloat() / lyric.durationMs
-                    tvLine.setProgress(progress, activeColor, Color.GRAY)
+                    tvLine.setProgress(progress, activeColor, lyricTextColors().second)
                 }
             }
 
@@ -2010,7 +2146,22 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // A rotation or a split-screen resize used to send the user back to the
+        // artwork face at offset 0 with their lyric options lost.
+        outState.putBoolean(STATE_LYRICS_FACE, isLyricsShowing)
+        outState.putLong(STATE_LYRIC_OFFSET_MS, lyricOffsetMs)
+        outState.putBoolean(STATE_TRANSLITERATED, showTransliteratedLyrics)
+        outState.putBoolean(STATE_REMAINING_TIME, isShowingRemainingTime)
+    }
+
     override fun onDestroyView() {
+        // A prompt or a lyric load must not outlive the view it was built for.
+        lyricsLoadJob?.cancel()
+        lyricsLoadJob = null
+        lyricsPromptDialog?.dismiss()
+        lyricsPromptDialog = null
         try {
             if (::ivFullAlbumArt.isInitialized) {
                 Glide.with(this).clear(ivFullAlbumArt)
@@ -2024,5 +2175,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         visualizerComponent.release()
         animationHelper.cancelBackgroundAnimation()
         super.onDestroyView()
+    }
+
+    private companion object {
+        const val STATE_LYRICS_FACE = "player_state_lyrics_face"
+        const val STATE_LYRIC_OFFSET_MS = "player_state_lyric_offset_ms"
+        const val STATE_TRANSLITERATED = "player_state_transliterated"
+        const val STATE_REMAINING_TIME = "player_state_remaining_time"
     }
 }

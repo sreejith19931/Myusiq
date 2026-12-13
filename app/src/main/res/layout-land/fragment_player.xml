@@ -1,4 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Landscape player.
+  His decision: the artwork sits on top, the controls and lyric tools below it.
+  Every id here is the same id the portrait layout uses, so PlayerFragment,
+  AnimationHelper and the gesture helper find the whole player. The page
+  scrolls, so no control can be pushed off a short landscape screen.
+-->
 <androidx.constraintlayout.widget.ConstraintLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -37,233 +44,732 @@
 
     <com.google.android.material.imageview.ShapeableImageView
         android:id="@+id/playerDragHandle"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
-        android:layout_marginTop="8dp"
-        android:padding="4dp"
+        android:layout_width="48dp"
+        android:layout_height="40dp"
+        android:padding="10dp"
         android:src="@drawable/ic_arrow_downward"
+        android:contentDescription="@string/player_drag_handle_hint"
         app:tint="?attr/colorOnSurfaceVariant"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
-    <androidx.constraintlayout.widget.Guideline
-        android:id="@+id/guidelineCenter"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        app:layout_constraintGuide_percent="0.45" />
-
-    <!-- Left Side: Artwork -->
-    <FrameLayout
-        android:id="@+id/layoutCardContainer"
+    <ScrollView
+        android:id="@+id/playerLandscapeScroll"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_margin="32dp"
-        app:layout_constraintDimensionRatio="1:1"
+        android:fillViewport="true"
+        android:clipToPadding="false"
+        android:paddingBottom="8dp"
         app:layout_constraintTop_toBottomOf="@id/playerDragHandle"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintEnd_toStartOf="@id/guidelineCenter">
-
-        <com.google.android.material.imageview.ShapeableImageView
-            android:id="@+id/ivFullAlbumArt"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="centerCrop"
-            android:src="@drawable/ic_music_note_2"
-            android:transitionName="album_art_transition"
-            android:importantForAccessibility="no"
-            app:shapeAppearanceOverlay="@style/ShapeAppearance.Myusiq.PlayerCard" />
-
-        <FrameLayout
-            android:id="@+id/layoutLyricsBack"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone"
-            android:background="@drawable/bg_lyrics_card"
-            android:elevation="1dp"
-            android:padding="16dp">
-            <!-- Symmetric vertical padding lets the active line center vertically
-                 without the first/last lines being clipped (matches portrait). -->
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvLyrics"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:clipToPadding="false"
-                android:paddingTop="60dp"
-                android:paddingBottom="60dp" />
-            <com.google.android.material.textview.MaterialTextView
-                android:id="@+id/tvMinimalistLyric"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:gravity="center"
-                android:visibility="gone" />
-            <LinearLayout
-                android:id="@+id/layoutLyricsLoading"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone" />
-            <LinearLayout
-                android:id="@+id/layoutLyricsError"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone" />
-        </FrameLayout>
-    </FrameLayout>
-
-    <!-- Right Side: Details and Controls -->
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/tvFullTrackTitle"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
-        android:layout_marginHorizontal="24dp"
-        android:gravity="start"
-        android:text="@string/no_track_playing"
-        android:textAppearance="?attr/textAppearanceHeadlineSmall"
-        android:textStyle="bold"
-        android:textColor="?attr/colorOnSurface"
-        android:ellipsize="marquee"
-        android:singleLine="true"
-        app:layout_constraintTop_toBottomOf="@id/playerDragHandle"
-        app:layout_constraintStart_toEndOf="@id/guidelineCenter"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <com.google.android.material.textview.MaterialTextView
-        android:id="@+id/tvFullArtistName"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:layout_marginHorizontal="24dp"
-        android:gravity="start"
-        android:text="@string/unknown_artist"
-        android:textAppearance="?attr/textAppearanceLabelLarge"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:ellipsize="end"
-        android:singleLine="true"
-        app:layout_constraintTop_toBottomOf="@id/tvFullTrackTitle"
-        app:layout_constraintStart_toEndOf="@id/guidelineCenter"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <com.music.myusiq.ui.components.AnimatedWaveSeekBar
-        android:id="@+id/waveformSeekBar"
-        android:layout_width="0dp"
-        android:layout_height="48dp"
-        android:layout_marginHorizontal="24dp"
-        android:layout_marginTop="16dp"
-        app:layout_constraintTop_toBottomOf="@id/tvFullArtistName"
-        app:layout_constraintStart_toEndOf="@id/guidelineCenter"
-        app:layout_constraintEnd_toEndOf="parent" />
-
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/layoutTimeInfo"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        app:layout_constraintStart_toStartOf="@id/waveformSeekBar"
-        app:layout_constraintEnd_toEndOf="@id/waveformSeekBar"
-        app:layout_constraintTop_toBottomOf="@id/waveformSeekBar">
-        <TextView android:id="@+id/tvCurrentTime" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" />
-        <TextView android:id="@+id/tvTotalDuration" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="11sp" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintTop_toTopOf="parent" />
-    </androidx.constraintlayout.widget.ConstraintLayout>
-
-    <FrameLayout
-        android:id="@+id/layoutPlayPauseContainer"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
-        android:layout_marginTop="16dp"
-        app:layout_constraintTop_toBottomOf="@id/layoutTimeInfo"
-        app:layout_constraintStart_toEndOf="@id/btnFullRewind"
-        app:layout_constraintEnd_toStartOf="@id/btnFullForward">
-        <com.google.android.material.progressindicator.CircularProgressIndicator android:id="@+id/progressPlayer" android:layout_width="72dp" android:layout_height="72dp" app:indicatorSize="72dp" android:alpha="0" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnFullPlayPause" style="@style/Widget.Material3.Button.IconButton.Filled" android:layout_width="64dp" android:layout_height="64dp" android:layout_gravity="center" app:icon="@drawable/ic_play" app:iconSize="32dp" app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
-    </FrameLayout>
-
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFullRewind" style="@style/Widget.Material3.Button.IconButton" android:layout_width="48dp" android:layout_height="48dp" app:icon="@drawable/ic_fast_rewind" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintTop_toTopOf="@id/layoutPlayPauseContainer" app:layout_constraintBottom_toBottomOf="@id/layoutPlayPauseContainer" app:layout_constraintStart_toEndOf="@id/btnFullPrevious" app:layout_constraintEnd_toStartOf="@id/layoutPlayPauseContainer" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFullPrevious" style="@style/Widget.Material3.Button.IconButton" android:layout_width="48dp" android:layout_height="48dp" app:icon="@drawable/ic_prev" app:iconSize="26dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintTop_toTopOf="@id/layoutPlayPauseContainer" app:layout_constraintBottom_toBottomOf="@id/layoutPlayPauseContainer" app:layout_constraintStart_toEndOf="@id/btnFullShuffle" app:layout_constraintEnd_toStartOf="@id/btnFullRewind" />
-
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFullForward" style="@style/Widget.Material3.Button.IconButton" android:layout_width="48dp" android:layout_height="48dp" app:icon="@drawable/ic_fast_forward" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintTop_toTopOf="@id/layoutPlayPauseContainer" app:layout_constraintBottom_toBottomOf="@id/layoutPlayPauseContainer" app:layout_constraintStart_toEndOf="@id/layoutPlayPauseContainer" app:layout_constraintEnd_toStartOf="@id/btnFullNext" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFullNext" style="@style/Widget.Material3.Button.IconButton" android:layout_width="48dp" android:layout_height="48dp" app:icon="@drawable/ic_next" app:iconSize="26dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintTop_toTopOf="@id/layoutPlayPauseContainer" app:layout_constraintBottom_toBottomOf="@id/layoutPlayPauseContainer" app:layout_constraintStart_toEndOf="@id/btnFullForward" app:layout_constraintEnd_toStartOf="@id/btnFullRepeat" />
-
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFullShuffle" style="@style/Widget.Material3.Button.IconButton" android:layout_width="48dp" android:layout_height="48dp" app:icon="@drawable/ic_shuffle" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintTop_toTopOf="@id/layoutPlayPauseContainer" app:layout_constraintBottom_toBottomOf="@id/layoutPlayPauseContainer" app:layout_constraintStart_toEndOf="@id/guidelineCenter" app:layout_constraintEnd_toStartOf="@id/btnFullPrevious" app:layout_constraintHorizontal_chainStyle="spread" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnFullRepeat" style="@style/Widget.Material3.Button.IconButton" android:layout_width="48dp" android:layout_height="48dp" app:icon="@drawable/ic_repeat" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintTop_toTopOf="@id/layoutPlayPauseContainer" app:layout_constraintBottom_toBottomOf="@id/layoutPlayPauseContainer" app:layout_constraintStart_toEndOf="@id/btnFullNext" app:layout_constraintEnd_toEndOf="parent" />
-
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:id="@+id/layoutUtilityControls"
-        android:layout_width="0dp"
-        android:layout_height="48dp"
-        android:layout_marginTop="8dp"
-        android:paddingHorizontal="16dp"
-        app:layout_constraintTop_toBottomOf="@id/layoutPlayPauseContainer"
-        app:layout_constraintStart_toEndOf="@id/guidelineCenter"
         app:layout_constraintEnd_toEndOf="parent">
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnVolumeToggle" style="@style/Widget.Material3.Button.IconButton" android:layout_width="44dp" android:layout_height="44dp" app:icon="@drawable/ic_volume_up" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toStartOf="@id/btnSleepTimer" app:layout_constraintHorizontal_chainStyle="spread" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnSleepTimer" style="@style/Widget.Material3.Button.IconButton" android:layout_width="44dp" android:layout_height="44dp" app:icon="@drawable/ic_timer_play" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintStart_toEndOf="@id/btnVolumeToggle" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toStartOf="@id/btnDrivingMode" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnDrivingMode" style="@style/Widget.Material3.Button.IconButton" android:layout_width="44dp" android:layout_height="44dp" app:icon="@drawable/ic_car" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintStart_toEndOf="@id/btnSleepTimer" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toStartOf="@id/btnMoreLikeThis" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnMoreLikeThis" style="@style/Widget.Material3.Button.IconButton" android:layout_width="44dp" android:layout_height="44dp" app:icon="@drawable/ic_featured_playlist" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintStart_toEndOf="@id/btnDrivingMode" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toStartOf="@id/btnPlaybackSpeed" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnPlaybackSpeed" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="44dp" android:text="1.0x"
-        tools:ignore="HardcodedText" android:textSize="13sp" android:textStyle="bold" app:layout_constraintStart_toEndOf="@id/btnMoreLikeThis" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toStartOf="@id/btnFavorite" />
-        <com.google.android.material.button.MaterialButton android:id="@+id/btnFavorite" style="@style/Widget.Material3.Button.IconButton" android:layout_width="44dp" android:layout_height="44dp" app:icon="@drawable/ic_heart_border" app:iconSize="22dp" android:insetTop="0dp" android:insetBottom="0dp" android:insetLeft="0dp" android:insetRight="0dp" app:layout_constraintStart_toEndOf="@id/btnPlaybackSpeed" app:layout_constraintTop_toTopOf="parent" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" />
-    </androidx.constraintlayout.widget.ConstraintLayout>
 
-    <!-- All missing IDs must be present -->
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvPlayerTitle" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvLyricsOffset" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvSleepTimerStatus" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsPlus" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsMinus" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsTransliterate" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsEdit" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsResetSearch" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsPoster" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvLyricOverlay" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <View android:id="@+id/layoutLyricsControls" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvLyricsError" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnLyricsRetry" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-
-    <View android:id="@+id/layoutSuggestionBanner" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvSuggestionText" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.textview.MaterialTextView android:id="@+id/tvSuggestionSubtext" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnSuggestionApply" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-    <com.google.android.material.button.MaterialButton android:id="@+id/btnSuggestionDismiss" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintTop_toTopOf="parent" app:layout_constraintStart_toStartOf="parent" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/layoutSliderExpandable"
-        android:layout_width="200dp"
-        android:layout_height="wrap_content"
-        android:visibility="gone"
-        app:cardCornerRadius="12dp"
-        app:cardElevation="8dp"
-        app:layout_constraintBottom_toTopOf="@id/layoutUtilityControls"
-        app:layout_constraintStart_toStartOf="@id/layoutUtilityControls"
-        android:layout_marginBottom="8dp">
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:padding="12dp"
-            android:gravity="center_vertical">
-            <SeekBar
-                android:id="@+id/sbVolume"
-                android:layout_width="0dp"
+            android:orientation="vertical"
+            android:gravity="center_horizontal"
+            android:paddingHorizontal="16dp">
+
+            <!-- Title row: player title, Cast and the guide button. -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/tvPlayerTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/app_name"
+                    android:textAppearance="?attr/textAppearanceTitleMedium"
+                    android:textStyle="bold"
+                    android:textColor="?attr/colorOnSurface"
+                    android:ellipsize="end"
+                    android:singleLine="true" />
+
+                <com.music.myusiq.ui.components.TintedMediaRouteButton
+                    android:id="@+id/mediaRouteButton"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="4dp"
+                    android:contentDescription="@string/cast_to_device"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPlayerHelp"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/player_guide"
+                    app:icon="@drawable/ic_help_outline"
+                    app:iconSize="22dp"
+                    app:iconTint="?attr/colorOnSurfaceVariant"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
+            </LinearLayout>
+
+            <!-- Artwork on top. The lyric face is the back of this same card. -->
+            <FrameLayout
+                android:id="@+id/layoutCardContainer"
+                android:layout_width="210dp"
+                android:layout_height="210dp"
+                android:layout_marginTop="4dp"
+                android:clipChildren="false"
+                android:clipToPadding="false">
+
+                <com.google.android.material.imageview.ShapeableImageView
+                    android:id="@+id/ivFullAlbumArt"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="centerCrop"
+                    android:src="@drawable/ic_music_note_2"
+                    android:transitionName="album_art_transition"
+                    android:importantForAccessibility="no"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Myusiq.PlayerCard" />
+
+                <FrameLayout
+                    android:id="@+id/layoutLyricsBack"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:visibility="gone"
+                    android:background="@drawable/bg_lyrics_card"
+                    android:elevation="1dp"
+                    android:padding="8dp"
+                    android:clickable="true"
+                    android:focusable="true">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/rvLyrics"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clipToPadding="false"
+                        android:paddingTop="52dp"
+                        android:paddingBottom="52dp" />
+
+                    <com.google.android.material.textview.MaterialTextView
+                        android:id="@+id/tvMinimalistLyric"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:padding="12dp"
+                        android:textColor="?attr/colorPrimary"
+                        android:textSize="20sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+
+                    <LinearLayout
+                        android:id="@+id/layoutLyricsLoading"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <com.music.myusiq.ui.components.WritingLoadingView
+                            android:layout_width="32dp"
+                            android:layout_height="32dp" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/searching_lyrics"
+                            android:textAppearance="?attr/textAppearanceLabelMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/layoutLyricsError"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:visibility="gone">
+
+                        <TextView
+                            android:id="@+id/tvLyricsError"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/no_lyrics_found_for_song"
+                            android:textAppearance="?attr/textAppearanceLabelMedium"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:gravity="center" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLyricsRetry"
+                            style="@style/Widget.Material3.Button.TextButton.Icon"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:layout_marginTop="4dp"
+                            android:text="@string/retry"
+                            app:icon="@drawable/ic_refresh"
+                            app:iconSize="18dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLyricsSearchManual"
+                            style="@style/Widget.Material3.Button.TextButton.Icon"
+                            android:layout_width="wrap_content"
+                            android:layout_height="48dp"
+                            android:text="@string/search_manually"
+                            app:icon="@drawable/ic_search"
+                            app:iconSize="18dp" />
+                    </LinearLayout>
+
+                    <!-- Lyric tools: transliterate, edit and search. -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top"
+                        android:orientation="horizontal"
+                        android:gravity="end">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLyricsTransliterate"
+                            style="@style/Widget.Material3.Button.IconButton"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_marginEnd="4dp"
+                            android:backgroundTint="#22FFFFFF"
+                            android:padding="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:insetLeft="0dp"
+                            android:insetRight="0dp"
+                            android:contentDescription="@string/toggle_original_transliterated_lyrics"
+                            app:icon="@drawable/ic_translate"
+                            app:iconSize="20dp"
+                            app:iconTint="@android:color/white"
+                            app:iconGravity="textStart"
+                            android:gravity="center"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full"
+                            android:tooltipText="@string/toggle_original_transliterated_lyrics" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLyricsEdit"
+                            style="@style/Widget.Material3.Button.IconButton"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:backgroundTint="#22FFFFFF"
+                            android:padding="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:insetLeft="0dp"
+                            android:insetRight="0dp"
+                            android:contentDescription="@string/edit_lyrics"
+                            app:icon="@drawable/ic_edit"
+                            app:iconSize="20dp"
+                            app:iconTint="@android:color/white"
+                            app:iconGravity="textStart"
+                            android:gravity="center"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnLyricsResetSearch"
+                            style="@style/Widget.Material3.Button.IconButton"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:layout_marginStart="4dp"
+                            android:backgroundTint="#22FFFFFF"
+                            android:padding="0dp"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:insetLeft="0dp"
+                            android:insetRight="0dp"
+                            android:contentDescription="@string/search_online"
+                            app:icon="@drawable/ic_search"
+                            app:iconSize="20dp"
+                            app:iconTint="@android:color/white"
+                            app:iconGravity="textStart"
+                            android:gravity="center"
+                            app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full"
+                            android:tooltipText="@string/search_online" />
+                    </LinearLayout>
+
+                    <!-- Sync pill: lyric poster and the timing offset. -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/layoutLyricsControls"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="bottom|center_horizontal"
+                        android:layout_marginBottom="4dp"
+                        app:cardCornerRadius="20dp"
+                        app:cardElevation="0dp"
+                        android:elevation="0dp"
+                        app:cardBackgroundColor="#22FFFFFF"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="#33FFFFFF">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="40dp"
+                            android:orientation="horizontal"
+                            android:gravity="center"
+                            android:paddingHorizontal="4dp">
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnLyricsPoster"
+                                style="@style/Widget.Material3.Button.IconButton"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:backgroundTint="@android:color/transparent"
+                                android:enabled="false"
+                                android:alpha="0.38"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:insetLeft="0dp"
+                                android:insetRight="0dp"
+                                android:contentDescription="@string/create_lyrics_poster"
+                                app:icon="@drawable/ic_featured_playlist"
+                                app:iconSize="20dp"
+                                app:iconTint="@android:color/white"
+                                app:iconGravity="textStart"
+                                android:gravity="center"
+                                app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full"
+                                android:tooltipText="@string/create_lyrics_poster" />
+
+                            <View
+                                android:layout_width="1dp"
+                                android:layout_height="24dp"
+                                android:background="#33FFFFFF"
+                                android:layout_marginHorizontal="2dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnLyricsMinus"
+                                style="@style/Widget.Material3.Button.IconButton"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:insetLeft="0dp"
+                                android:insetRight="0dp"
+                                android:contentDescription="@string/lyrics_offset_minus"
+                                app:icon="@drawable/ic_remove"
+                                app:iconSize="16dp"
+                                app:iconTint="@android:color/white"
+                                app:iconGravity="textStart"
+                                android:gravity="center"
+                                app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
+
+                            <TextView
+                                android:id="@+id/tvLyricsOffset"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text=""
+                                tools:text="0.0s"
+                                android:minWidth="44dp"
+                                android:gravity="center"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="@android:color/white"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnLyricsPlus"
+                                style="@style/Widget.Material3.Button.IconButton"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:padding="0dp"
+                                android:insetTop="0dp"
+                                android:insetBottom="0dp"
+                                android:insetLeft="0dp"
+                                android:insetRight="0dp"
+                                android:contentDescription="@string/lyrics_offset_plus"
+                                app:icon="@drawable/ic_add"
+                                app:iconSize="16dp"
+                                app:iconTint="@android:color/white"
+                                app:iconGravity="textStart"
+                                android:gravity="center"
+                                app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/layoutSuggestionBanner"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="top|center_horizontal"
+                        android:visibility="gone"
+                        app:cardCornerRadius="12dp"
+                        app:cardElevation="6dp"
+                        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                        app:strokeWidth="1dp"
+                        app:strokeColor="?attr/colorPrimary">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="8dp">
+
+                            <TextView
+                                android:id="@+id/tvSuggestionText"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/found_matching_info"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:id="@+id/tvSuggestionSubtext"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/apply_metadata_desc"
+                                android:textAppearance="?attr/textAppearanceBodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="end"
+                                android:orientation="horizontal">
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnSuggestionDismiss"
+                                    style="@style/Widget.Material3.Button.TextButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="48dp"
+                                    android:text="@string/dismiss" />
+
+                                <com.google.android.material.button.MaterialButton
+                                    android:id="@+id/btnSuggestionApply"
+                                    style="@style/Widget.Material3.Button.TonalButton"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="48dp"
+                                    android:layout_marginStart="8dp"
+                                    android:text="@string/apply" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </FrameLayout>
+            </FrameLayout>
+
+            <!-- The active lyric that floats over the artwork face. -->
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/tvLyricOverlay"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1" />
-            <TextView
-                android:id="@+id/tvVolumeNumber"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:textSize="12sp"
+                android:alpha="0"
+                android:background="@drawable/bg_lyric_overlay"
+                android:elevation="6dp"
+                android:gravity="center"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="8dp"
+                android:textColor="@android:color/white"
+                android:textSize="@dimen/text_size_title_large"
                 android:textStyle="bold"
-                tools:text="50%" />
+                android:visibility="gone"
+                tools:alpha="1"
+                tools:text="Overlaid active lyric line"
+                tools:visibility="visible" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/tvFullTrackTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:gravity="center"
+                android:text="@string/no_track_playing"
+                android:textAppearance="?attr/textAppearanceTitleLarge"
+                android:textStyle="bold"
+                android:textColor="?attr/colorOnSurface"
+                android:ellipsize="marquee"
+                android:marqueeRepeatLimit="3"
+                android:singleLine="true"
+                android:focusable="true"
+                android:focusableInTouchMode="true" />
+
+            <com.google.android.material.textview.MaterialTextView
+                android:id="@+id/tvFullArtistName"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/unknown_artist"
+                android:textAppearance="?attr/textAppearanceLabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:ellipsize="end"
+                android:singleLine="true" />
+
+            <com.music.myusiq.ui.components.AnimatedWaveSeekBar
+                android:id="@+id/waveformSeekBar"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:layout_marginTop="2dp" />
+
+            <androidx.constraintlayout.widget.ConstraintLayout
+                android:id="@+id/layoutTimeInfo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+
+                <TextView
+                    android:id="@+id/tvCurrentTime"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="11sp"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+
+                <TextView
+                    android:id="@+id/tvTotalDuration"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textSize="11sp"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
+            </androidx.constraintlayout.widget.ConstraintLayout>
+
+            <!-- Transport row. -->
+            <LinearLayout
+                android:id="@+id/layoutTransportRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:baselineAligned="false">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullShuffle"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/shuffle"
+                    app:icon="@drawable/ic_shuffle"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullPrevious"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/previous_track"
+                    app:icon="@drawable/ic_prev"
+                    app:iconSize="26dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullRewind"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/rewind"
+                    app:icon="@drawable/ic_fast_rewind"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <FrameLayout
+                    android:id="@+id/layoutPlayPauseContainer"
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:layout_marginHorizontal="4dp">
+
+                    <com.google.android.material.progressindicator.CircularProgressIndicator
+                        android:id="@+id/progressPlayer"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        app:indicatorSize="64dp"
+                        android:alpha="0" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnFullPlayPause"
+                        style="@style/Widget.Material3.Button.IconButton.Filled"
+                        android:layout_width="56dp"
+                        android:layout_height="56dp"
+                        android:layout_gravity="center"
+                        app:icon="@drawable/ic_play"
+                        app:iconSize="28dp"
+                        app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
+                </FrameLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullForward"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/fast_forward"
+                    app:icon="@drawable/ic_fast_forward"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullNext"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/next_track"
+                    app:icon="@drawable/ic_next"
+                    app:iconSize="26dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFullRepeat"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/repeat_mode"
+                    app:icon="@drawable/ic_repeat"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+            </LinearLayout>
+
+            <!-- Utility row. The sleep countdown stays visible here too. -->
+            <LinearLayout
+                android:id="@+id/layoutUtilityControls"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:orientation="horizontal"
+                android:gravity="center"
+                android:baselineAligned="false">
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnVolumeToggle"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/toggle_volume"
+                    app:icon="@drawable/ic_volume_up"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSleepTimer"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/sleep_timer"
+                    app:icon="@drawable/ic_timer_play"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.textview.MaterialTextView
+                    android:id="@+id/tvSleepTimerStatus"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorPrimary"
+                    android:visibility="gone"
+                    tools:text="12:00"
+                    tools:visibility="visible" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnDrivingMode"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/driving_mode"
+                    app:icon="@drawable/ic_car"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnMoreLikeThis"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/player_more_like_this"
+                    app:icon="@drawable/ic_featured_playlist"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnPlaybackSpeed"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="48dp"
+                    android:minWidth="48dp"
+                    android:text="1.0x"
+                    tools:ignore="HardcodedText"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnFavorite"
+                    style="@style/Widget.Material3.Button.IconButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/favorite"
+                    app:icon="@drawable/ic_heart_border"
+                    app:iconSize="22dp"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:insetLeft="0dp"
+                    android:insetRight="0dp" />
+            </LinearLayout>
+
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/layoutSliderExpandable"
+                android:layout_width="200dp"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="8dp"
+                android:visibility="gone"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="8dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:padding="12dp"
+                    android:gravity="center_vertical">
+
+                    <SeekBar
+                        android:id="@+id/sbVolume"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1" />
+
+                    <TextView
+                        android:id="@+id/tvVolumeNumber"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        tools:text="50%" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
         </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+    </ScrollView>
 
 </androidx.constraintlayout.widget.ConstraintLayout>

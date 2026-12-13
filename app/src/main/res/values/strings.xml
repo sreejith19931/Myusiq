@@ -721,4 +721,25 @@
     <string name="janitor_scope_apply_count">Use these folders · %1$d tracks</string>
     <string name="janitor_scope_apply">Use these folders</string>
     <string name="janitor_scope_none">No tracks in the chosen folders.</string>
+
+    <!-- Lyric editor: caret stays on the synced line, previous line action. -->
+    <string name="lyric_editor_previous_line">Previous line</string>
+    <string name="lyric_editor_next_line">Next: %1$s</string>
+    <string name="lyric_editor_all_synced">All lines synced! Tap \'Save Synced LRC\'</string>
+
+    <!-- Fullscreen lyrics: the microphone is asked for only for the visualizer. -->
+    <string name="visualizer_off">Visualizer off</string>
+    <string name="visualizer_microphone_refused">The visualizer needs the microphone permission to read the audio session.</string>
+    <!-- Track info sheet, permission retry (English only; other languages fall back) -->
+    <string name="permission_try_again">Try again</string>
+    <string name="track_info_format">Format</string>
+    <string name="track_info_bitrate">Bitrate</string>
+    <string name="track_info_duration">Duration</string>
+    <string name="track_info_size">Size</string>
+    <string name="track_info_path">Path</string>
+    <string name="edit_metadata_title">Edit Metadata</string>
+    <string name="search_online_fix_metadata">Search Online &amp; Fix Metadata</string>
+    <string name="no_online_matches">No online matches found</string>
+    <!-- Player, landscape utility row -->
+    <string name="player_more_like_this">More like this</string>
 </resources>
