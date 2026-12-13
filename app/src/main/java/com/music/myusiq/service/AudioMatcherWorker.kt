@@ -42,7 +42,7 @@ class AudioMatcherWorker(
 
             ListenableWorker.Result.success()
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.music.myusiq.utils.AppLog.e("AudioMatcherWorker", "Audio match run failed", e)
             ListenableWorker.Result.failure()
         }
     }
