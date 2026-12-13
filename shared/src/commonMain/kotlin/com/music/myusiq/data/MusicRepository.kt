@@ -9,6 +9,13 @@ import com.music.myusiq.utils.PlatformUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Everything needed to undo a playlist delete. */
+data class PlaylistSnapshot(
+    val name: String,
+    val createdAt: Long,
+    val trackIds: List<String>,
+)
+
 class MusicRepository(
     private val songDao: SongDao,
     private val playlistDao: PlaylistDao,
@@ -134,6 +141,32 @@ class MusicRepository(
     suspend fun deleteLyrics(path: String) = songDao.deleteLyrics(path)
     suspend fun deleteAllLyrics() = songDao.deleteAllLyricsOverrides()
     suspend fun getAllLyricsOverridesSync() = songDao.getAllLyricsOverridesSync()
+
+    /** Paths of songs whose stored lyrics contain [pattern] (already escaped). */
+    suspend fun findPathsWithLyricText(pattern: String): List<String> =
+        songDao.findPathsWithLyricText(pattern)
+
+    /** The playlist and its rows in order, kept so an undo can put it back. */
+    suspend fun snapshotPlaylist(playlistId: Long): PlaylistSnapshot? {
+        val playlist = playlistDao.getPlaylistByIdSync(playlistId) ?: return null
+        return PlaylistSnapshot(
+            name = playlist.name,
+            createdAt = playlist.createdAt,
+            trackIds = playlistDao.getOrderedPlaylistTrackIdsSync(playlistId),
+        )
+    }
+
+    /** Writes a deleted playlist back with its tracks, their order and its date. */
+    suspend fun restorePlaylist(snapshot: PlaylistSnapshot): Long {
+        val id = playlistDao.createPlaylist(
+            Playlist(name = snapshot.name, createdAt = snapshot.createdAt)
+        )
+        val refs = snapshot.trackIds.mapIndexed { index, trackId ->
+            PlaylistTrackCrossRef(playlistId = id, trackId = trackId, position = index)
+        }
+        if (refs.isNotEmpty()) playlistDao.insertPlaylistTrackCrossRefs(refs)
+        return id
+    }
     suspend fun updateLyricsPath(oldPath: String, newPath: String) = songDao.updateLyricsPath(oldPath, newPath)
     suspend fun upsertTrack(track: TrackEntity) = playlistDao.insertTrack(track)
     fun getFavoriteTracks() = playlistDao.getFavoriteTracks()

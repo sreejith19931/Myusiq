@@ -764,4 +764,7 @@
     <string name="restored_folders_title">Music folders from the old phone</string>
     <string name="restored_folders_message">Your settings kept the music folders of the phone this copy came from. This phone cannot open them, so the library is empty. Choose your music folder to scan it.</string>
     <string name="restored_folders_action">Choose folder</string>
+    <!-- Undo after a playlist delete -->
+    <string name="playlist_deleted_named">Deleted %1$s</string>
+    <string name="undo">Undo</string>
 </resources>

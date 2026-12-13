@@ -31,6 +31,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.engine.DiskCacheStrategy
@@ -490,14 +491,14 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                     true
                 }
                 else -> {
-                    // Deleting a playlist is destructive and irreversible -
-                    // always confirm first.
+                    // Deleting a playlist takes its tracks and their order with
+                    // it, so it is confirmed first and can be undone after.
                     MaterialAlertDialogBuilder(requireContext())
                         .setTitle(playlist.playlist.name)
                         .setMessage(R.string.delete_playlist_message)
                         .setNegativeButton(android.R.string.cancel, null)
                         .setPositiveButton(R.string.delete) { _, _ ->
-                            viewModel.deletePlaylist(playlist.playlist.id)
+                            deletePlaylistWithUndo(playlist.playlist)
                         }
                         .show()
                     true
@@ -505,6 +506,31 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
             }
         }
         popup.show()
+    }
+
+    /**
+     * Deletes a playlist and offers it back for a few seconds. The whole
+     * playlist is rebuilt on Undo: its tracks, their manual order and its date.
+     */
+    private fun deletePlaylistWithUndo(playlist: Playlist) {
+        val host = view ?: return
+        viewModel.deletePlaylistWithUndo(playlist.id) { deleted ->
+            if (!isAdded) return@deletePlaylistWithUndo
+            if (deleted == null) {
+                // The delete happened but its contents could not be read, so
+                // there is nothing honest to offer back.
+                Snackbar.make(host, getString(R.string.playlist_deleted_named, playlist.name), Snackbar.LENGTH_LONG)
+                    .show()
+                return@deletePlaylistWithUndo
+            }
+            Snackbar.make(
+                host,
+                getString(R.string.playlist_deleted_named, deleted.name),
+                Snackbar.LENGTH_LONG,
+            ).setAction(R.string.undo) {
+                viewModel.restorePlaylist(deleted)
+            }.show()
+        }
     }
 
     /** UI 13: one confirm dialog, used by the overflow menu and the long press. */

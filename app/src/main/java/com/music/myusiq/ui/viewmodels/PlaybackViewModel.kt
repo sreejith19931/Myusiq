@@ -504,6 +504,56 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         _trackSortDirection.value = trackDir
         _albumSortOrder.value = albumOrder
         _albumSortDirection.value = albumDir
+
+        // A long track keeps its own listening spot, separate from the queue
+        // position. Pick it up whenever the player moves onto such a track.
+        viewModelScope.launch {
+            var lastPath: String? = null
+            currentPlayingSong.collect { song ->
+                val path = song?.path ?: return@collect
+                if (path == lastPath) return@collect
+                lastPath = path
+                resumeLongTrack(song)
+            }
+        }
+    }
+
+    // ---------------------------------------------------- long-track resume
+
+    /** Only a talk, podcast or DJ set is long enough to be worth a spot. */
+    private val resumeMinDurationMs = 10 * 60 * 1000L
+
+    /** Below this the track counts as being at the start, so no spot is kept. */
+    private val resumeMinPositionMs = 5_000L
+
+    /** A track is resumed once per session, so a seek back does not jump away. */
+    private val resumedThisSession = mutableSetOf<String>()
+
+    /**
+     * Seeks to the saved spot of a long track when it starts again.
+     *
+     * The queue's saved position is a single number, so a 40 minute talk used
+     * to start from 0:00 every time the queue moved on. Nothing is done when
+     * the listener has already moved the position themselves.
+     */
+    private fun resumeLongTrack(song: Song) {
+        if (song.duration < resumeMinDurationMs) return
+        if (!resumedThisSession.add(song.path)) return
+        viewModelScope.launch {
+            val savedSpot = withContext(Dispatchers.IO) {
+                persistence.getResumePositions()[song.path] ?: 0L
+            }
+            if (savedSpot <= resumeMinPositionMs) return@launch
+            val controller = mediaController ?: return@launch
+            // The item needs a moment to prepare; a seek sent too early is lost.
+            delay(700)
+            if (_currentPlayingSong.value?.path != song.path) return@launch
+            if (controller.currentPosition > resumeMinPositionMs) return@launch
+            val index = controller.currentMediaItemIndex
+            if (index < 0) return@launch
+            controller.seekTo(index, savedSpot)
+            Log.d("PlaybackViewModel", "Resumed ${song.title} at $savedSpot ms")
+        }
     }
 
     var originalTrackList: List<Song> = emptyList()
@@ -790,6 +840,49 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deletePlaylist(id: Long) { viewModelScope.launch(Dispatchers.IO) { musicRepository.deletePlaylist(id) } }
+
+    /** What a playlist held, kept long enough for the undo action. */
+    data class DeletedPlaylist(
+        val name: String,
+        val createdAt: Long,
+        val trackIds: List<String>,
+    )
+
+    /**
+     * Deletes a playlist and hands back what it held, so the screen can offer
+     * Undo. The snapshot is read before the delete, in the same job.
+     */
+    fun deletePlaylistWithUndo(id: Long, onDeleted: (DeletedPlaylist?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val snapshot = try {
+                musicRepository.snapshotPlaylist(id)
+            } catch (e: Exception) {
+                Log.w("PlaybackViewModel", "Could not read playlist $id before deleting it", e)
+                null
+            }
+            musicRepository.deletePlaylist(id)
+            val deleted = snapshot?.let {
+                DeletedPlaylist(it.name, it.createdAt, it.trackIds)
+            }
+            withContext(Dispatchers.Main) { onDeleted(deleted) }
+        }
+    }
+
+    fun restorePlaylist(deleted: DeletedPlaylist) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                musicRepository.restorePlaylist(
+                    com.music.myusiq.data.PlaylistSnapshot(
+                        name = deleted.name,
+                        createdAt = deleted.createdAt,
+                        trackIds = deleted.trackIds,
+                    )
+                )
+            } catch (e: Exception) {
+                Log.e("PlaybackViewModel", "Could not restore the deleted playlist", e)
+            }
+        }
+    }
     fun removeTrackFromPlaylist(pId: Long, tId: String) {
         viewModelScope.launch(Dispatchers.IO) {
             musicRepository.removeTrackFromPlaylist(pId, tId)
@@ -1106,7 +1199,23 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                         feedbackLastPositionMs = pos.toFloat()
                         feedbackLastDurationMs = dur.toFloat()
                     }
-                    if (abs(pos - lastSavedPos) > 5000) { lastSavedPos = pos; viewModelScope.launch(Dispatchers.IO) { persistence.saveLastPosition(pos.toLong()) } }
+                    if (abs(pos - lastSavedPos) > 5000) {
+                        lastSavedPos = pos
+                        val path = _currentPlayingSong.value?.path
+                        val isLongTrack = dur.toLong() >= resumeMinDurationMs
+                        viewModelScope.launch(Dispatchers.IO) {
+                            persistence.saveLastPosition(pos.toLong())
+                            if (path != null && isLongTrack) {
+                                if (pos <= resumeMinPositionMs || pos >= dur - 5_000) {
+                                    // Near the start or near the end: no spot to
+                                    // come back to.
+                                    persistence.clearResumePosition(path)
+                                } else {
+                                    persistence.saveResumePosition(path, pos.toLong())
+                                }
+                            }
+                        }
+                    }
                 }
                 delay(32.milliseconds) // Faster polling for smooth lyrics shading and UI progress
             }
@@ -1930,20 +2039,45 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     fun applyFilterAndSearch(q: String) { lastSearchQuery = q; refreshLibraryDisplay() }
 
     private fun refreshLibraryDisplay() {
-        viewModelScope.launch(Dispatchers.Default) { 
+        viewModelScope.launch(Dispatchers.Default) {
+            val query = lastSearchQuery
             val fullList = currentSortedList ?: originalTrackList
+
+            // A lyric hit list costs one database read, so it is only built
+            // for a word of three or more characters. A title or artist match
+            // never waits for it.
+            val lyricPaths: Set<String> = if (query.trim().length >= LYRIC_SEARCH_MIN_CHARS) {
+                try {
+                    musicRepository.findPathsWithLyricText(SearchUseCase.escapeLikePattern(query.trim()))
+                        .map { it.lowercase() }
+                        .toSet()
+                } catch (e: Exception) {
+                    Log.w("PlaybackViewModel", "Lyric search failed", e)
+                    emptySet()
+                }
+            } else {
+                emptySet()
+            }
+
+            // A slower refresh for an older query must not overwrite a newer one.
+            if (lastSearchQuery != query) return@launch
             _songsLibrary.value = fullList
-            _displayedSongs.value = if (lastSearchQuery.isBlank()) {
+            _displayedSongs.value = if (query.isBlank()) {
                 fullList
             } else {
-                searchUseCase.filterSongs(fullList, lastSearchQuery)
+                searchUseCase.filterSongs(fullList, query, lyricPaths)
             }
-            _uiFolderItems.value = if (lastSearchQuery.isBlank()) {
+            _uiFolderItems.value = if (query.isBlank()) {
                 _allFolderItems.value
             } else {
-                _allFolderItems.value.filter { it.folderName.contains(lastSearchQuery, true) }
+                _allFolderItems.value.filter { it.folderName.contains(query, true) }
             }
         }
+    }
+
+    private companion object {
+        /** Below this a lyric scan is not worth a database read. */
+        const val LYRIC_SEARCH_MIN_CHARS = 3
     }
 
     private var currentSortedList: List<Song>? = null
@@ -1967,19 +2101,22 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 TrackSortOrder.YEAR_NEWEST -> sortByYear(newestFirst = true)
                 TrackSortOrder.YEAR_OLDEST -> sortByYear(newestFirst = false)
                 TrackSortOrder.GENRE -> sortByGenre(descending = d == SortDirection.DESCENDING)
-                TrackSortOrder.MOST_POPULAR -> {
-                    val counts = musicRepository.getAllPlayCounts().associateBy { it.songId }
-                    originalTrackList.sortedByDescending { counts[it.id.toString()]?.playCount ?: 0 }
-                }
-                TrackSortOrder.RECENTLY_PLAYED -> {
-                    val timestamps = musicRepository.getLastPlayedTimestamps().associateBy { it.songId }
-                    originalTrackList.sortedByDescending { timestamps[it.id.toString()]?.lastPlayed ?: 0L }
-                }
+                TrackSortOrder.MOST_POPULAR -> sortByPlayCount(
+                    musicRepository.getAllPlayCounts().associate { it.songId to it.playCount },
+                    newestFirst = d == SortDirection.DESCENDING,
+                )
+                TrackSortOrder.RECENTLY_PLAYED -> sortByLastPlayed(
+                    musicRepository.getLastPlayedTimestamps().associate { it.songId to it.lastPlayed },
+                    newestFirst = d == SortDirection.DESCENDING,
+                )
             }
             // Year and genre already applied the direction, and reversing them
             // would put the songs with no year or no genre first.
+            // These four already applied the direction, and reversing them
+            // would put the songs that were never played first.
             val directional = c == TrackSortOrder.YEAR_NEWEST ||
-                c == TrackSortOrder.YEAR_OLDEST || c == TrackSortOrder.GENRE
+                c == TrackSortOrder.YEAR_OLDEST || c == TrackSortOrder.GENRE ||
+                c == TrackSortOrder.MOST_POPULAR || c == TrackSortOrder.RECENTLY_PLAYED
             currentSortedList = if (!directional && d == SortDirection.DESCENDING) s.reversed() else s
             refreshLibraryDisplay()
         }
@@ -2001,6 +2138,29 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         val unknown = originalTrackList.filter { it.genre.isBlank() }.sortedBy { it.title.lowercase() }
         val comparator = compareBy<Song> { it.genre.lowercase() }.thenBy { it.title.lowercase() }
         return (if (descending) known.sortedWith(comparator.reversed()) else known.sortedWith(comparator)) + unknown
+    }
+
+    /**
+     * Most played first, then the songs that were never played by title.
+     *
+     * A song with no plays is "unknown", the same way a song with no year is:
+     * the arrow must not move it to the top of a most-played list.
+     */
+    private fun sortByPlayCount(counts: Map<String, Int>, newestFirst: Boolean): List<Song> {
+        fun plays(song: Song) = counts[song.id.toString()] ?: 0
+        val played = originalTrackList.filter { plays(it) > 0 }
+        val unplayed = originalTrackList.filter { plays(it) == 0 }.sortedBy { it.title.lowercase() }
+        val comparator = compareBy<Song> { plays(it) }.thenBy { it.title.lowercase() }
+        return (if (newestFirst) played.sortedWith(comparator.reversed()) else played.sortedWith(comparator)) + unplayed
+    }
+
+    /** Most recently played first, then the songs that were never played. */
+    private fun sortByLastPlayed(timestamps: Map<String, Long>, newestFirst: Boolean): List<Song> {
+        fun lastPlayed(song: Song) = timestamps[song.id.toString()] ?: 0L
+        val played = originalTrackList.filter { lastPlayed(it) > 0L }
+        val unplayed = originalTrackList.filter { lastPlayed(it) <= 0L }.sortedBy { it.title.lowercase() }
+        val comparator = compareBy<Song> { lastPlayed(it) }.thenBy { it.title.lowercase() }
+        return (if (newestFirst) played.sortedWith(comparator.reversed()) else played.sortedWith(comparator)) + unplayed
     }
 
     fun sortAlbums(c: AlbumSortOrder, d: SortDirection) {
