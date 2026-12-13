@@ -13,17 +13,13 @@
 #   5. Build signed phone + Wear APKs (release variants)
 #   6. Verify badging + signature
 #   7. Commit, tag vX, push main + tag to BOTH remotes
-#   8. Create the GitHub Release and upload assets via the API
-#   9. Announce in the Telegram updates channel (if configured)
-#  10. Verify the APK download URL is live
+#  8. Verify the APK download URL is live
 #
-# Telegram configuration (optional):
-#   export MYUSIQ_TG_TOKEN="123456:ABC..."   (BotFather token)
-#   export MYUSIQ_TG_CHAT="@myusiq_updates"  (channel username or -100... id)
-#   Or store them in ~/.myusiq_release_env (sourced automatically).
+# One route only: this script tags and pushes, and CI owns the GitHub release
+# and its APK upload on that tag. Play is uploaded by hand for closed testers.
 #
 # Flags:
-#   --dry-run       Do everything except commit/push/tag/upload/announce
+#   --dry-run       Do everything except commit, push and tag
 #   --notes-file F  Use the given markdown file as the release notes body
 #                   instead of the CHANGELOG's [Unreleased] section
 # =============================================================================
@@ -167,95 +163,7 @@ git tag -a "$TAG" -m "Myusiq v$VERSION"
 say "Pushing main + $TAG to origin"
 git push origin main "$TAG"
 
-# ---- 8. GitHub release ------------------------------------------------------
-say "Creating the GitHub Release + uploading assets"
-TOKEN=$(printf "protocol=https\nhost=github.com\n" | git credential fill 2>/dev/null | grep "^password=" | cut -d= -f2-)
-REPO="sreejith19931/Myusiq"
-
-# Extract this version's notes from CHANGELOG (or use --notes-file)
-NOTES_MD=$(mktemp)
-python - "$VERSION" "$NOTES_FILE" "$NOTES_MD" <<'EOF'
-import io, re, sys
-version, notes_file, out = sys.argv[1], sys.argv[2], sys.argv[3]
-if notes_file != '':
-    body = io.open(notes_file, encoding='utf-8').read()
-else:
-    s = io.open('CHANGELOG.md', encoding='utf-8').read()
-    m = re.search(r'## \[%s\][^\n]*\n(.*?)(?=\n## \[)' % re.escape(version), s, re.S)
-    body = m.group(1).strip() if m else 'See CHANGELOG.md for details.'
-io.open(out, 'w', encoding='utf-8').write(body)
-EOF
-
-TITLE=$(python - "$VERSION" "$NOTES_MD" <<'EOF'
-import io, sys, re
-version = sys.argv[1]
-body = io.open(sys.argv[2], encoding='utf-8').read()
-title = 'Myusiq v%s' % version
-# Prefer an optional first line of the notes: "Title: ..."
-m = re.match(r'^Title:\s*(.+)$', body.strip(), re.M)
-if m:
-    title = 'Myusiq v%s — %s' % (version, m.group(1).strip())
-print(title[:100])
-EOF
-)
-
-CREATE_RESP=$(python - "$TOKEN" "$REPO" "$TAG" "$TITLE" "$NOTES_MD" <<'EOF'
-import json, io, sys, urllib.request
-token, repo, tag, title, notes_path = sys.argv[1:6]
-body = {
-    'tag_name': tag, 'name': title,
-    'body': io.open(notes_path, encoding='utf-8').read(),
-    'draft': False, 'prerelease': False,
-}
-req = urllib.request.Request(
-    'https://api.github.com/repos/%s/releases' % repo,
-    data=json.dumps(body).encode(),
-    headers={'Authorization': 'token ' + token, 'Content-Type': 'application/json'})
-r = json.load(urllib.request.urlopen(req))
-print(r['id'])
-EOF
-)
-RELEASE_ID="$CREATE_RESP"
-echo "  release id: $RELEASE_ID"
-
-upload() { # upload <local> <name> <content-type>
-  local CODE
-  CODE=$(curl -s -o /dev/null -w "%{http_code}" -X POST \
-    -H "Authorization: token $TOKEN" -H "Content-Type: $3" \
-    --data-binary @"$1" \
-    "https://uploads.github.com/repos/$REPO/releases/$RELEASE_ID/assets?name=$2")
-  echo "  $2 -> HTTP $CODE"
-  [ "$CODE" = "201" ] || { echo "  ✗ upload failed" >&2; exit 1; }
-  sleep 1
-}
-upload "$APP_APK" "Myusiq-$TAG.apk" "application/vnd.android.package-archive"
-upload "$WEAR_APK" "Myusiq-Wear-$TAG.apk" "application/vnd.android.package-archive"
-upload "CHANGELOG.md" "CHANGELOG.md" "text/plain"
-upload "README.md" "README.md" "text/plain"
-
-# ---- 9. Telegram announcement ----------------------------------------------
-say "Telegram announcement"
-if [ -n "${MYUSIQ_TG_TOKEN:-}" ] && [ -n "${MYUSIQ_TG_CHAT:-}" ]; then
-  python - "$TAG" "$NOTES_MD" <<'EOF'
-import io, os, sys, urllib.request, urllib.parse
-tag, notes_path = sys.argv[1], sys.argv[2]
-token = os.environ['MYUSIQ_TG_TOKEN']; chat = os.environ['MYUSIQ_TG_CHAT']
-body = io.open(notes_path, encoding='utf-8').read()
-text = ('🎵 <b>Myusiq %s is out!</b>\n\n%s\n\n⬇️ Download: '
-        'https://github.com/sreejith19931/Myusiq/releases/tag/%s'
-        % (tag, body[:3500], tag))
-data = urllib.parse.urlencode({
-    'chat_id': chat, 'text': text, 'parse_mode': 'HTML',
-    'disable_web_page_preview': 'false'}).encode()
-req = urllib.request.Request('https://api.telegram.org/bot%s/sendMessage' % token, data=data)
-r = json.load(urllib.request.urlopen(req))
-print('  posted:', r.get('ok'))
-EOF
-else
-  echo "  skipped: MYUSIQ_TG_TOKEN / MYUSIQ_TG_CHAT not configured"
-fi
-
-# ---- 10. verify -------------------------------------------------------------
+# ---- 8. verify the download link -------------------------------------------------------------
 say "Verifying the download URL"
 sleep 3
 HTTP=$(curl -s -o /dev/null -w "%{http_code}" -L --max-time 60 -r 0-999 \
