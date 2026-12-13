@@ -51,6 +51,29 @@ class PlayerButtonColorsTest {
     }
 
     @Test
+    fun `with the adaptive colours off every button keeps the theme tint`() {
+        val themeTint = 0xFF6750A4.toInt()
+        val covers = listOf(
+            null, 0xFFFFE082.toInt(), 0xFF1B2A4A.toInt(),
+            0xFF00C853.toInt(), 0xFFFF0000.toInt(), 0xFF808080.toInt(),
+        )
+        val surfaces = listOf(darkSurface, lightSurface, 0xFF000000.toInt())
+        covers.forEach { cover ->
+            surfaces.forEach { surface ->
+                val icon = PlayerButtonColors.iconFor(false, cover, surface, themeTint)
+                assertEquals("cover ${cover?.toUInt()?.toString(16)} on $surface", themeTint, icon)
+            }
+        }
+    }
+
+    @Test
+    fun `with the adaptive colours on the cover colour is used`() {
+        val icon = PlayerButtonColors.iconFor(true, 0xFFFFE082.toInt(), darkSurface, fallback)
+
+        assertEquals(0xFFFFE082.toInt(), icon)
+    }
+
+    @Test
     fun `the content colour is always the higher contrast one`() {
         val samples = listOf(
             0xFFFFE082.toInt(), 0xFF1B2A4A.toInt(), 0xFF7B1FA2.toInt(),

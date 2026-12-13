@@ -24,6 +24,15 @@ object PlayerButtonColors {
     private const val WHITE = 0xFFFFFFFF.toInt()
 
     /**
+     * The icon colour for one player button. With the adaptive colours off the
+     * theme tint is used for every button, whatever the cover holds.
+     */
+    fun iconFor(useAdaptive: Boolean, swatch: Int?, background: Int, fallback: Int): Int {
+        if (!useAdaptive) return fallback
+        return iconOn(swatch, background, fallback)
+    }
+
+    /**
      * The icon colour for one cover: the cover's own colour when it reads on
      * [background], else [fallback], which is the theme tint used today.
      */

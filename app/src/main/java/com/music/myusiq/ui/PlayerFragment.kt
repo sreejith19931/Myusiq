@@ -219,6 +219,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      * ready, so the buttons never flash back to the theme colour.
      */
     private var artButtonColor: Int? = null
+    // Kept so a switch of the adaptive colours can be applied without a reload.
+    private var lastPalette: androidx.palette.graphics.Palette? = null
 
     // Lyric card surface, resolved from the theme. The card stays a dark stage
     // (its tool icons are drawn white), but the tone and the two lyric colours
@@ -650,15 +652,28 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 }
                 launch {
                     themeManager.useAlbumArtThemingFlow.collectLatest { useAdaptive ->
+                        // The switch must repaint the whole page on the spot: the
+                        // cover colour it left behind used to stay on the buttons,
+                        // the seek bar and the sheets until a restart.
                         if (!useAdaptive) {
+                            artButtonColor = null
+                            viewModel.currentVibrantColor.value = null
+                            viewModel.currentBgColor.value = null
+                            viewModel.currentOnBgColor.value = null
                             animationHelper.cancelBackgroundAnimation()
                             val ctx = context ?: return@collectLatest
                             val baseColor = ThemeUtils.getThemeColor(ctx, android.R.attr.colorBackground)
                             view?.findViewById<View>(R.id.playerPageBackground)?.setBackgroundColor(baseColor)
                             view?.findViewById<View>(R.id.playerRootLayout)?.setBackgroundColor(Color.TRANSPARENT)
+                            (activity as? MainActivity)?.refreshMiniPlayerTint()
+                            progressPlayer.setIndicatorColor(
+                                ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
+                            )
                             syncControlTints()
                         } else {
                             viewModel.currentBgColor.value?.let { startLivingBackground(it) }
+                            lastPalette?.let { palette -> applyPaletteToPlayer(palette) }
+                            syncControlTints()
                         }
                     }
                 }
@@ -1017,6 +1032,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // The buttons follow the cover even when the background theming is
             // off, so the colour is taken here, before that switch is checked.
             artButtonColor = palette.getVibrantSwatch()?.rgb ?: palette.getDominantSwatch()?.rgb
+            lastPalette = palette
             syncControlTints()
 
             if (!themeManager.useAlbumArtThemingFlow.first()) {
@@ -1189,8 +1205,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // that does not read on the surface keeps the theme tint.
             val buttonSurface = viewModel.currentBgColor.value
                 ?: ThemeUtils.getThemeColor(requireContext(), android.R.attr.colorBackground)
-            val artIcon = com.music.myusiq.utils.PlayerButtonColors.iconOn(
-                artButtonColor, buttonSurface, accent,
+            // With the adaptive colours off every button takes the theme tint at
+            // once, whatever cover colour the last song left behind.
+            val artIcon = com.music.myusiq.utils.PlayerButtonColors.iconFor(
+                useAdaptive, artButtonColor, buttonSurface, accent,
             )
             val artIconTint = ColorStateList.valueOf(artIcon)
             listOf(
@@ -1206,7 +1224,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val playFallback = btnPlayPause.iconTint?.defaultColor ?: Color.WHITE
             btnPlayPause.setIconTint(
                 ColorStateList.valueOf(
-                    com.music.myusiq.utils.PlayerButtonColors.iconOn(artButtonColor, accent, playFallback)
+                    com.music.myusiq.utils.PlayerButtonColors.iconFor(
+                        useAdaptive, artButtonColor, accent, playFallback,
+                    )
                 )
             )
 
