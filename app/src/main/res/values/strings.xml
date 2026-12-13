@@ -87,6 +87,8 @@
     <string name="system_default">System</string>
     <string name="appearance_title">Look &amp; Feel</string>
     <string name="janitor_scan_stopped">Scan stopped. Nothing else was changed.</string>
+    <string name="driving_previous">Previous track</string>
+    <string name="driving_next">Next track</string>
     <string name="launch_application">Launch</string>
 
     <!-- Navigation -->

@@ -24,6 +24,8 @@ class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        // A driving screen must not turn off while the track plays.
+        view.keepScreenOn = true
 
         val ivArt = view.findViewById<ImageView>(R.id.ivDrivingArt)
         val tvTitle = view.findViewById<TextView>(R.id.tvDrivingTitle)
@@ -91,7 +93,7 @@ class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
                         val dur = viewModel.currentPlayingSong.value?.duration ?: 0
                         tvElapsed.text = formatTime(pos)
                         tvTotal.text = formatTime(dur)
-                        progress.progress = if (dur > 0) (pos * 1000 / dur) else 0
+                        progress.progress = com.music.myusiq.utils.DrivingProgress.fractionOf(pos, dur)
                     }
                 }
             }
