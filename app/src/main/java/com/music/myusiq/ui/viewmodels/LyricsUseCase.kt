@@ -1,6 +1,8 @@
 package com.music.myusiq.ui.viewmodels
 
 import android.app.Application
+import android.content.Context
+import android.content.SharedPreferences
 import android.media.MediaScannerConnection
 import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.data.MusicRepository
@@ -29,13 +31,24 @@ class LyricsUseCase(
     private val scope: CoroutineScope,
     private val lrcFetcher: LrcFetcher = LrcFetcher(),
 ) {
+    private companion object {
+        /** Last seen modification time of each song's sidecar lyric file. */
+        const val STAMP_PREFS = "lyrics_file_stamps"
+    }
+
     suspend fun getLyricsForSong(path: String): String? {
         val normalizedPath = PlatformUtils.normalizePath(path)
         val dbRecord = musicRepository.getLyricsForPath(normalizedPath)
-        if (dbRecord != null) {
-            val lyricsText = dbRecord.rawLyrics
-            return if (lyricsText.isBlank()) null else lyricsText
-        }
+        val cachedText = dbRecord?.rawLyrics?.takeIf { it.isNotBlank() }
+
+        // The database row used to win for good, so a lyric the user fixed by
+        // hand, or a `.lrc` downloaded next to the track, never showed again.
+        // Compare the newest sidecar file against the file we cached last and
+        // re-read when the file is newer.
+        val fileStamp = withContext(Dispatchers.IO) { newestSidecarStamp(path) }
+        val cachedStamp = stamps().getLong(normalizedPath, 0L)
+        val fileIsNewer = fileStamp > 0L && fileStamp > cachedStamp
+        if (cachedText != null && !fileIsNewer) return cachedText
 
         // Try local file loading and physical audio tag extraction as fallback
         val fileLyrics = withContext(Dispatchers.IO) {
@@ -80,11 +93,51 @@ class LyricsUseCase(
             // Cache in DB for faster future access and to associate with this new path
             scope.launch(Dispatchers.IO) {
                 musicRepository.upsertLyrics(LyricsOverride(normalizedPath, validLyrics))
+                rememberStamp(normalizedPath, fileStamp)
             }
             return validLyrics
         }
 
-        return null
+        // The file went away or holds nothing: the old database text is still
+        // the best copy, so keep showing it.
+        return cachedText
+    }
+
+    // ------------------------------------------------------ lyric file stamps
+
+    /**
+     * Sidecar lyric files for a song, in the same order the reader tries them.
+     * The stamp of these files is what tells a cached database row apart from
+     * a lyric the user changed afterwards.
+     */
+    private fun sidecarFiles(path: String): List<File> {
+        val musicFile = File(path)
+        val parent = musicFile.parentFile ?: return emptyList()
+        val baseName = musicFile.nameWithoutExtension
+        val lyricsDir = File(parent, "lyrics")
+        val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
+        return listOfNotNull(
+            File(lyricsDir, "$baseName.lrc"),
+            File(lyricsDir, "$baseName.txt"),
+            File(parent, "$baseName.lrc"),
+            File(parent, "$baseName.txt"),
+            appLyricsDir?.let { File(it, "$baseName.lrc") },
+        )
+    }
+
+    /** Newest modification time of the sidecar files, or 0 when there are none. */
+    private fun newestSidecarStamp(path: String): Long =
+        sidecarFiles(path)
+            .filter { it.exists() && it.length() > 0 }
+            .maxOfOrNull { it.lastModified() }
+            ?: 0L
+
+    private fun stamps(): SharedPreferences =
+        application.getSharedPreferences(STAMP_PREFS, Context.MODE_PRIVATE)
+
+    private fun rememberStamp(normalizedPath: String, stamp: Long) {
+        if (stamp <= 0L) return
+        stamps().edit().putLong(normalizedPath, stamp).apply()
     }
 
     private fun deleteFileSafely(file: File) {
@@ -141,6 +194,9 @@ class LyricsUseCase(
                     try {
                         lrcFile.writeText(lyrics)
                         LyricsFileRegistry.forApp(application).record(lrcFile.absolutePath)
+                        // The file this save just wrote is the newest copy, so
+                        // it must not read as "changed outside the app".
+                        rememberStamp(PlatformUtils.normalizePath(path), lrcFile.lastModified())
                     } catch (e: Exception) {
                         Log.w("LyricsUseCase", "Could not write lyrics file ${lrcFile.absolutePath}", e)
                     }
@@ -196,6 +252,7 @@ class LyricsUseCase(
                     appLyricsDir?.let { File(it, "$baseName.lrc") },
                 )
                 deleteOwnedLyricFiles(candidates)
+                stamps().edit().remove(normalizedPath).apply()
                 com.music.myusiq.utils.FileTagEditor.embedLyrics(musicFile, "")
             }
         } catch (e: Exception) {

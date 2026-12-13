@@ -11,6 +11,7 @@ import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
@@ -114,16 +115,45 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
         }
     }
 
+    /**
+     * The microphone is asked for only when the visualizer is switched on. The
+     * lyrics screen needs no audio recording to show text, so opening it used
+     * to ask for a permission the user had no use for yet.
+     */
     private val requestAudioPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
-                viewModel.refreshAudioSessionId()
-                val id = viewModel.audioSessionId.value
-                if (id > 0) {
-                    fftEngineManager?.attachToSession(id)
-                }
+                attachVisualizer()
+            } else {
+                Toast.makeText(
+                    requireContext(),
+                    R.string.visualizer_microphone_refused,
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
+
+    private fun attachVisualizer() {
+        viewModel.refreshAudioSessionId()
+        val id = viewModel.audioSessionId.value
+        if (id > 0) {
+            fftEngineManager?.attachToSession(id)
+        }
+    }
+
+    private fun visualizerMode(on: Int) {
+        stageVisualizerView.visibility = View.VISIBLE
+        stageVisualizerView.currentMode = on
+        if (ContextCompat.checkSelfPermission(
+                requireContext(),
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            attachVisualizer()
+        } else {
+            requestAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     override fun onStart() {
         super.onStart()
@@ -132,14 +162,14 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
             addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             setWindowAnimations(com.google.android.material.R.style.Animation_Design_BottomSheetDialog)
         }
-        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        } else {
-            viewModel.refreshAudioSessionId()
-            val id = viewModel.audioSessionId.value
-            if (id > 0) {
-                fftEngineManager?.attachToSession(id)
-            }
+        // No prompt here: the session is attached only when the permission is
+        // already held. Otherwise the visualizer asks for it when it is turned on.
+        if (ContextCompat.checkSelfPermission(
+                requireContext(),
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            attachVisualizer()
         }
     }
 
@@ -152,33 +182,21 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
         val btnMenu = view.findViewById<MaterialButton>(R.id.btnStageVisualizerMenu)
         btnMenu?.setOnClickListener {
             val popup = androidx.appcompat.widget.PopupMenu(requireContext(), btnMenu)
-            popup.menu.add(0, 0, 0, "Visualizer Off")
-            popup.menu.add(0, 1, 1, "Spectrum Analyzer")
-            popup.menu.add(0, 2, 2, "Circular Pulse Ring")
-            popup.menu.add(0, 3, 3, "Liquid Waveform")
-            popup.menu.add(0, 4, 4, "Particle Field")
+            popup.menu.add(0, 0, 0, getString(R.string.visualizer_off))
+            popup.menu.add(0, 1, 1, getString(R.string.visualizer_style_spectrum))
+            popup.menu.add(0, 2, 2, getString(R.string.visualizer_style_circular_pulse))
+            popup.menu.add(0, 3, 3, getString(R.string.visualizer_style_waveform))
+            popup.menu.add(0, 4, 4, getString(R.string.visualizer_style_particle_field))
 
             popup.setOnMenuItemClickListener { menuItem ->
                 when (menuItem.itemId) {
                     0 -> {
                         stageVisualizerView.visibility = View.GONE
                     }
-                    1 -> {
-                        stageVisualizerView.visibility = View.VISIBLE
-                        stageVisualizerView.currentMode = FullscreenVisualizerView.MODE_SPECTRUM
-                    }
-                    2 -> {
-                        stageVisualizerView.visibility = View.VISIBLE
-                        stageVisualizerView.currentMode = FullscreenVisualizerView.MODE_CIRCULAR
-                    }
-                    3 -> {
-                        stageVisualizerView.visibility = View.VISIBLE
-                        stageVisualizerView.currentMode = FullscreenVisualizerView.MODE_WAVEFORM
-                    }
-                    4 -> {
-                        stageVisualizerView.visibility = View.VISIBLE
-                        stageVisualizerView.currentMode = FullscreenVisualizerView.MODE_PARTICLES
-                    }
+                    1 -> visualizerMode(FullscreenVisualizerView.MODE_SPECTRUM)
+                    2 -> visualizerMode(FullscreenVisualizerView.MODE_CIRCULAR)
+                    3 -> visualizerMode(FullscreenVisualizerView.MODE_WAVEFORM)
+                    4 -> visualizerMode(FullscreenVisualizerView.MODE_PARTICLES)
                 }
                 true
             }

@@ -26,6 +26,7 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
     private lateinit var tvCurrentLinePrompt: TextView
     private lateinit var etLyricsText: TextInputEditText
     private lateinit var btnMarkTimestamp: MaterialButton
+    private lateinit var btnPreviousLine: MaterialButton
     private lateinit var btnSaveLrc: MaterialButton
     private lateinit var btnCancel: MaterialButton
 
@@ -42,6 +43,7 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
         tvCurrentLinePrompt = view.findViewById(R.id.tvCurrentLinePrompt)
         etLyricsText = view.findViewById(R.id.etLyricsText)
         btnMarkTimestamp = view.findViewById(R.id.btnMarkTimestamp)
+        btnPreviousLine = view.findViewById(R.id.btnPreviousLine)
         btnSaveLrc = view.findViewById(R.id.btnSaveLrc)
         btnCancel = view.findViewById(R.id.btnCancel)
 
@@ -49,6 +51,12 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
 
         btnMarkTimestamp.setOnClickListener {
             markCurrentTimestamp()
+        }
+
+        // Stepping back re-opens the line just stamped, so a line synced too
+        // early or too late can be corrected without scrolling and retyping.
+        btnPreviousLine.setOnClickListener {
+            stepBackOneLine()
         }
 
         btnSaveLrc.setOnClickListener {
@@ -67,19 +75,19 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun markCurrentTimestamp() {
+        val fullText = etLyricsText.text?.toString() ?: ""
+        val rawLines = fullText.split("\n").toMutableList()
+
+        if (rawLines.isEmpty() || currentLineIndex >= rawLines.size) {
+            Toast.makeText(requireContext(), R.string.lyric_editor_all_synced, Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val currentPositionMs = viewModel.currentPosition.value
         val minutes = (currentPositionMs / 1000) / 60
         val seconds = (currentPositionMs / 1000) % 60
         val hundredths = (currentPositionMs % 1000) / 10
         val timestampStr = String.format(Locale.US, "[%02d:%02d.%02d]", minutes, seconds, hundredths)
-
-        val fullText = etLyricsText.text?.toString() ?: ""
-        val rawLines = fullText.split("\n").toMutableList()
-
-        if (rawLines.isEmpty() || currentLineIndex >= rawLines.size) {
-            Toast.makeText(requireContext(), "No more lines to sync", Toast.LENGTH_SHORT).show()
-            return
-        }
 
         val targetLine = rawLines[currentLineIndex].trim()
         val cleanText = if (targetLine.startsWith("[")) {
@@ -89,14 +97,62 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
         }
 
         rawLines[currentLineIndex] = "$timestampStr $cleanText"
-        etLyricsText.setText(rawLines.joinToString("\n"))
+        val newText = rawLines.joinToString("\n")
+        etLyricsText.setText(newText)
+
+        // setText puts the caret back at the top of the field, so a long lyric
+        // had to be scrolled to the same place after every line. Put the caret
+        // at the end of the line just stamped instead.
+        val caret = lineEndOffset(rawLines, currentLineIndex)
+        etLyricsText.post {
+            val textLength = etLyricsText.text?.length ?: 0
+            etLyricsText.setSelection(caret.coerceIn(0, textLength))
+            scrollToLine(currentLineIndex)
+        }
 
         currentLineIndex++
-        if (currentLineIndex < rawLines.size) {
-            tvCurrentLinePrompt.text = "Next: ${rawLines[currentLineIndex].trim()}"
-        } else {
-            tvCurrentLinePrompt.text = "All lines synced! Tap 'Save Synced LRC'"
+        updatePrompt(rawLines)
+    }
+
+    /** Steps back to the line before the next one, so it can be stamped again. */
+    private fun stepBackOneLine() {
+        val lines = etLyricsText.text?.toString()?.split("\n").orEmpty()
+        if (currentLineIndex == 0) {
+            updatePrompt(lines)
+            return
         }
+        currentLineIndex--
+        updatePrompt(lines)
+        val caret = lineEndOffset(lines, currentLineIndex)
+        etLyricsText.post {
+            val textLength = etLyricsText.text?.length ?: 0
+            etLyricsText.setSelection(caret.coerceIn(0, textLength))
+            scrollToLine(currentLineIndex)
+        }
+    }
+
+    private fun updatePrompt(lines: List<String>) {
+        tvCurrentLinePrompt.text = if (currentLineIndex < lines.size) {
+            getString(R.string.lyric_editor_next_line, lines[currentLineIndex].trim())
+        } else {
+            getString(R.string.lyric_editor_all_synced)
+        }
+    }
+
+    /** Character offset of the end of [index] inside the joined text. */
+    private fun lineEndOffset(lines: List<String>, index: Int): Int {
+        if (index !in lines.indices) return 0
+        var offset = lines[index].length
+        for (i in 0 until index) offset += lines[i].length + 1
+        return offset
+    }
+
+    /** Keeps the edited line inside the field instead of leaving it above the fold. */
+    private fun scrollToLine(index: Int) {
+        val layout = etLyricsText.layout ?: return
+        if (index < 0 || index >= layout.lineCount) return
+        val target = (layout.getLineTop(index) - etLyricsText.height / 3).coerceAtLeast(0)
+        etLyricsText.scrollTo(0, target)
     }
 
     private fun setupObservers() {

@@ -60,6 +60,15 @@
         android:layout_marginBottom="12dp">
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPreviousLine"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginEnd="8dp"
+            android:text="@string/lyric_editor_previous_line" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnMarkTimestamp"
             style="@style/Widget.Material3.Button"
             android:layout_width="0dp"
