@@ -293,6 +293,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             mediaPermissionWasGranted = true
             viewModel.loadSongs()
             permissionManager.checkNotificationPermission()
+            checkRestoredFoldersOnce()
         }
         permissionManager.onStoragePermissionDenied = {
             showPermissionDeniedNotice(
@@ -341,7 +342,52 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     private fun showDatabaseRecoveryNotice() {
         val path = com.music.myusiq.DatabaseProvider.consumeRecoveryNotice(this) ?: return
-        Toast.makeText(this, getString(R.string.database_recovery_notice, path), Toast.LENGTH_LONG).show()
+        // The copy lives in app storage, which no file manager can open. Point
+        // the user at the screen that can export it instead of at a path.
+        Log.w("MainActivity", "The database could not be opened and was moved aside: $path")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.recovered_data_title)
+            .setMessage(R.string.database_recovery_notice)
+            .setNegativeButton(R.string.recovered_data_close, null)
+            .setPositiveButton(R.string.recovered_data_export) { _, _ ->
+                viewModel.navigateToTab(R.id.dest_settings)
+            }
+            .show()
+    }
+
+    /**
+     * Android Auto Backup can bring the folder list from an old phone, where
+     * the tree permissions do not exist. The library then scans empty with no
+     * explanation. Check once per install, and only when the library is empty.
+     */
+    private fun checkRestoredFoldersOnce() {
+        val prefs = getSharedPreferences("db_recovery_prefs", MODE_PRIVATE)
+        if (prefs.getBoolean("restored_folders_checked", false)) return
+        lifecycleScope.launch {
+            val unreadable = withContext(Dispatchers.IO) {
+                val songs = runCatching {
+                    com.music.myusiq.data.platform.AndroidMusicScanner(applicationContext).scanAllSongs()
+                }.getOrDefault(emptyList())
+                if (songs.isNotEmpty()) {
+                    0
+                } else {
+                    com.music.myusiq.utils.BackupManager.restoredFoldersUnreadable(applicationContext)
+                }
+            }
+            prefs.edit().putBoolean("restored_folders_checked", true).apply()
+            if (unreadable > 0 && !isFinishing) showRestoredFoldersNotice()
+        }
+    }
+
+    private fun showRestoredFoldersNotice() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.restored_folders_title)
+            .setMessage(R.string.restored_folders_message)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.restored_folders_action) { _, _ ->
+                viewModel.navigateToTab(R.id.dest_folders)
+            }
+            .show()
     }
 
     /**

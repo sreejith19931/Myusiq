@@ -253,7 +253,7 @@
     <string name="library_loading">Library is still loading&#8230;</string>
     <string name="playing_mood_mix">Playing %s Mix 🎵</string>
     <string name="backup_created">Backup created successfully</string>
-    <string name="database_recovery_notice">Myusiq could not open your music library database and started a fresh one. The old file is kept for recovery: %1$s</string>
+    <string name="database_recovery_notice">Myusiq could not open your music library database, so it started a new one. A copy of the old database is kept. Open Backup &amp; Maintenance, then Recovered data, to export it.</string>
     <string name="backup_failed">Backup failed</string>
     <string name="restore_successful">Restore successful! Restart app to apply.</string>
     <string name="restore_failed">Restore failed</string>
@@ -742,4 +742,26 @@
     <string name="no_online_matches">No online matches found</string>
     <!-- Player, landscape utility row -->
     <string name="player_more_like_this">More like this</string>
+    <!-- Data safety: backup and restore progress, the restore preview, the
+         database copies kept for recovery, and folders from an old phone. -->
+    <string name="backup_in_progress">Writing the backup…</string>
+    <string name="backup_cancelled">Backup cancelled</string>
+    <string name="restore_in_progress">Restoring the backup…</string>
+    <string name="restore_cancelled">Restore cancelled</string>
+    <string name="restore_preview_title">Check this backup</string>
+    <string name="restore_preview_unknown_date">an unknown date</string>
+    <string name="restore_preview_unknown_version">an unknown version</string>
+    <string name="restore_preview_message">Backup from %1$s, written by Myusiq %2$s.\n\n%3$d playlists (%4$d tracks)\n%5$d favorites\n%6$d tag edits\n%7$d history entries\n%8$d folder settings</string>
+    <string name="recovered_data_title">Recovered data</string>
+    <string name="recovered_data_desc">Database copies kept before an update or after a reset</string>
+    <string name="recovered_data_message">A copy of the database is kept before a database update and when a database cannot be opened. Pick a copy to export it, or delete the older copies.</string>
+    <string name="recovered_data_none">No copies are kept.</string>
+    <string name="recovered_data_export">Export</string>
+    <string name="recovered_data_exported">Copy exported</string>
+    <string name="recovered_data_delete_old">Delete old copies</string>
+    <string name="recovered_data_deleted">Deleted %1$d old copies</string>
+    <string name="recovered_data_close">Close</string>
+    <string name="restored_folders_title">Music folders from the old phone</string>
+    <string name="restored_folders_message">Your settings kept the music folders of the phone this copy came from. This phone cannot open them, so the library is empty. Choose your music folder to scan it.</string>
+    <string name="restored_folders_action">Choose folder</string>
 </resources>
