@@ -27,8 +27,8 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnChangeArt"
                 style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
                 android:layout_gravity="bottom|end"
                 android:layout_margin="4dp"
                 app:icon="@drawable/ic_edit"
