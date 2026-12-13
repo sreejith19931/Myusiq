@@ -8,6 +8,7 @@ import com.music.myusiq.domain.models.LyricsOverride
 import com.music.myusiq.utils.LrcFetcher
 import com.music.myusiq.utils.LyricsCleanupPlan
 import com.music.myusiq.utils.LyricsFileRegistry
+import com.music.myusiq.utils.LyricsText
 import com.music.myusiq.utils.PlatformUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -48,21 +49,21 @@ class LyricsUseCase(
 
                     // 1. Check 'lyrics' subfolder (Priority)
                     val lrcFile = File(lyricsDir, "$baseName.lrc")
-                    if (lrcFile.exists() && lrcFile.length() > 0) return@withContext lrcFile.readText()
+                    if (lrcFile.exists() && lrcFile.length() > 0) return@withContext LyricsText.read(lrcFile)
 
                     val txtFile = File(lyricsDir, "$baseName.txt")
-                    if (txtFile.exists() && txtFile.length() > 0) return@withContext txtFile.readText()
+                    if (txtFile.exists() && txtFile.length() > 0) return@withContext LyricsText.read(txtFile)
 
                     // 2. Check same folder
                     val sameFolderLrc = File(parentFolder, "$baseName.lrc")
-                    if (sameFolderLrc.exists() && sameFolderLrc.length() > 0) return@withContext sameFolderLrc.readText()
+                    if (sameFolderLrc.exists() && sameFolderLrc.length() > 0) return@withContext LyricsText.read(sameFolderLrc)
 
                     val sameFolderTxt = File(parentFolder, "$baseName.txt")
-                    if (sameFolderTxt.exists() && sameFolderTxt.length() > 0) return@withContext sameFolderTxt.readText()
+                    if (sameFolderTxt.exists() && sameFolderTxt.length() > 0) return@withContext LyricsText.read(sameFolderTxt)
 
                     // 3. Check app external backup directory
                     val backupLrc = File(appLyricsDir, "$baseName.lrc")
-                    if (backupLrc.exists() && backupLrc.length() > 0) return@withContext backupLrc.readText()
+                    if (backupLrc.exists() && backupLrc.length() > 0) return@withContext LyricsText.read(backupLrc)
 
                     // 4. Try extracting embedded lyrics from ID3/FLAC tag directly
                     val embeddedLyrics = com.music.myusiq.utils.FileTagEditor.extractLyrics(musicFile)
