@@ -143,18 +143,18 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
         }
 
         btnCancel.setOnClickListener {
-            // Remember proposals the user closed without applying, so future
-            // scans stop re-proposing the same rejected matches.
-            val unselected = candidateItems.filter { !it.isSelected && it.proposedEdit.matchConfidence > 0 }
-            if (unselected.isNotEmpty()) {
-                com.music.myusiq.utils.JanitorResultsCache.recordDismissed(requireContext(), unselected)
-            }
-            // Everything reviewed here (applied or dismissed) is done — persist
-            // to the public record so reinstalls skip these tracks.
-            markAllReviewed()
+            // Stop at once and keep what is already fixed. A cancelled review
+            // must not fingerprint the rows the user never decided on, and it
+            // must not record them as dismissed: both hid those proposals for
+            // good. Split is left as it was, so nothing is half-written.
             viewModel.cancelJanitorScan()
             viewModel.cancelBulkUpdate()
             viewModel.clearJanitorScanState()
+            android.widget.Toast.makeText(
+                requireContext(),
+                R.string.janitor_scan_stopped,
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
             dismiss()
         }
 
