@@ -24,6 +24,8 @@ import com.music.myusiq.domain.usecase.MatchSearchUseCase
 import com.music.myusiq.domain.usecase.MetadataSanitizerUseCase
 import com.music.myusiq.domain.usecase.ScanState
 import com.music.myusiq.ui.MainActivity
+import com.music.myusiq.ui.janitor.JanitorScope
+import com.music.myusiq.utils.JanitorProcessedCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.flow.firstOrNull
@@ -58,17 +60,34 @@ class JanitorBackgroundWorker(
 
             if (songs.isEmpty()) return ListenableWorker.Result.success()
 
+            // Same scope the screen uses: the folder choice the user made is
+            // remembered, and an empty choice means every folder.
+            val scopedSongs = JanitorScope.filter(songs, JanitorScope.load(context))
+            if (scopedSongs.isEmpty()) {
+                Log.i(TAG, "The chosen Janitor folders hold no tracks; nothing to scan")
+                return ListenableWorker.Result.success()
+            }
+
             val sanitizer = MetadataSanitizerUseCase()
             val fingerprinting = AudioFingerprintingUseCase()
             val matchSearch = MatchSearchUseCase()
+            // The same three inputs the in-app screen passes: the stored
+            // waveforms, and the record of tracks the user already reviewed or
+            // fixed. Without them a nightly pass re-fingerprints and re-proposes
+            // work the user has done.
             val scanUseCase = JanitorScanUseCase(
                 downloadImage = { ctx, url -> downloadAndCacheImage(ctx, url) },
                 metadataSanitizerUseCase = sanitizer,
                 fingerprintingUseCase = fingerprinting,
-                matchSearchUseCase = matchSearch
+                matchSearchUseCase = matchSearch,
+                waveformProvider = { loadStoredWaveforms() },
+                isTrackProcessed = { song ->
+                    runCatching { JanitorProcessedCache.isProcessed(context, song) }
+                        .getOrDefault(false)
+                },
             )
 
-            val scanState = scanUseCase.scanTracks(songs, context)
+            val scanState = scanUseCase.scanTracks(scopedSongs, context)
                 .filterIsInstance<ScanState.ScanCompleted>()
                 .firstOrNull()
 
@@ -88,6 +107,22 @@ class JanitorBackgroundWorker(
             // (no network, unreadable folder, full disk) can be found.
             Log.e(TAG, "Background janitor scan failed", e)
             ListenableWorker.Result.failure()
+        }
+    }
+
+    /**
+     * The waveforms the app already stored, keyed by track id, so the nightly
+     * pass does not decode every audio file a second time.
+     */
+    private suspend fun loadStoredWaveforms(): Map<String, String> = withContext(Dispatchers.IO) {
+        try {
+            com.music.myusiq.DatabaseProvider.getDatabase(context)
+                .playlistDao()
+                .getAllLibraryTracksSync()
+                .associate { it.id to (it.waveformAmplitudes ?: "") }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read the stored waveforms", e)
+            emptyMap()
         }
     }
 

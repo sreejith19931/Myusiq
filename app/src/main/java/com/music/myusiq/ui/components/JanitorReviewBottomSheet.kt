@@ -338,7 +338,9 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
 
                                 fun updateFilteredList() {
                                     val filtered = when (chipGroupFilter.checkedChipId) {
-                                        R.id.chipFilterMissingArt -> candidateItems.filter { it.currentArtworkUri == null || it.proposedEdit.artworkUri != null }
+                                        // A real flag from the scan (or the cache):
+                                        // currentArtworkUri is null on every row.
+                                        R.id.chipFilterMissingArt -> candidateItems.filter { !it.hasArtwork }
                                         R.id.chipFilterUnknownArtist -> candidateItems.filter { it.song.artist.isBlank() || it.song.artist.equals("<unknown>", true) || it.song.artist.equals("unknown artist", true) }
                                         R.id.chipFilterMessy -> candidateItems.filter { it.song.title.contains("_") || it.song.title.endsWith(".mp3", true) }
                                         else -> candidateItems

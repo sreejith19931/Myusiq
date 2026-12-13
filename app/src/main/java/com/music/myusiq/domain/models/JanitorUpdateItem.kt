@@ -21,5 +21,14 @@ data class JanitorUpdateItem(
     var fixPlan: com.music.myusiq.domain.usecase.MetadataFixPlan? = null,
 
     /** True when the genre came from the online match only, so the user can check it. */
-    var genreGuessed: Boolean = false
+    var genreGuessed: Boolean = false,
+
+    /**
+     * True when the track already has artwork of its own on disk.
+     *
+     * [currentArtworkUri] is null on every scanned row, so it cannot answer the
+     * review sheet's "Missing art" question. This flag is set by the scan and
+     * kept in the results cache.
+     */
+    var hasArtwork: Boolean = false
 )

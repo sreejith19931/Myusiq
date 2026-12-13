@@ -290,7 +290,8 @@ class JanitorScanUseCase(
                                         isSelected = isHighConfidence && fixPlan.hasChanges,
                                         suggestedMatches = suggestions,
                                         fixPlan = fixPlan,
-                                        genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE
+                                        genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE,
+                                        hasArtwork = hasArtNow
                                     )
                                     results.add(item)
                                 }
@@ -404,6 +405,7 @@ class JanitorScanUseCase(
         val fallbackMeta = CloudMetadataResolver.extractOfflineFallbackMetadata(song.path, song.title, song.artist, song.album)
         val albumKey = song.album.trim().lowercase()
         val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
+        val hasOwnArtwork = artFile != null && artFile.exists() && artFile.length() > 0
         val artworkUri = artFile?.let { Uri.fromFile(it) } ?: albumArtworkMap[albumKey]
 
         val fallbackYear = YearParser.parse(fallbackMeta.year)?.toString()
@@ -452,7 +454,8 @@ class JanitorScanUseCase(
             isSelected = false,
             suggestedMatches = emptyList(),
             fixPlan = fixPlan,
-            genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE
+            genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE,
+            hasArtwork = hasOwnArtwork
         )
         results.add(item)
     }
