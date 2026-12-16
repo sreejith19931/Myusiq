@@ -1,27 +1,95 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Page Not Found | Myusiq</title>
-    <meta name="robots" content="noindex">
-    <meta name="description" content="The page you were looking for doesn't exist. Head back to the Myusiq homepage to download the app.">
-    <meta name="theme-color" content="#090D16">
-    <link rel="icon" type="image/svg+xml" href="/images/app_logo.svg">
-    <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
-    <link rel="stylesheet" href="/style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Page Not Found | Myusiq</title>
+  <meta name="robots" content="noindex">
+  <meta name="description" content="The page you were looking for does not exist. Head back to the Myusiq homepage to download the app.">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F3FF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <script src="/theme-init.js"></script>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/main.js" defer></script>
 </head>
 <body>
-    <main style="min-height: 100vh; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px;">
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="/" aria-label="Myusiq home">
+        <img src="/images/app_logo.svg" alt="" width="36" height="36">
+        <span>Myusiq</span>
+      </a>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="/#features">Features</a>
+        <a href="/#screenshots">Screenshots</a>
+        <a href="/changelog.html">Changelog</a>
+        <a href="/#faq">FAQ</a>
+        <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+        <a class="btn btn-primary btn-sm nav-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+        <details class="mobile-menu">
+          <summary class="menu-toggle"><span class="visually-hidden">Menu</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary>
+          <nav class="mobile-menu-panel" aria-label="Mobile navigation">
+            <a href="/#features">Features</a>
+            <a href="/#screenshots">Screenshots</a>
+            <a href="/changelog.html">Changelog</a>
+            <a href="/#faq">FAQ</a>
+            <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+            <a href="/">Home</a>
+            <a class="btn btn-primary btn-sm" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="not-found">
+      <div>
+        <img src="/images/app_logo.svg" alt="" width="72" height="72">
+        <h1>404 — Page not found</h1>
+        <p>That page does not exist, but your music is still waiting for you.</p>
+        <a class="btn btn-primary" href="/">Back to home</a>
+        <p class="proof-note"><a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Report a broken link</a></p>
+      </div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
         <div>
-            <img src="/images/app_logo.svg" alt="Myusiq Logo" style="width: 72px; height: 72px; margin-bottom: 24px;">
-            <h1 style="font-size: 2.2rem; margin-bottom: 12px;">404 — Page Not Found</h1>
-            <p style="color: var(--on-surface-variant); margin-bottom: 28px;">That page doesn't exist, but your music is still waiting for you.</p>
-            <a href="/" class="btn btn-primary">🏠 Back to Home</a>
-            <p style="margin-top: 24px; font-size: 0.9rem;">
-                <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener" style="color: var(--primary);">Report a broken link</a>
-            </p>
+          <a class="footer-brand" href="/">
+            <img src="/images/app_logo.svg" alt="" width="32" height="32">
+            <span>Myusiq</span>
+          </a>
+          <p class="footer-desc">A free, offline music player for Android. No ads, no account, no tracking.</p>
         </div>
-    </main>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Issues</a>
+          <a href="/changelog.html">Changelog</a>
+          <a href="/privacy.html">Privacy</a>
+          <a href="/report.html">Report a bug</a>
+          <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Telegram</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>Built by Sreejith · MIT licence</span>
+        <span>© 2026 Myusiq Project</span>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

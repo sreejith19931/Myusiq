@@ -1,0 +1,59 @@
+{
+  "version": "1.9.1",
+  "tag": "v1.9.1",
+  "date": "2026-12-12",
+  "published_at": "2026-12-12T08:58:43Z",
+  "releases_count": 28,
+  "site_updated": "2026-12-16",
+  "phone": {
+    "name": "Myusiq-v1.9.1.apk",
+    "url": "https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk",
+    "size_bytes": 12819442,
+    "size": "12.8 MB",
+    "sha256": "94032b846a849603609461f499732dc3756af3c215b43dfceb12fa0e3b35fd8c"
+  },
+  "wear": {
+    "name": "Myusiq-Wear-v1.9.1.apk",
+    "url": "https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk",
+    "size_bytes": 7120147,
+    "size": "7.1 MB",
+    "sha256": "36ff79e01133fbc3bab1c6eb54bea987af2ab07bcc59c634373c2df1b21a5150"
+  },
+  "signing_cert_sha256": "a48db6c04f405eb2f087c6df1ce7ef08047a225c5b8cb03813ef56488128a98e",
+  "signing_cert_dn": "CN=Sreejith Rajagopalan",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "native": "English"
+    },
+    {
+      "code": "hi",
+      "name": "Hindi",
+      "native": "हिन्दी"
+    },
+    {
+      "code": "ta",
+      "name": "Tamil",
+      "native": "தமிழ்"
+    },
+    {
+      "code": "ml",
+      "name": "Malayalam",
+      "native": "മലയാളം"
+    }
+  ],
+  "summary": "The GitHub APK can now update itself, and the interface is available in English, Hindi, Tamil and Malayalam.",
+  "highlights": [
+    "The GitHub APK updates itself in place: it downloads the new release in the background and hands it to Android's installer, which checks the signature first.",
+    "The interface is available in English, Hindi, Tamil and Malayalam, including the What's New list.",
+    "The Play build keeps Google Play updates and does not ask for the install-packages permission. It is in closed testing only; there is no public Play listing yet."
+  ],
+  "repo_url": "https://github.com/sreejith19931/Myusiq",
+  "releases_url": "https://github.com/sreejith19931/Myusiq/releases",
+  "notes_url": "https://github.com/sreejith19931/Myusiq/releases/tag/v1.9.1",
+  "issues_url": "https://github.com/sreejith19931/Myusiq/issues",
+  "actions_url": "https://github.com/sreejith19931/Myusiq/actions/workflows/build.yml",
+  "license_url": "https://github.com/sreejith19931/Myusiq/blob/main/LICENSE",
+  "telegram_url": "https://t.me/+j2pPQYhxkz1mN2Yy"
+}

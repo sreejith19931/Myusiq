@@ -1,103 +1,153 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Privacy Policy | Myusiq</title>
-    <meta name="description" content="Myusiq privacy policy: your music library stays on your device. No analytics, no ads, no tracking — only user-initiated scrobbling and metadata lookups.">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
-    <link rel="canonical" href="https://myusiq.vercel.app/privacy.html">
-    <link rel="icon" type="image/svg+xml" href="images/app_logo.svg">
-    <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css">
-    <meta name="theme-color" content="#090D16">
-    <meta property="og:title" content="Privacy Policy | Myusiq">
-    <meta property="og:description" content="Myusiq privacy policy: your music library stays on your device. No analytics, no ads, no tracking.">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://myusiq.vercel.app/privacy.html">
-    <meta property="og:image" content="https://myusiq.vercel.app/images/og_banner.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Myusiq — Modern Offline Music Player for Android">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Privacy Policy | Myusiq">
-    <meta name="twitter:description" content="Your music library stays on your device. No analytics, no ads, no tracking.">
-    <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy | Myusiq</title>
+  <meta name="description" content="Myusiq privacy policy: your music library stays on your device. No analytics, no ads, no tracking. Lists every online feature, including automatic mood genre lookups on Wi-Fi.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="canonical" href="https://myusiq.vercel.app/privacy.html">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F3FF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Myusiq">
+  <meta property="og:title" content="Privacy Policy | Myusiq">
+  <meta property="og:description" content="Your music library stays on your device. No analytics, no ads, no tracking. Every online feature is listed, including automatic mood genre lookups on Wi-Fi.">
+  <meta property="og:url" content="https://myusiq.vercel.app/privacy.html">
+  <meta property="og:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Privacy Policy | Myusiq">
+  <meta name="twitter:description" content="Your music library stays on your device. No analytics, no ads, no tracking.">
+  <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta name="twitter:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
 </head>
 <body>
-    <header class="container" style="max-width: 800px; padding-top: 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
-        <a href="./" style="display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none;">
-            <img src="images/app_logo.svg" alt="Myusiq logo" style="width: 28px; height: 28px;">
-            <span class="brand-font" style="font-size: 1.15rem; font-weight: 800;">Myusiq</span>
-        </a>
-        <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk" class="btn btn-primary" style="font-size: 0.9rem; padding: 8px 18px;">⬇️ Download APK (12.8 MB)</a>
-    </header>
-    <main style="padding-top: 32px;">
-        <div class="container" style="max-width: 800px;">
-            <div class="section-header" style="margin-bottom: 40px;">
-                <span class="section-badge">Legal</span>
-                <h1 class="section-title">Privacy Policy</h1>
-                <p class="section-subtitle">Effective: December 11, 2026 · Applies to the Myusiq Android app and this website.</p>
-            </div>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>The short version</h3>
-                <p>Myusiq is a local music player. Your music, playlists, play history and settings live only on your device. The app contains <strong>no analytics, no advertising SDKs and no tracking of any kind</strong>. Nothing is sent anywhere unless <em>you</em> explicitly use an online feature described below — and those features never include more than the query itself. The one exception is the update check in the sideload build, which asks GitHub for a version number and sends nothing about you or your library.</p>
-            </div>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="./" aria-label="Myusiq home">
+        <img src="images/app_logo.svg" alt="" width="36" height="36">
+        <span>Myusiq</span>
+      </a>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="./#features">Features</a>
+        <a href="./#screenshots">Screenshots</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="./#faq">FAQ</a>
+        <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+        <a class="btn btn-primary btn-sm nav-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+        <details class="mobile-menu">
+          <summary class="menu-toggle"><span class="visually-hidden">Menu</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary>
+          <nav class="mobile-menu-panel" aria-label="Mobile navigation">
+            <a href="./#features">Features</a>
+            <a href="./#screenshots">Screenshots</a>
+            <a href="changelog.html">Changelog</a>
+            <a href="./#faq">FAQ</a>
+            <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+            <a class="btn btn-primary btn-sm" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>What stays on your device</h3>
-                <p>Everything you create and configure: your scanned library, playlists, smart playlists, favorites, play counts and history, mood profiles, equalizer presets, lyrics, widgets and app preferences. Scrobble credentials (a ListenBrainz token or Last.fm session key, entered only if you opt in) are stored locally and are explicitly excluded from Android cloud backups and device transfers.</p>
-            </div>
+  <main id="main" class="page-main">
+    <div class="container prose">
+      <div class="page-head">
+        <p class="section-kicker">Legal</p>
+        <h1>Privacy Policy</h1>
+        <p>Effective December 11, 2026 · Last updated December 16, 2026 · Applies to the Myusiq Android app and this website.</p>
+      </div>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>Online features</h3>
-                <p>Apart from the update check in the sideload build, the app makes no network request in the background. Requests happen only when you use a feature:</p>
-                <p><strong>Scrobbling</strong> — if you enable it, played track titles, artists and albums are submitted to the service you chose: ListenBrainz (<code>api.listenbrainz.org</code>) or Last.fm (<code>ws.audioscrobbler.com</code>, <code>www.last.fm</code>), using your own account credentials.</p>
-                <p><strong>Metadata &amp; artwork lookup</strong> — the Library Janitor's "search online" sends the track title and/or artist name to iTunes (<code>itunes.apple.com</code>), Deezer (<code>api.deezer.com</code>) and MusicBrainz (<code>musicbrainz.org</code>).</p>
-                <p><strong>Lyrics search</strong> — sends the track title and artist to LRCLIB (<code>lrclib.net</code>) and the lyrist API (<code>lyrist.vercel.app</code>).</p>
-                <p><strong>In-app updates</strong> — the <strong>Google Play build</strong> checks for updates through Google Play and never calls an update server of its own. The <strong>sideload build</strong> (the APK from the GitHub releases page) asks the public GitHub API at <code>api.github.com</code> for the latest release when the app opens, at most once a day per version, and when you tap "Check for updates" in Settings. That request carries no data about you or your library. When a newer version exists, the app downloads it and hands it to the Android system installer, which checks the signature before installing anything; the APK is never saved to your storage.</p>
-            </div>
+      <section class="prose-card">
+        <h2>The short version</h2>
+        <p>Myusiq is a local music player. Your music, playlists, play history and settings live only on your device. The app contains <strong>no analytics, no advertising SDKs and no tracking of any kind</strong>. There is no Myusiq account and no Myusiq server that receives your library.</p>
+        <p>The app does use the network for the features listed below. That includes an <strong>automatic mood genre lookup</strong> that runs after a library scan on unmetered Wi-Fi when the battery is not low. It sends track titles and artists to iTunes, Deezer and MusicBrainz, as described under Online features.</p>
+      </section>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>Permissions</h3>
-                <p><strong>Music and audio</strong> (<code>READ_MEDIA_AUDIO</code>, and <code>READ_EXTERNAL_STORAGE</code> up to Android 12) — to scan and play your library. <strong>Microphone</strong> (<code>RECORD_AUDIO</code>) — Android reuses the record-audio permission to read the audio session for the visualizer; no audio is ever recorded or stored. <strong>Notifications</strong> — the playback media card. <strong>Bluetooth</strong> — to pause playback when headphones disconnect. <strong>Modify audio settings</strong> — for the equalizer. <strong>Internet and network state</strong> — for the features above. <strong>Wake lock, foreground service and notification</strong> — so playback keeps running with the screen off. <strong>Vibrate</strong> — haptic feedback. <strong>Write settings</strong> — only when you ask the app to change a system setting. <strong>Start at boot</strong> — the background work library uses it to resume a pending job after a restart.</p>
-                <p><strong>Install packages</strong> (<code>REQUEST_INSTALL_PACKAGES</code>) — <strong>sideload build only</strong>. It lets the app install its own update after the Android installer confirms it. The Google Play build does not declare this permission and cannot install an APK; it is not part of the Play listing. Myusiq does not request location, contacts, camera or phone state.</p>
-            </div>
+      <section class="prose-card">
+        <h2>What stays on your device</h2>
+        <p>Everything you create and configure: your scanned library, playlists, smart playlists, favourites, play counts and history, mood profiles, equalizer presets, lyrics, widgets and app preferences. Scrobble credentials (a ListenBrainz token, or a Last.fm API key, shared secret and session key, entered only if you opt in) are stored locally and are excluded from Android cloud backups and device transfers.</p>
+      </section>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>Backups and the website</h3>
-                <p>App backups are files you export yourself, stored wherever you choose — Myusiq does not upload them anywhere. This website sets no tracking cookies and loads no third-party analytics; it is a static page served by Vercel, which may process standard web-server logs.</p>
-            </div>
+      <section class="prose-card">
+        <h2>Online features</h2>
+        <p><strong>Automatic mood genre lookup</strong> — after a library scan, when the phone is on unmetered Wi-Fi and the battery is not low, Myusiq classifies tracks into mood mixes. For tracks with an unknown genre, it sends the track title and artist to iTunes (<code>itunes.apple.com</code>), Deezer (<code>api.deezer.com</code>) and MusicBrainz (<code>musicbrainz.org</code>), up to 25 tracks per pass. It sends no account, device ID or audio file. <strong>There is no separate switch for this lookup in the current release.</strong> To stop it, restrict Myusiq's background data in Android settings (Settings → Apps → Myusiq → Mobile data → Background data off). Turning off Auto-Improve Metadata stops the periodic Janitor metadata lookups, but it does not stop mood genre lookups.</p>
+        <p><strong>Library Janitor metadata and artwork lookup</strong> — when you run an online search in the Library Janitor, or when Auto-Improve Metadata is on (background lookups on Wi-Fi and charging), the Janitor sends the track title and/or artist to iTunes, Deezer and MusicBrainz to find missing artwork, tags and genres.</p>
+        <p><strong>Lyrics search</strong> — when you search for lyrics, the app sends the track title and artist to LRCLIB (<code>lrclib.net</code>) and the lyrist API (<code>lyrist.vercel.app</code>). A legacy Chartlyrics fallback uses plain HTTP (<code>api.chartlyrics.com</code>); Android 9+ blocks cleartext HTTP by default, so it does not work on current Android versions.</p>
+        <p><strong>Scrobbling</strong> — if you enable it, played track titles, artists and albums are submitted to the service you chose: ListenBrainz (<code>api.listenbrainz.org</code>) or Last.fm (<code>ws.audioscrobbler.com</code>, <code>www.last.fm</code>). ListenBrainz needs a user token. Last.fm needs your own API key and shared secret, entered in the app. Credentials stay on the device and are excluded from Android cloud backups and device transfers.</p>
+        <p><strong>In-app updates</strong> — the GitHub APK asks the public GitHub API at <code>api.github.com</code> for the latest release when the app opens, at most once a day per version, and when you tap Check for updates. That request carries no data about you or your library. When a newer version exists, the app downloads it and hands it to the Android system installer, which checks the signature before installing; the APK is not saved to shared storage. The Play build is in closed testing only, checks for updates through Google Play and does not contact GitHub for updates.</p>
+      </section>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>Children</h3>
-                <p>Myusiq is not directed at children under 13 and does not knowingly collect personal information from anyone, on any device.</p>
-            </div>
+      <section class="prose-card">
+        <h2>Permissions</h2>
+        <p><strong>Music and audio</strong> (<code>READ_MEDIA_AUDIO</code>, and <code>READ_EXTERNAL_STORAGE</code> up to Android 12) — to scan and play your library. <strong>Microphone</strong> (<code>RECORD_AUDIO</code>) — Android reuses the record-audio permission to read the audio session for the visualizer; no audio is ever recorded or stored. <strong>Notifications</strong> — the playback media card. <strong>Bluetooth</strong> — to pause playback when headphones disconnect. <strong>Modify audio settings</strong> — for the equalizer. <strong>Internet and network state</strong> — for the features above. <strong>Wake lock, foreground service and notification</strong> — so playback keeps running with the screen off. <strong>Vibrate</strong> — haptic feedback. <strong>Write settings</strong> — only when you ask the app to change a system setting. <strong>Start at boot</strong> — the background work library uses it to resume a pending job after a restart.</p>
+        <p><strong>Install packages</strong> (<code>REQUEST_INSTALL_PACKAGES</code>) — <strong>GitHub APK only</strong>. It lets the app install its own update after the Android installer confirms it. The Play build (closed testing only) does not declare this permission and cannot install an APK. Myusiq does not request location, contacts, camera or phone state.</p>
+      </section>
 
-            <div class="faq-card" style="margin-bottom: 20px;">
-                <h3>Contact &amp; changes</h3>
-                <p>Questions or deletion requests (e.g. for scrobbled data, contact the scrobble service directly): <a href="mailto:punartham1993@gmail.com" style="color: var(--primary);">punartham1993@gmail.com</a> or open an issue on <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener" style="color: var(--primary);">GitHub</a>. Changes to this policy will be published on this page with a new effective date. Myusiq is open source under the MIT License — you can verify everything above in the code.</p>
-            </div>
+      <section class="prose-card">
+        <h2>Backups and the website</h2>
+        <p>App backups are files you export yourself, stored wherever you choose — Myusiq does not upload them anywhere. This website sets no tracking cookies and loads no third-party analytics, fonts or scripts. It makes no GitHub API calls from your browser. The font is self-hosted, and release data is generated at build time. The site is a static page served by Vercel, which may process standard web-server logs.</p>
+      </section>
 
-            <p style="text-align:center; margin: 48px 0;">
-                <a href="/" class="btn btn-primary">← Back to Home</a>
-            </p>
+      <section class="prose-card">
+        <h2>Children</h2>
+        <p>Myusiq is not directed at children under 13 and does not knowingly collect personal information from anyone, on any device.</p>
+      </section>
+
+      <section class="prose-card">
+        <h2>Contact and changes</h2>
+        <p>Questions or deletion requests (for scrobbled data, contact the scrobble service directly): <a href="mailto:punartham1993@gmail.com">punartham1993@gmail.com</a> or open an issue on <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">GitHub</a>. Changes to this policy will be published on this page with a new effective date. Myusiq is open source under the MIT License — you can verify everything above in the code.</p>
+      </section>
+
+      <p><a class="btn btn-primary" href="./">← Back to home</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="./">
+            <img src="images/app_logo.svg" alt="" width="32" height="32">
+            <span>Myusiq</span>
+          </a>
+          <p class="footer-desc">A free, offline music player for Android. No ads, no account, no tracking.</p>
         </div>
-    </main>
-
-    <footer style="padding: 40px 0 30px 0; border-top: 1px solid var(--outline-variant);">
-        <div class="container" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 24px;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-                <img src="images/app_logo.svg" alt="Myusiq Logo" style="width: 32px; height: 32px;">
-                <span class="brand-font" style="font-size: 1.2rem; font-weight: 800;">Myusiq</span>
-                <span style="font-size: 0.85rem; color: var(--on-surface-variant); margin-left: 12px;">© 2026 Myusiq Project • Released under MIT License</span>
-            </div>
-            <div style="display: flex; gap: 20px; font-size: 0.95rem; align-items: center;">
-                <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener" style="color: var(--on-surface-variant);">GitHub</a>
-                <a href="/" style="color: var(--on-surface-variant);">Home</a>
-            </div>
-        </div>
-    </footer>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Issues</a>
+          <a href="changelog.html">Changelog</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="report.html">Report a bug</a>
+          <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Telegram</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>Built by Sreejith · MIT licence</span>
+        <span>© 2026 Myusiq Project</span>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

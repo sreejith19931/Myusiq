@@ -1,153 +1,519 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Changelog | Myusiq</title>
-    <meta name="description" content="Every Myusiq release and what changed in it: new features, fixes and improvements, newest first.">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
-    <link rel="canonical" href="https://myusiq.vercel.app/changelog.html">
-    <link rel="icon" type="image/svg+xml" href="images/app_logo.svg">
-    <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
-    <link rel="stylesheet" href="style.css">
-    <meta name="theme-color" content="#090D16">
-    <meta property="og:title" content="Changelog | Myusiq">
-    <meta property="og:description" content="Every Myusiq release and what changed in it: new features, fixes and improvements, newest first.">
-    <meta property="og:type" content="website">
-    <meta property="og:url" content="https://myusiq.vercel.app/changelog.html">
-    <meta property="og:image" content="https://myusiq.vercel.app/images/og_banner.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Myusiq — Modern Offline Music Player for Android">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Changelog | Myusiq">
-    <meta name="twitter:description" content="Every Myusiq release and what changed in it, newest first.">
-    <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
-    <style>
-        .release-block { margin-bottom: 20px; }
-        .release-header { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
-        .release-header h2 { font-size: 1.35rem; margin: 0; }
-        .release-date { color: var(--on-surface-variant); font-size: 0.9rem; }
-        .release-group { margin: 14px 0 6px; font-size: 0.95rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--primary); }
-        .release-list { padding-left: 20px; line-height: 1.7; color: var(--on-surface-variant); }
-        .release-list li { margin-bottom: 8px; }
-        .release-list code { background: var(--surface-container-high); padding: 1px 5px; border-radius: 5px; }
-        .changelog-status { color: var(--on-surface-variant); }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Changelog | Myusiq</title>
+  <meta name="description" content="Every Myusiq release and what changed in it: new features, fixes and improvements, newest first.">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="canonical" href="https://myusiq.vercel.app/changelog.html">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F3FF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Myusiq">
+  <meta property="og:title" content="Changelog | Myusiq">
+  <meta property="og:description" content="Every Myusiq release and what changed in it: new features, fixes and improvements, newest first.">
+  <meta property="og:url" content="https://myusiq.vercel.app/changelog.html">
+  <meta property="og:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Changelog | Myusiq">
+  <meta name="twitter:description" content="Every Myusiq release and what changed in it, newest first.">
+  <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta name="twitter:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
 </head>
 <body>
-    <header class="container" style="max-width: 820px; padding-top: 24px; display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
-        <a href="./" style="display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none;">
-            <img src="images/app_logo.svg" alt="Myusiq logo" style="width: 28px; height: 28px;">
-            <span class="brand-font" style="font-size: 1.15rem; font-weight: 800;">Myusiq</span>
-        </a>
-        <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk" class="btn btn-primary" style="font-size: 0.9rem; padding: 8px 18px;">⬇️ Download APK (12.8 MB)</a>
-    </header>
-    <main style="padding-top: 32px;">
-        <div class="container" style="max-width: 820px;">
-            <div class="section-header" style="margin-bottom: 32px;">
-                <span class="section-badge">Release history</span>
-                <h1 class="section-title">Myusiq changelog</h1>
-                <p class="section-subtitle">
-                    Every release, newest first. Each version has a signed APK on
-                    <a href="https://github.com/sreejith19931/Myusiq/releases" style="color: var(--primary);" target="_blank" rel="noopener">GitHub Releases</a>.
-                </p>
-            </div>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-            <div id="changelog-root">
-                <p class="changelog-status">Loading the changelog…</p>
-            </div>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="./" aria-label="Myusiq home">
+        <img src="images/app_logo.svg" alt="" width="36" height="36">
+        <span>Myusiq</span>
+      </a>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="./#features">Features</a>
+        <a href="./#screenshots">Screenshots</a>
+        <a href="changelog.html" aria-current="page">Changelog</a>
+        <a href="./#faq">FAQ</a>
+        <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+        <a class="btn btn-primary btn-sm nav-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+        <details class="mobile-menu">
+          <summary class="menu-toggle"><span class="visually-hidden">Menu</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary>
+          <nav class="mobile-menu-panel" aria-label="Mobile navigation">
+            <a href="./#features">Features</a>
+            <a href="./#screenshots">Screenshots</a>
+            <a href="changelog.html">Changelog</a>
+            <a href="./#faq">FAQ</a>
+            <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+            <a class="btn btn-primary btn-sm" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+          </nav>
+        </details>
+      </div>
+    </div>
+  </header>
 
-            <p style="margin-top: 32px; text-align: center;">
-                <a href="./" style="color: var(--primary);">← Back to the site</a>
-            </p>
+  <main id="main" class="page-main">
+    <div class="container">
+      <div class="page-head">
+        <p class="section-kicker">Release history</p>
+        <h1>Myusiq changelog</h1>
+        <p>Every release, newest first. Each version has a signed APK on <a href="https://github.com/sreejith19931/Myusiq/releases" target="_blank" rel="noopener">GitHub Releases</a>. The three newest releases are open; older ones are collapsed.</p>
+      </div>
+
+      <p><a class="btn btn-primary" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download Myusiq <span data-release="version-plain">1.9.1</span> APK (<span data-release="apk-size">12.8 MB</span>)</a></p>
+
+      <!-- changelog-nav:start -->
+<nav class="version-nav" aria-label="Versions">
+<a href="#v1-9-1">v1.9.1</a>
+<a href="#v1-9-0">v1.9.0</a>
+<a href="#v1-8-2">v1.8.2</a>
+<a href="#v1-8-1">v1.8.1</a>
+<a href="#v1-8-0">v1.8.0</a>
+<a href="#v1-7-0">v1.7.0</a>
+<a href="#v1-6-0">v1.6.0</a>
+<a href="#v1-5-0">v1.5.0</a>
+<a href="#v1-4-0">v1.4.0</a>
+<a href="#v1-3-0">v1.3.0</a>
+<a href="#v1-3-0-beta3">v1.3.0-beta3</a>
+<a href="#v1-3-0-beta2">v1.3.0-beta2</a>
+<a href="#v1-3-0-beta1">v1.3.0-beta1</a>
+<a href="#v1-2-0">v1.2.0</a>
+<a href="#v1-1-1">v1.1.1</a>
+<a href="#v1-1-0">v1.1.0</a>
+<a href="#v1-0-2">v1.0.2</a>
+<a href="#v1-0-1">v1.0.1</a>
+<a href="#v1-0-0">v1.0.0</a>
+<a href="#v0-9-5">v0.9.5</a>
+</nav>
+<!-- changelog-nav:end -->
+
+      <!-- changelog:start -->
+<details class="release" id="v1-9-1" open>
+<summary><span class="release-version">v1.9.1</span><span class="release-date">Dec 12, 2026</span> <span class="release-latest">Latest</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.9.1</h2>
+<p class="release-summary">The GitHub APK can now update itself, and the interface is available in English, Hindi, Tamil and Malayalam.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>Sideload builds update in place</strong>: the GitHub APK now offers the newest release, downloads it in the background with WorkManager and hands it to the Android installer, which checks the signature before installing. Nothing is written to shared storage, and the download keeps going when you leave the app.</li>
+<li><strong>Play build stays on Google Play updates</strong>: the Play build no longer asks for the install-packages permission and carries no GitHub updater, so it never contacts GitHub for updates. Only the GitHub APK checks GitHub. Both builds use the same package name and signing key, so either installs over the other.</li>
+</ul>
+<h3 class="release-group">Changed</h3>
+<ul class="release-list">
+<li><strong>Interface in four languages</strong>: हिन्दी, தமிழ் and മലയാളം cover the app's interface, the four count plurals and the What's New list. One button string (<code>update_view_releases</code>) falls back to English.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-9-0" open>
+<summary><span class="release-version">v1.9.0</span><span class="release-date">Dec 11, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.9.0</h2>
+<p class="release-summary">In-app language picker: choose English, हिन्दी, தமிழ், മലയാളം or the system language in Settings → Backup &amp; Maintenance. Android 13+ also exposes the same choice in the system&#x27;s pe.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>In-app language picker</strong>: choose English, हिन्दी, தமிழ், മലയാളം or the system language in Settings → Backup &amp; Maintenance. Android 13+ also exposes the same choice in the system's per-app language settings.</li>
+<li><strong>In-app updates from Google Play</strong>: Play builds now offer the standard flexible update flow (download in the background, then restart when ready) and a "Check for updates" action in Settings → Backup &amp; Maintenance. Sideloaded builds explain that updates come from Play or GitHub instead of failing silently.</li>
+<li><strong>Manual mood override</strong>: open any track's info sheet and tap "Set mood" to put it in Energize, Relax, Party, Focus, Romance or Drive. The choice is stored as a USER-sourced profile, ranks above engine evidence, and can be cleared again to restore automatic classification.</li>
+<li><strong>Mood pages show the whole pool</strong>: mood mixes still open on their curated 40-track page, but a "Show all N tracks" button expands the full ranked pool. Auto-DJ keeps reaching past the cap as before.</li>
+<li><strong>Mixes rank by your taste too</strong>: favorites (+0.06), top artists (+0.05, decaying by rank) and a small freshness penalty for tracks already played this week (-0.03) now reorder mood mixes. These nudges never change membership; evidence tiers and the energy veto still decide which tracks belong.</li>
+<li><strong>Localized interface round 2</strong>: sort menus, queue empty state, equalizer console, audio trimmer controls, Library Janitor review sheet, tap-to-sync lyric editor, lyric poster, online metadata search, visualizer studio and home-screen widget placeholders now use string resources instead of hardcoded English, with Hindi, Tamil and Malayalam translations.</li>
+<li><strong>Background work is battery- and network-aware</strong>: mood classification and acoustic auto-ID only run when the battery is not low, genre enrichment and online matching wait for Wi-Fi, and first-time classification is capped at 250 tracks per run with a delayed follow-up so first-sync storms stay off the main thread.</li>
+</ul>
+<h3 class="release-group">Changed</h3>
+<ul class="release-list">
+<li><strong>Setup folders now start deselected</strong>: every discovered folder toggle is off by default in "Scan All Audio" — you opt folders in instead of unchecking the whole device. The selection is committed as exclusions only when you move past the folder step; simply visiting setup never changes your library. Users with an existing configuration keep their current state.</li>
+<li><strong>Lyrics lists update incrementally</strong>: loading lyrics and online search results now use diff-based RecyclerView updates; active-line and focus-style refreshes avoid rebinding the entire list.</li>
+<li><strong>Lyrics save diagnostics</strong>: failures to write local or app-private LRC copies are logged with their file paths instead of being silently discarded.</li>
+</ul>
+<h3 class="release-group">Fixed</h3>
+<ul class="release-list">
+<li><strong>Library database can no longer be wiped on update</strong>: the destructive migration fallback is gone. Every schema step from 1 to 18 now runs in order, a failed open keeps the old file and tells you, and unit tests run the real migrations against SQLite.</li>
+<li><strong>Backup holds all of your data</strong>: playlist order, tag year and genre, manual artwork flags, custom smart playlists, mood profiles, EQ settings, playback settings and folder selection are in the file now, and so are the settings that used to be dropped.</li>
+<li><strong>Restore replaces or merges</strong>: pick "Replace current data" or "Merge with current data" and restore counts what it added. A second import no longer duplicates your playlists and history.</li>
+<li><strong>A wrong backup password is reported</strong>: restore says the password is wrong, or that the file is not a backup, instead of a generic failure. Files written by 1.8.2 and older still restore.</li>
+<li><strong>Release builds stop without a signing key</strong>: <code>assembleRelease</code> fails with a message that names the missing value, instead of signing with the debug key. A matching store and key password shows a warning.</li>
+<li><strong>Refused permissions are shown</strong>: a denied notification or storage permission now opens a dialog that explains what stops working and offers the app settings page.</li>
+<li><strong>Metadata history loads off the main thread</strong>: the edit history no longer reads and parses a file on the UI thread.</li>
+<li><strong>Dead code removed</strong>: the empty Compose settings placeholder and the unused waveform sample setter are gone.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-8-2" open>
+<summary><span class="release-version">v1.8.2</span><span class="release-date">Dec 8, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.8.2</h2>
+<p class="release-summary">Privacy: scrobble credentials (ListenBrainz token, Last.fm API key / secret / session key) are no longer included in Android cloud backups or device transfers — they stay on your d.</p>
+<h3 class="release-group">Fixed</h3>
+<ul class="release-list">
+<li><strong>Privacy</strong>: scrobble credentials (ListenBrainz token, Last.fm API key / secret / session key) are no longer included in Android cloud backups or device transfers — they stay on your device only. Existing users are migrated automatically.</li>
+<li>App shortcuts ("Play/Pause", "Shuffle All") and <code>myusiq://</code> deep links now resolve reliably on all launch paths.</li>
+<li>Internal correctness sweep: resolved 37 Android Lint errors and removed dead resources — no behavior changes.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-8-1">
+<summary><span class="release-version">v1.8.1</span><span class="release-date">Dec 5, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.8.1</h2>
+<p class="release-summary">Parametric EQ quick shapes: one-tap Bass Boost, Vocal Clarity, Bright, and Warm presets, each with an automatic headroom preamp so boosts stay clean.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>Parametric EQ quick shapes</strong>: one-tap Bass Boost, Vocal Clarity, Bright, and Warm presets, each with an automatic headroom preamp so boosts stay clean.</li>
+<li><strong>Live response curve</strong>: the Parametric EQ card now draws the combined frequency response of your bands (20 Hz-20 kHz), updating as you drag sliders, so you can see the effect before you hear it.</li>
+<li><strong>Manual preamp slider</strong> (-12 to +12 dB) in the Parametric EQ card.</li>
+</ul>
+<h3 class="release-group">Improved</h3>
+<ul class="release-list">
+<li>Band rows are easier to use: labeled Gain and Q sliders with live values, and a frequency dropdown offering the standard octave series (31 Hz-16 kHz) alongside free entry.</li>
+<li>Consistent decimal formatting in the EQ regardless of device language, singular/plural-aware band summary, and a proper "Remove band" label for screen readers.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-8-0">
+<summary><span class="release-version">v1.8.0</span><span class="release-date">Dec 4, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.8.0</h2>
+<p class="release-summary">Scrobbling to ListenBrainz &amp; Last.fm: connect ListenBrainz with a user token (with live validation) or log into Last.fm with your own API key via the in-app browser flow. Now-playi.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>Scrobbling to ListenBrainz &amp; Last.fm</strong>: connect ListenBrainz with a user token (with live validation) or log into Last.fm with your own API key via the in-app browser flow. Now-playing updates fire at track start and the listen is submitted once you've played half the track (or 4 minutes), so skips never scrobble. New Scrobbling section in Playback &amp; Audio settings.</li>
+<li><strong>Parametric EQ with AutoEQ import</strong>: a true parametric equalizer (up to 16 peaking bands, adjustable frequency/gain/Q, global preamp) processed inside the playback engine, independent of the 10-band hardware EQ. Import AutoEQ CSV profiles from autoeq.app in one tap. Off by default; find it in the Equalizer screen.</li>
+<li><strong>New widget sizes</strong>: the Material You widget is now available as a compact 2×2 and the glass widget as a 4×2, in addition to the existing 3×1 — all sizes keep the palette tinting and shuffle state.</li>
+<li><strong>Shuffle on every widget</strong>: both widget families gained a shuffle button that toggles shuffle directly and lights up amber when active.</li>
+<li><strong>App shortcuts</strong>: long-press the app icon for Play/Pause and Shuffle All.</li>
+<li><strong>Mini bar follows the blurred background</strong>: when the player page uses the blurred-art background, the collapsed mini bar now shows the same artwork, dimmed, instead of a flat color.</li>
+</ul>
+<h3 class="release-group">Fixed</h3>
+<ul class="release-list">
+<li>"Shuffle All" shuffles once instead of engaging persistent shuffle (and no longer double-shuffles)</li>
+<li>The stale "Syncing…" notification is gone — the media notification now carries the real track title and artist from the start</li>
+<li>The queue opens scrolled to the currently playing track</li>
+<li>Track lists stop mid-word marquee scrolling (clean ellipsis instead), the played track in the queue is legible again, folder subtitles no longer truncate the track count, and mood chips show their icons</li>
+<li>Album &amp; playlist pages: working back button, placeholder art on empty headers, no floating shuffle button or index rail on empty lists</li>
+<li>Albums search shows the clear button only when there is a query</li>
+<li>Android Auto: a FAVORITES node in the browse tree, folder content styling, and the EQ preset list refreshes after applying a preset</li>
+<li>Dozens of accessibility fixes: decorative images hidden from screen readers, larger touch targets, and labeled controls</li>
+</ul>
+<h3 class="release-group">Added &amp; Fixed (carried from pre-release development)</h3>
+<ul class="release-list">
+<li><strong>Player Flip Polish</strong>: Tapping the artwork to flip to lyrics no longer breaks if you tap during the animation, the flip dips slightly for depth, the album-art face now matches the lyrics card's rounded corners (both orientations), and TalkBack users get a labeled "Show lyrics / Show album art" action with state announcements.</li>
+<li><strong>Lyrics Reading Comfort</strong>: Scrolling away from the active line now parks auto-scroll until you scroll back near it (no more yank-back every line change).</li>
+<li><strong>Karaoke Sweep Rewritten</strong>: The highlight walks wrapped (multi-line) lyric lines in reading order - line 1 fills first, then line 2 - instead of lighting every visual line together; the boundary glides continuously between characters and the glow follows the sweep instead of pre-lighting the rest of the line. Position jitter at line boundaries no longer flashes the sweep back for a frame, and the glow correctly follows the lyric focus-blur setting again.</li>
+<li><strong>Mood Chips Finally Show Their Icons</strong>: The Energize / Relax / Party / Focus / Romance / Drive chips now display icons (bolt, zen flower, party note, focus target, heart, car). A Material 3 quirk (<code>chipIconVisible=false</code> in the Suggestion chip style) had silently hidden every icon; each mood also got a semantically matched icon.</li>
+<li><strong>Touch Ripples on Playlist Cards</strong>: Playlist cards (list and grid) now show a Material ripple when tapped, matching album cards.</li>
+<li><strong>Queue Empty State &amp; Album Art Cleanup</strong>: The empty-queue screen uses the app's own queue icon instead of a system drawable; album grid placeholders drop the system gallery icon for the app album icon; playlist and album artwork are marked decorative for screen readers (the options button announces "More options").</li>
+<li><strong>Volume Slider Grows From the Button</strong>: The volume panel on the player screen now sprouts from the volume icon itself as a wide slider pill (scale-in animation, icon stays visible and tap targets on the transport row are never covered); it shrinks back into the icon when dismissed or after 5 seconds.</li>
+<li><strong>Custom Smart Playlists with a Rules Editor</strong>: The + menu in Playlists now offers “New Smart Playlist” — build a rule set (genre contains, artist contains, minimum play count, added within N days, max tracks, sort by random/most played/recently added) and it appears with its own entry in Made For You; the rules are stored in the database (Room v18 <code>custom_smart_playlists</code>) and evaluated against the live library every time you open it. Long-press a custom smart playlist to delete its rules without touching your library.</li>
+<li><strong>Playlist Cover Collages</strong>: Playlists with four or more tracks show a 2×2 collage of their first four album covers instead of a single cover.</li>
+<li><strong>Janitor Scan Progress</strong>: The Auto-Fix card now shows a determinate progress bar that tracks the scan percentage live and disappears when the scan completes.</li>
+<li><strong>Empty Playlists Get a CTA</strong>: Opening an empty playlist shows “This playlist is empty” with an Add Tracks button that jumps straight to the Tracks tab.</li>
+<li><strong>First-Run Restore Offer</strong>: On a fresh install, the setup screen offers to restore a previously exported backup (playlists, favorites and settings) before you continue.</li>
+<li><strong>Widget Follows Cast</strong>: The home-screen widgets (and Wear sync) now read playback state from the active session player, so during a Cast session the widget shows the casted track and its play/skip buttons control the Cast device instead of going stale.</li>
+<li><strong>Reorderable Playlists</strong>: Tracks in your own playlists can now be rearranged — long-press a track in the playlist page and drag it to a new position; the order is persisted in the database (Room v17 <code>position</code> column, backfilled from insertion order) and survives app restarts. New additions append to the end of the list. Smart and mood playlists keep their engine ordering.</li>
+<li><strong>Volume Panel No Longer Covers the Transport Controls</strong>: The expanded volume slider on the player screen now sits above the waveform seek bar instead of covering the play/skip buttons; it still auto-hides after 5 seconds.</li>
+<li><strong>Driving Mode, Now Driver-Ready</strong>: New half-screen tap zones on the artwork (left half = previous, right half = next) so you can change tracks with a glance-level tap without hunting for buttons, plus an elapsed/total time readout with a thin progress bar under the artist name.</li>
+<li><strong>Settings Search</strong>: A search field at the top of Settings filters the section cards by title and subtitle as you type, hiding empty sections; clearing the query restores everything and scrolls back to the top.</li>
+<li><strong>Smoother Album Grid Scrolling</strong>: The Albums list now uses RecyclerView DiffUtil (ListAdapter), so reshuffles and refreshes animate and rebind only the changed covers instead of every row.</li>
+<li><strong>Real Audio Waveforms for Mood Classification</strong>: Waveform extraction now decodes true PCM via MediaCodec and stores per-window RMS envelopes (400 windows) instead of reading compressed frames as amplitude data — the old extractor made every track read as maximum energy, so mood playlists matched nothing. Legacy/corrupt waveforms are auto-detected and re-extracted in the background.</li>
+<li><strong>Mood Mix Quality Hardening</strong>: Mood mixes respect their energy archetype with symmetric hard-veto windows for every mood (chill moods admit only genuinely soft tracks, party moods reject quiet ballads), the fit ranking is preserved (the old code shuffled away the ordering), tracks whose audio contradicts a mood are excluded, and profiles written from corrupt data are re-classified instead of being trusted.</li>
+<li><strong>Hang-Proof Tempo Estimation</strong>: Fixed an infinite loop in BPM estimation on sparse peak envelopes and a duration-unit bug that collapsed every track's BPM to the 120 fallback; profiles now carry real per-track tempo (70–136 BPM observed).</li>
+<li><strong>Playback-Driven Mood Learning</strong>: The app now learns from how you actually listen. Finish a track and it rises in the mood mixes; skip it early and it sinks. After repeated skips of the same track the engine goes further and re-categorizes it — the penalized mood is demoted and the next-best mood takes over, so a track can literally move between mood playlists based on your listening. Feedback is stored per track (Room v16 <code>listenFeedback</code>/<code>listenSamples</code>).</li>
+<li><strong>Smarter Mood Mix Membership</strong>: Mixes are built in evidence tiers — engine-verified classifications first, then title/lyric keyword confirmations (e.g. "Aakhri Ishq" enters Romance via its title while "Didi (Sher-E-Baloch)" at an identical audio profile does not), then strong multi-signal fits. Weak guesses only pad the list when there is not enough real evidence.</li>
+<li><strong>Indian-Language Mood Vocabulary</strong>: Keyword evidence now covers Urdu/Hindi (ishq, pyaar, mohabbat, sanam, deewana...), Tamil (kadhal, anbe, kanne...) and Telugu/Malayalam (prema, priya...) romance markers plus kuthu/gaana party titles, and frequent listens get a small affinity boost.</li>
+<li><strong>Junk-Genre Enrichment</strong>: MediaStore placeholder genres ("music", "other", "unknown") are now treated as unknown so the background worker fetches real genres from iTunes/Deezer/MusicBrainz for them.</li>
+<li><strong>Progressive Mood Organization</strong>: Mood profiles build up immediately from genre/title/lyrics tags at library load and continuously refresh with audio evidence as waveforms are analyzed (every 10 tracks), instead of waiting for the entire waveform pass to finish.</li>
+<li><strong>Adaptive Mood Engine (Smart Playlists that Learn)</strong>: New three-signal classification engine analyzes every library track and organizes the mood playlists automatically. Audio assessment (waveform energy + estimated BPM mapped to mood archetypes), genre/title/lyric keyword tagging, and capped online genre lookups via iTunes, Deezer &amp; MusicBrainz for tracks with unknown genre.</li>
+<li><strong>Mood Playlists Learn From Your Own Playlists</strong>: Aggregates the audio, genre and keyword profile of the tracks you actually place in each playlist (e.g. "Gym Anthems", "Chill Sunday") and folds it back into mood mixes — the more you curate, the better the mood chips match your taste.</li>
+<li><strong>Mood Chip Playlist Pages</strong>: Tapping a mood chip (Energize, Relax, Party, Focus, Romance, Drive) now opens its mood playlist page with the engine-ranked track list; long-press still instantly plays the mix.</li>
+<li><strong>Playlist Track Suggestions</strong>: Long-press any playlist → *Suggest Tracks* ranks the rest of your library by similarity to that playlist's learned profile for one-tap additions.</li>
+<li><strong>Auto-Organize as a Background Process</strong>: The Mood Engine organizes tracks into the mood chips fully automatically — a silent local classification pass runs after every library load, then a WorkManager job (<code>MoodClassificationWorker</code>) finishes the job with online genre enrichment and playlist learning. No manual trigger needed; mood profiles are stored in Room (v15: <code>mood_profiles</code>, <code>playlist_profiles</code> with full migration).</li>
+<li><strong>Release &amp; Signing Hardening</strong>: Fixed the release keystore path resolution that silently fell back to debug signing, corrected R8 keep rules for Room entities, enabled R8 shrinking for the Wear OS companion app (7.1 MB, down from 15.4 MB), and added 13 new unit tests (49 total) covering the repository, mood classifier and database migrations.</li>
+<li><strong>Library Janitor Rebuilt for Speed &amp; Accuracy</strong>: Scans now reuse the waveforms the Mood Engine already extracted instead of re-decoding every file (~10x faster), the per-track timeout no longer kills real online matches, the dead AcoustID lookups (invalid fingerprint format and client key) were removed in favour of duration-validated iTunes/Deezer matching, "Artist - Title" splitting no longer mangles hyphenated artists (Jay-Z), background scans persist their results so the review sheet opens instantly, dismissed suggestions are remembered and stop being re-proposed, and background tag healing is high-confidence-only with automatic reversion snapshots.</li>
+<li><strong>Cast Support</strong>: The player screen now has a Cast button. Selecting a Chromecast, Nest speaker or Cast-enabled TV moves your current queue to the remote device with the position preserved; the app's remote control, queue edits and lyrics follow along, and when the Cast session ends the (possibly changed) queue returns to the phone. Crossfade and volume normalization stay local-only while casting. Uses Media3's CastPlayer with the default receiver application.</li>
+<li><strong>Localization Begins</strong>: The most visible hardcoded strings (Janitor statuses, playback error messages, equalizer toasts, all-time stats card, M3U flow) moved into string resources, with new Hindi, Tamil and Malayalam translations for them. Note: translations are machine-generated and would benefit from native review.</li>
+<li><strong>M3U Playlist Export &amp; Import</strong>: Any playlist exports to a standard extended M3U (with artist/title/duration metadata and absolute paths) via its overflow menu; the plus button in Playlists now offers "Import M3U file" — paths are matched against the library (with file-name fallback for relocated files) and unmatched entries are reported. Tested round-trip on device.</li>
+<li><strong>Mood Auto-DJ</strong>: Play any mood playlist and the queue never ends — as playback approaches the end of the queue, ten more tracks from the same mood mix are added automatically. The endless queue skips what's already queued or recently added and filters out tracks you've repeatedly skipped (feedback learning keeps steering the selection). Toggle it in Settings → Audio (on by default, only engages for mood playlists).</li>
+<li><strong>Volume Normalization Now Works for Every Track</strong>: The ReplayGain setting previously only helped tracks with ReplayGain tags; tracks without one (converted or downloaded files) played at full volume. Normalization now falls back to the Mood Engine's cached RMS waveform to derive loudness — instant, no decoding — bringing quiet and loud masters to a consistent level. Stale legacy/saturated waveforms are ignored and left at unity.</li>
+<li><strong>Playback Reliability Fixes</strong>: After 5 consecutive playback errors the service now actually pauses (instead of announcing it and looping), error toasts only appear once per burst instead of one per track, crossfade duration lookups no longer hit disk I/O on the main thread, and the widget update timer idles at 5s instead of spinning at 1Hz while paused.</li>
+<li><strong>Janitor Remembers Fixed Tracks Across Reinstalls</strong>: A public processed-track record (in the shared .myusiq_backup folder) survives app-data clears, so after reinstalling the app no longer re-scans or re-proposes fixes for tracks it already healed — it shows "All metadata and artwork look clean" right away. Tracks whose tags are later edited are reviewed again automatically.</li>
+<li><strong>Janitor Quality Round 2</strong>: iTunes now falls back to the Indian storefront when the US catalogue misses regional music, all-caps artists keep their acronyms (DJ, AC/DC, EDM survive Title Case), one artwork download is shared across an album's tracks instead of re-downloading per song, matched-album covers are shared with artwork-less siblings, and duplicate scans are debounced so rapid library refreshes don't re-trigger the full analysis.</li>
+<li><strong>Mood Profiles Invalidate After Metadata Fixes</strong>: When the Janitor corrects a track's title/artist/genre, its mood profile is dropped and re-classified with the corrected metadata.</li>
+<li><strong>Website Overhaul</strong>: Fully responsive design for 320px–1440px screens (mobile nav fix, compact announcement banner, fluid typography), SEO structured data, sitemap &amp; robots.txt, WebP-optimized screenshots, keyboard-accessible gallery and a Firefox hero-compositing fix.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-7-0">
+<summary><span class="release-version">v1.7.0</span><span class="release-date">Nov 20, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.7.0</h2>
+<p class="release-summary">Version &amp; Build Infrastructure Upgrade: Synchronized version bump (v1.7.0 / versionCode 10700) across :app and :wear modules.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Version &amp; Build Infrastructure Upgrade</strong>: Synchronized version bump (<code>v1.7.0</code> / versionCode <code>10700</code>) across <code>:app</code> and <code>:wear</code> modules.</li>
+<li><strong>Interactive Touch Waveform Audio Trimmer &amp; Export</strong>: Full touch-draggable audio trimmer with multi-scale zoom (<code>1x</code>-<code>16x</code>), instant ringtone/notification setup, and file sharing via FileProvider.</li>
+<li><strong>Spacious Library Janitor Sheet &amp; Quick Filters</strong>: Upgraded metadata review dialog into a full-page scrollable bottom sheet with filter chips (*All, Missing Art, Unknown Artist, Messy Titles*).</li>
+<li><strong>Studio Equalizer Preset Serialization</strong>: 1-tap JSON export and sharing of custom 10-band equalizer, bass boost, and 3D spatializer profiles.</li>
+<li><strong>Engine Stability &amp; Storage Resilience</strong>: Refined scoped storage fallback resolution on Android 14+ / Xiaomi HyperOS and zero-delay playback initiation.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-6-0">
+<summary><span class="release-version">v1.6.0</span><span class="release-date">Nov 10, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.6.0</h2>
+<p class="release-summary">Interactive Touch Waveform Audio Trimmer: Direct touch waveform dragging for precise start/end trim points, zoom-in/out (1x to 16x) controls, real-time selected clip duration count.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Interactive Touch Waveform Audio Trimmer</strong>: Direct touch waveform dragging for precise start/end trim points, zoom-in/out (<code>1x</code> to <code>16x</code>) controls, real-time selected clip duration counter, and live playback progress line.</li>
+<li><strong>Audio Trimmer Ringtone, Notification &amp; Quick Share</strong>: Immediate 1-tap options after trimming to set audio as default ringtone, notification sound, or share via FileProvider.</li>
+<li><strong>Library Janitor Quick Filters &amp; Search</strong>: Horizontal filter chips (*All, Missing Art, Unknown Artist, Messy Titles*) inside the full-page Library Janitor review bottom sheet.</li>
+<li><strong>Studio Equalizer Preset Export</strong>: 1-tap export of 10-band frequency gains, bass boost, and virtualizer settings to shareable JSON preset files.</li>
+<li><strong>Full-Page Library Janitor Review</strong>: Upgraded metadata fix workflow from a restricted popup dialog to a spacious, scrollable full-page bottom sheet.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-5-0">
+<summary><span class="release-version">v1.5.0</span><span class="release-date">Oct 26, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.5.0</h2>
+<p class="release-summary">Smart Library 2.0 &amp; Batch Tag Organization: Automated acoustic fingerprinting and duplicate detection, bulk metadata batch editing and file storage restructuring based on customiza.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Smart Library 2.0 &amp; Batch Tag Organization</strong>: Automated acoustic fingerprinting and duplicate detection, bulk metadata batch editing and file storage restructuring based on customizable templates (<code>{Artist}/{Album}/{Track} - {Title}.ext</code>).</li>
+<li><strong>BPM &amp; Harmonic Key Detection</strong>: Automated tempo and musical key calculation in <code>MusicEnergyAnalyzer</code> for DJ-style harmonic playlist generation.</li>
+<li><strong>10-Band Studio Equalizer &amp; AudioFX</strong>: Precision frequency sliders (<code>31Hz</code> to <code>16kHz</code>), real-time FFT spectrum analyzer, hardware <code>BassBoost</code>, <code>Virtualizer 3D</code>, <code>PresetReverb</code>, and <code>LoudnessEnhancer</code>.</li>
+<li><strong>60fps Visualizer Studio &amp; Tap-to-Sync Lyrics</strong>: 4 audio-reactive render modes and real-time timestamp editor to stamp LRC lyrics line-by-line and embed into ID3 tags.</li>
+<li><strong>Streamlined Setup &amp; Storage Resilience</strong>: Refined permission cards, default-deselected folder discovery, and HyperOS/Android 14+ scoped storage fallback handling.</li>
+</ul>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Streamlined Setup &amp; Permissions Wizard</strong>: Refined Access permissions page with clean green verification cards, bold typography upon grant, badge-free minimal design, and themed header icons.</li>
+<li><strong>Default-Deselected Folder Setup</strong>: Discovered folders now start deselected (OFF) by default during setup, allowing users to explicitly choose which directories to scan.</li>
+<li><strong>Zero-Delay Folder Toggling</strong>: Implemented in-memory folder map caching for instant, zero-delay UI responsiveness when toggling folder exclusions and smart noise filter presets.</li>
+<li><strong>Website &amp; Telegram Update Integration</strong>: Updated web companion and official Telegram announcement channel references.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-4-0">
+<summary><span class="release-version">v1.4.0</span><span class="release-date">Oct 24, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.4.0</h2>
+<p class="release-summary">Native Setup Folder Discovery &amp; Xiaomi HyperOS Compatibility: Added native in-app music directory browser during setup, multi-volume MediaStore queries, and direct storage fallback.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Native Setup Folder Discovery &amp; Xiaomi HyperOS Compatibility</strong>: Added native in-app music directory browser during setup, multi-volume MediaStore queries, and direct storage fallback scanning.</li>
+<li><strong>Interactive Tap-to-Sync Lyric Creator</strong>: Built real-time tap-to-sync lyric creator bottom sheet allowing users to stamp LRC timestamps <code>[mm:ss.xx]</code> line-by-line during track playback and embed into audio ID3 tags.</li>
+<li><strong>Sub-Second Karaoke Line Shading</strong>: Upgraded <code>LyricLineView</code> to render smooth horizontal left-to-right text fill gradient shading as audio progresses.</li>
+<li><strong>60fps Visualizer Studio</strong>: Added standalone 60fps Visualizer Studio with 4 audio-reactive render modes (*Spectrum Analyzer, Circular Pulse Ring, Liquid Waveform, Particle Field*).</li>
+<li><strong>Persistent Metadata Fix History</strong>: Mirror track edit history to public shared storage (<code>.myusiq_backup</code>) and MediaStore, guaranteeing survival across app updates and reinstalls.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-3-0">
+<summary><span class="release-version">v1.3.0</span><span class="release-date">Oct 18, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.3.0</h2>
+<p class="release-summary">10-Band Equalizer &amp; Spectrum Visualizer: Expanded equalizer to 10 frequency bands (31Hz, 62Hz, 125Hz, 250Hz, 500Hz, 1kHz, 2kHz, 4kHz, 8kHz, 16kHz) with a real-time FFT frequency sp.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>10-Band Equalizer &amp; Spectrum Visualizer</strong>: Expanded equalizer to 10 frequency bands (<code>31Hz</code>, <code>62Hz</code>, <code>125Hz</code>, <code>250Hz</code>, <code>500Hz</code>, <code>1kHz</code>, <code>2kHz</code>, <code>4kHz</code>, <code>8kHz</code>, <code>16kHz</code>) with a real-time FFT frequency spectrum analyzer.</li>
+<li><strong>Hardware AudioFX Suite</strong>: Integrated native <code>BassBoost</code>, <code>Virtualizer</code> (3D Spatial surround), <code>PresetReverb</code>, and <code>LoudnessEnhancer</code> audio effects with live UI sliders &amp; toggle chips.</li>
+<li><strong>Variable Playback Speed &amp; Pitch Control</strong>: Variable speed controls (<code>0.75x</code>, <code>1.0x</code>, <code>1.25x</code>, <code>1.5x</code>, <code>2.0x</code>) with pitch locking via ExoPlayer <code>PlaybackParameters</code>.</li>
+<li><strong>EBU R128 ReplayGain Normalization</strong>: Automatic ReplayGain parsing with +6dB preamp volume compensation for dynamic, consistent volume across all tracks.</li>
+<li><strong>Audio Output Target Routing</strong>: Profile memory auto-switching across Device Speaker, Wired Headphones, and Bluetooth Audio outputs.</li>
+<li><strong>Dynamic Hi-Res Quality Badges</strong>: Real-time sample rate (<code>96.0 kHz</code>), format (<code>FLAC</code>), and bitrate badges rendered on the Now Playing player screen.</li>
+<li><strong>Playback Engine Stability &amp; Error Safeguards</strong>: Error recovery, HAL resource leak prevention, and visualizer bounds safeguards across custom ROMs.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-3-0-beta3">
+<summary><span class="release-version">v1.3.0-beta3</span><span class="release-date">Oct 16, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.3.0-beta3</h2>
+<p class="release-summary">Parallel Auto-Fix &amp; Bounded Processing: Accelerated Library Janitor cloud scans with 4x parallel speedup via Kotlin Coroutines Semaphore(4) permit locks.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Parallel Auto-Fix &amp; Bounded Processing</strong>: Accelerated Library Janitor cloud scans with 4x parallel speedup via Kotlin Coroutines <code>Semaphore(4)</code> permit locks.</li>
+<li><strong>Shared Album Artwork Auto-Assignment</strong>: Tracks belonging to the same album automatically share and reuse official album artwork, instantly filling missing covers across multi-track albums.</li>
+<li><strong>In-Memory LRU Search Query Caching</strong>: Cached online metadata search results with an LRU cache (100-entry capacity) to prevent duplicate API queries and speed up manual searches.</li>
+<li><strong>Dialog Overflow &amp; Fixed Button Placement</strong>: Optimized review pop-up dialog height and button anchoring so "Apply Selected" is always visible across all device screen sizes.</li>
+<li><strong>Smart First-Time Scan Lifecycle</strong>: Runs a comprehensive artwork &amp; metadata scan once on initial launch, then smartly filters subsequent scans strictly for tracks with missing art or messy metadata.</li>
+<li><strong>Metadata Verification Accuracy</strong>: Enhanced clutter detection andpath synchronization to eliminate false positives for clean or previously updated tracks.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-3-0-beta2">
+<summary><span class="release-version">v1.3.0-beta2</span><span class="release-date">Oct 15, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.3.0-beta2</h2>
+<p class="release-summary">Smart Janitor Candidate Verification &amp; Similarity Scoring: Added token Jaccard similarity and duration match bonus to candidate evaluation, eliminating false positives and wrong su.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Smart Janitor Candidate Verification &amp; Similarity Scoring</strong>: Added token Jaccard similarity and duration match bonus to candidate evaluation, eliminating false positives and wrong suggestions.</li>
+<li><strong>Interactive Manual Online Search</strong>: Added a "Search Online" button in the Janitor review pop-up with a search picker (<code>dialog_manual_cloud_search.xml</code>) displaying iTunes &amp; Deezer candidate results with high-res artwork, album info, and match confidence scores.</li>
+<li><strong>One-Token Metadata Revert / Undo</strong>: Implemented pre-edit JSON snapshots before applying bulk/single metadata updates, with a 1-tap "Undo Last Fix" card in Library Janitor.</li>
+<li><strong>Offline Title Case Sanitizer</strong>: Converts ALL-CAPS or all-lowercase titles to Title Case and strips website domains (<code>www.site.com</code>), stray underscores, and web converter tags offline.</li>
+<li><strong>Auto Metadata Fix Optimization</strong>: Prevented infinite re-scanning of clean or already-fixed tracks when toggling the Auto-Improve switch ON/OFF.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-3-0-beta1">
+<summary><span class="release-version">v1.3.0-beta1</span><span class="release-date">Oct 15, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.3.0-beta1</h2>
+<p class="release-summary">10-Band Equalizer Core Engine: Expanded equalizer from 5 bands to 10 bands (31Hz, 62Hz, 125Hz, 250Hz, 500Hz, 1kHz, 2kHz, 4kHz, 8kHz, 16kHz) with profile auto-switching.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>10-Band Equalizer Core Engine</strong>: Expanded equalizer from 5 bands to 10 bands (<code>31Hz</code>, <code>62Hz</code>, <code>125Hz</code>, <code>250Hz</code>, <code>500Hz</code>, <code>1kHz</code>, <code>2kHz</code>, <code>4kHz</code>, <code>8kHz</code>, <code>16kHz</code>) with profile auto-switching.</li>
+<li><strong>Hardware AudioFX Extensions</strong>: Integrated native Android <code>BassBoost</code>, <code>Virtualizer</code> (3D Spatial surround), <code>PresetReverb</code>, and <code>LoudnessEnhancer</code> instances tied to ExoPlayer audio session IDs.</li>
+<li><strong>Dual-Player AudioFX Crossfade Sync</strong>: Preserved primary and secondary AudioFX session switching for smooth dual-ExoPlayer crossfading without popping.</li>
+<li><strong>Equalizer UI Redesign</strong>: Added 10-band slider interface with horizontal scrolling and live interactive controls for Bass Boost &amp; 3D Virtualizer strength.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-2-0">
+<summary><span class="release-version">v1.2.0</span><span class="release-date">Oct 12, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.2.0</h2>
+<p class="release-summary">A-Z FastScroller Enhancements: Positioned &#x27;#&#x27; symbol on top and implemented smooth 3D fisheye wave zoom animation with smoothstep curve.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>A-Z FastScroller Enhancements</strong>: Positioned '#' symbol on top and implemented smooth 3D fisheye wave zoom animation with smoothstep curve.</li>
+<li><strong>Settings Page Reorganization</strong>: Grouped all Settings categories and sub-screens into clean Material 3 card sections with section headers.</li>
+<li><strong>Whole-Track Energy Analysis &amp; Smart Mixes</strong>: Updated waveform extractor to sample 100 points across the entire track duration and guaranteed full 20-50 track smart playlist generation.</li>
+<li><strong>App Launch Responsiveness</strong>: Optimized PlaybackViewModel to start playback instantly when tapping a track on app launch with zero latency.</li>
+<li><strong>In-App GitHub Update Engine</strong>: Automated release checks, direct APK downloading with progress status, rate limit handling, and Android 8.0+ installer permissions.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-1-1">
+<summary><span class="release-version">v1.1.1</span><span class="release-date">Oct 10, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.1.1</h2>
+<p class="release-summary">In-App Update Checker Fixes: Fixed issue where &quot;Check for Updates&quot; reported &quot;Unable to check. Check internet connection&quot; by adding Proguard/R8 @Keep rules for Gson models.</p>
+<h3 class="release-group">Fixed</h3>
+<ul class="release-list">
+<li><strong>In-App Update Checker Fixes</strong>: Fixed issue where "Check for Updates" reported "Unable to check. Check internet connection" by adding Proguard/R8 <code>@Keep</code> rules for Gson models.</li>
+<li><strong>Specific Error Feedback</strong>: Enhanced update check status reporting to distinguish network disconnections from GitHub API rate limits (HTTP 403/429), HTTP 404, or parse errors.</li>
+<li><strong>Multi-Repository Fallback &amp; Asset Filtering</strong>: Added fallback endpoint support and improved APK asset matching to reliably download phone installer binaries.</li>
+<li><strong>Package Install Permission Handling</strong>: Handled Android 8.0+ unknown app installation permissions gracefully.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-1-0">
+<summary><span class="release-version">v1.1.0</span><span class="release-date">Oct 9, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.1.0</h2>
+<p class="release-summary">In-App GitHub Update Tracker: Automated update check on app launch and manual check in Settings -&gt; About with direct APK download &amp; installation.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>In-App GitHub Update Tracker</strong>: Automated update check on app launch and manual check in Settings -&gt; About with direct APK download &amp; installation.</li>
+<li><strong>Telegram Announcement Automation</strong>: Integrated automated release publishing &amp; Telegram channel notifications.</li>
+<li><strong>UI &amp; Performance Enhancements</strong>: General polish, bug fixes, and stability improvements.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-0-2">
+<summary><span class="release-version">v1.0.2</span><span class="release-date">Oct 8, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.0.2</h2>
+<p class="release-summary">Physical ID3 Tag &amp; Artwork Persistence: Embedded ID3v2 tags and cover art directly into audio files on disk and added persistent public backups.</p>
+<h3 class="release-group">Added &amp; Fixed</h3>
+<ul class="release-list">
+<li><strong>Physical ID3 Tag &amp; Artwork Persistence</strong>: Embedded ID3v2 tags and cover art directly into audio files on disk and added persistent public backups.</li>
+<li><strong>Permission Optimization</strong>: Removed unnecessary <code>RECORD_AUDIO</code> prompt on startup, asking for audio recording permission strictly on-demand when enabling the FFT visualizer.</li>
+<li><strong>Performance &amp; Playback Responsiveness</strong>: Accelerated library scan speed to &lt;50ms and eliminated Binder IPC queue latency for instant track playback.</li>
+<li><strong>CI/CD Build Speed</strong>: Optimized GitHub Actions workflow with Gradle build cache and parallel task execution.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-0-1">
+<summary><span class="release-version">v1.0.1</span><span class="release-date">Oct 8, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.0.1</h2>
+<p class="release-summary">Release Key Integration: Configured release keystore and signing configs for automated GitHub releases and seamless in-place app updates.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>Release Key Integration</strong>: Configured release keystore and signing configs for automated GitHub releases and seamless in-place app updates.</li>
+<li><strong>CI/CD Build Pipeline</strong>: Updated GitHub Actions build workflow to generate production release APKs automatically.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v1-0-0">
+<summary><span class="release-version">v1.0.0</span><span class="release-date">Oct 6, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v1.0.0</h2>
+<p class="release-summary">Official Rebranding to Myusiq: Complete project and app rebrand from Rhythm to Myusiq across code, themes, widgets, navigation, build configurations, and website.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>Official Rebranding to Myusiq</strong>: Complete project and app rebrand from Rhythm to Myusiq across code, themes, widgets, navigation, build configurations, and website.</li>
+<li><strong>Album Grouping &amp; Normalization</strong>: Resolved duplicate album cards for multi-artist albums by grouping tracks strictly by normalized album key.</li>
+<li><strong>Persistent Library Sorting</strong>: Added album sorting options (Alphabetical, Artist, Track Count, Recently Added) and track sorting options (Alphabetical, Recently Added, File Size, Popularity, Artist, Album, Recently Played) with Ascending/Descending toggles.</li>
+<li><strong>Interactive Janitor Review Pop-up</strong>: Added side-by-side comparison pop-ups for Auto-Fix Missing Artwork and Repair Missing Info displaying CURRENT vs PROPOSED info with checkboxes.</li>
+<li><strong>Lyrics Management &amp; Transliteration</strong>: Added lyrics management with transliteration loaded on-demand.</li>
+</ul>
+</div>
+</details>
+<details class="release" id="v0-9-5">
+<summary><span class="release-version">v0.9.5</span><span class="release-date">Sep 20, 2026</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v0.9.5</h2>
+<p class="release-summary">Core Playback Engine: Lookup code/version check in ChangelogManager.kt.</p>
+<h3 class="release-group">Added</h3>
+<ul class="release-list">
+<li><strong>Core Playback Engine</strong>: Lookup code/version check in <code>ChangelogManager.kt</code>.</li>
+</ul>
+</div>
+</details>
+<!-- changelog:end -->
+
+      <p class="proof-note"><a href="./">← Back to the site</a></p>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="./">
+            <img src="images/app_logo.svg" alt="" width="32" height="32">
+            <span>Myusiq</span>
+          </a>
+          <p class="footer-desc">A free, offline music player for Android. No ads, no account, no tracking.</p>
         </div>
-    </main>
-
-    <script>
-        const CHANGELOG_URL = 'https://raw.githubusercontent.com/sreejith19931/Myusiq/main/CHANGELOG.md';
-        const RELEASES_URL = 'https://github.com/sreejith19931/Myusiq/releases';
-
-        function escapeHtml(text) {
-            return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        }
-
-        function formatDate(isoDate) {
-            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-            const parts = (isoDate || '').split('-');
-            if (parts.length !== 3) return isoDate;
-            const month = months[parseInt(parts[1], 10) - 1];
-            return month ? `${month} ${parseInt(parts[2], 10)}, ${parts[0]}` : isoDate;
-        }
-
-        function inline(text) {
-            return escapeHtml(text)
-                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-                .replace(/`([^`]+)`/g, '<code>$1</code>');
-        }
-
-        function render(markdown) {
-            const releases = [];
-            let current = null;
-            let group = null;
-
-            for (const rawLine of markdown.split('\n')) {
-                const line = rawLine.trim();
-                const header = line.match(/^##\s+\[([^\]]+)\]\s*-\s*([\d-]+)/);
-                if (header) {
-                    current = { version: header[1].replace(/^v/i, ''), date: header[2], groups: [] };
-                    releases.push(current);
-                    group = null;
-                    continue;
-                }
-                if (!current) continue;
-                if (line.startsWith('### ')) {
-                    group = { title: line.slice(4).trim(), items: [] };
-                    current.groups.push(group);
-                    continue;
-                }
-                if (line.startsWith('- ')) {
-                    if (!group) {
-                        group = { title: '', items: [] };
-                        current.groups.push(group);
-                    }
-                    group.items.push(line.slice(2).trim());
-                }
-            }
-
-            return releases.map(release => {
-                const groups = release.groups.map(g => {
-                    const heading = g.title ? `<p class="release-group">${escapeHtml(g.title)}</p>` : '';
-                    const items = g.items.map(item => `<li>${inline(item)}</li>`).join('');
-                    return `${heading}<ul class="release-list">${items}</ul>`;
-                }).join('');
-                return `<div class="faq-card release-block" style="margin-bottom: 20px;">
-                    <div class="release-header">
-                        <span class="version-badge">v${escapeHtml(release.version)}</span>
-                        <h2>Myusiq v${escapeHtml(release.version)}</h2>
-                        <span class="release-date">${escapeHtml(formatDate(release.date))}</span>
-                    </div>
-                    ${groups}
-                </div>`;
-            }).join('');
-        }
-
-        fetch(CHANGELOG_URL, { cache: 'no-cache' })
-            .then(response => {
-                if (!response.ok) throw new Error('HTTP ' + response.status);
-                return response.text();
-            })
-            .then(markdown => {
-                const html = render(markdown);
-                document.getElementById('changelog-root').innerHTML = html ||
-                    `<p class="changelog-status">No releases found. See the <a href="${RELEASES_URL}" style="color: var(--primary);">GitHub releases</a>.</p>`;
-            })
-            .catch(() => {
-                document.getElementById('changelog-root').innerHTML =
-                    `<p class="changelog-status">The changelog could not be loaded. Read it on
-                     <a href="https://github.com/sreejith19931/Myusiq/blob/main/CHANGELOG.md" style="color: var(--primary);">GitHub</a>
-                     or check the <a href="${RELEASES_URL}" style="color: var(--primary);">releases page</a>.</p>`;
-            });
-    </script>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Issues</a>
+          <a href="changelog.html">Changelog</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="report.html">Report a bug</a>
+          <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Telegram</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>Built by Sreejith · MIT licence</span>
+        <span>© 2026 Myusiq Project</span>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

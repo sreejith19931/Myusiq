@@ -1,532 +1,591 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Myusiq — Free Offline Music Player for Android</title>
-    <meta name="description" content="Myusiq is a free offline music player for Android. No ads, no account, no tracking. 12.8 MB APK for Android 8.0+, with an equalizer, lyrics and Wear OS.">
-    <meta name="referrer" content="strict-origin-when-cross-origin">
-    <link rel="canonical" href="https://myusiq.vercel.app/">
-    <link rel="manifest" href="manifest.webmanifest">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Myusiq — Free Offline Music Player for Android</title>
+  <meta name="description" content="Myusiq is a free offline music player for Android. No ads, no account, no tracking. 12.8 MB APK for Android 8.0+, with a 10-band EQ, synced lyrics and Wear OS." data-release-content="description">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <link rel="canonical" href="https://myusiq.vercel.app/">
+  <link rel="icon" href="favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F3FF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+  <script src="theme-init.js"></script>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
 
-    <link rel="icon" type="image/svg+xml" href="images/app_logo.svg">
-    <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
-    <meta name="theme-color" id="metaThemeColor" content="#090D16">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Myusiq">
+  <meta property="og:title" content="Myusiq — Free Offline Music Player for Android">
+  <meta property="og:description" content="Myusiq is a free offline music player for Android. No ads, no account, no tracking. 12.8 MB APK for Android 8.0+, with a 10-band EQ, synced lyrics and Wear OS." data-release-content="description">
+  <meta property="og:url" content="https://myusiq.vercel.app/">
+  <meta property="og:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Myusiq — Free Offline Music Player for Android">
+  <meta name="twitter:description" content="Myusiq is a free offline music player for Android. No ads, no account, no tracking. 12.8 MB APK for Android 8.0+, with a 10-band EQ, synced lyrics and Wear OS." data-release-content="description">
+  <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
+  <meta name="twitter:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
 
-    <!-- OpenGraph / Social Metadata -->
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Myusiq">
-    <meta property="og:title" content="Myusiq — Free Offline Music Player for Android">
-    <meta property="og:description" content="A free, offline music player for Android. No ads, no account, no tracking. 12.8 MB APK for Android 8.0 or newer.">
-    <meta property="og:image" content="https://myusiq.vercel.app/images/og_banner.png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Myusiq — Modern Offline Music Player for Android">
-    <meta property="og:url" content="https://myusiq.vercel.app/">
-    <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Myusiq — Free Offline Music Player for Android">
-    <meta name="twitter:description" content="A free, offline music player for Android. No ads, no account, no tracking. 12.8 MB APK, Android 8.0+.">
-    <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
-    <meta name="twitter:image:alt" content="Myusiq — Modern Offline Music Player for Android">
+  <!-- schema:start -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Myusiq",
+  "operatingSystem": "Android 8.0 or newer",
+  "applicationCategory": "MultimediaApplication",
+  "softwareVersion": "1.9.1",
+  "datePublished": "2026-12-12",
+  "url": "https://myusiq.vercel.app/",
+  "image": "https://myusiq.vercel.app/images/og_banner.png",
+  "screenshot": [
+    "https://myusiq.vercel.app/images/webp/screenshot_player.webp",
+    "https://myusiq.vercel.app/images/webp/screenshot_tracks.webp",
+    "https://myusiq.vercel.app/images/webp/screenshot_equalizer.webp",
+    "https://myusiq.vercel.app/images/webp/screenshot_parametric_eq.webp",
+    "https://myusiq.vercel.app/images/webp/screenshot_janitor.webp",
+    "https://myusiq.vercel.app/images/webp/screenshot_driving.webp"
+  ],
+  "description": "Free, open-source offline music player for Android with a 10-band and parametric equalizer, synced lyrics, library clean-up, Driving Mode, Cast and a Wear OS app.",
+  "featureList": [
+    "10-band equalizer and parametric EQ with AutoEQ import",
+    "Synced lyrics and tap-to-sync editor",
+    "Library Janitor for duplicates, artwork and tags",
+    "Mood mixes, mood Auto-DJ and custom smart playlists",
+    "Driving Mode, Cast, Wear OS app and home-screen widgets",
+    "Offline library, backup and restore, M3U playlists",
+    "English, Hindi, Tamil and Malayalam interface"
+  ],
+  "softwareRequirements": "Android 8.0 (API 26) or newer; Wear OS 2.0 or newer for the watch app",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "fileSize": "12819442",
+  "downloadUrl": "https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk",
+  "releaseNotes": "https://github.com/sreejith19931/Myusiq/releases/tag/v1.9.1",
+  "license": "https://github.com/sreejith19931/Myusiq/blob/main/LICENSE",
+  "author": {
+    "@type": "Organization",
+    "name": "Myusiq Project"
+  }
+}
+</script>
+<!-- schema:end -->
 
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "SoftwareApplication",
-      "name": "Myusiq",
-      "operatingSystem": "ANDROID",
-      "applicationCategory": "MultimediaApplication",
-      "softwareVersion": "1.9.1",
-      "url": "https://myusiq.vercel.app",
-      "image": "https://myusiq.vercel.app/images/og_banner.png",
-      "description": "Free, open-source offline music player for Android with a 10-band studio equalizer, tap-to-sync lyrics, Material You theming, Wear OS support, and zero ads or tracking.",
-      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "fileSize": "12819442",
-      "downloadUrl": "https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk",
-      "license": "https://github.com/sreejith19931/Myusiq/blob/main/LICENSE",
-      "author": { "@type": "Organization", "name": "Myusiq Project" }
-    }
-    </script>
-
-    <link rel="stylesheet" href="style.css">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "Does Myusiq need an internet connection?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "No for playback, your library, lyrics you already have, the equalizer and the visualizer. Online features are scrobbling when you connect it, lyrics search, metadata lookups, automatic mood genre lookups on Wi-Fi, and the update check in the GitHub APK. The app has no ads, no analytics and no account."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What does Myusiq not do?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "It does not stream or download music, sync your library to a cloud, show ads, or use analytics or tracking SDKs. It is Android only; there is no iPhone, web or desktop player. It does not record audio: Android reuses the record-audio permission for the visualizer, and no audio is stored."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do I install the APK?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Download the phone APK, open it, and allow Install unknown apps for the browser or file manager when Android asks. The APK is signed and built from the public source by GitHub Actions. Check the SHA-256 and signing certificate in the download section before you install if you want to verify the file."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How do updates work?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The GitHub APK checks GitHub at most once a day per version and when you tap Check for updates. It downloads a newer release in the background and hands it to Android's installer, which checks the signature before installing. Updates install over the old version and keep your library. The Play build is in closed testing only and uses Google Play updates. For a new phone, export a backup in Settings and restore it there."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "What do the Wear OS app, Cast and widgets do?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "The Wear OS app shows Now Playing and the current queue, with artwork, volume and playback controls. It does not browse or sync playlists. Cast sends the current queue to a Chromecast, Nest speaker or Cast-enabled TV and brings the queue back when the session ends. Home-screen widgets control playback and shuffle; Driving Mode has large controls and half-screen tap zones."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "How does scrobbling work?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Connect ListenBrainz with a user token, or Last.fm with your own API key and shared secret. Now-playing updates are sent when a track starts, and a listen is submitted after half the track or four minutes, so skips are not scrobbled. Credentials stay on the device and are excluded from Android cloud backups and device transfers."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Which languages are supported?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "English, Hindi, Tamil and Malayalam. Choose one in Settings, Backup and Maintenance, or follow the system language on Android 13+. One button string falls back to English in the current release."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "Where is my data, and how do I move it?",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "Your library, playlists, favourites, play history, mood profiles, equalizer presets, lyrics, widgets and settings stay on your device. Export a backup file in Settings, Backup and Maintenance to move them to a new phone; restore can replace or merge with the current data. Playlists also export and import as M3U files."
+        }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
-    <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-    <!-- Top Scroll Reading Progress Bar -->
-    <div id="scroll-progress-bar"></div>
-
-    <!-- Announcement Banner for Major Releases -->
-    <div id="announcement-banner" class="announcement-banner" style="display: flex;">
-        <span class="banner-badge">🎉 Latest Release</span>
-        <span id="banner-text" class="banner-text-full">🎉 Welcome to Myusiq v1.9.1 — Sideload builds update in place · Two build channels · Every screen is translated</span>
-        <span class="banner-text-short">🎉 Myusiq <span data-release="version">v1.9.1</span> is out!</span>
-        <a id="banner-action" href="#download" class="banner-link">Get the APK</a>
-        <button class="banner-close" onclick="closeBanner()" aria-label="Close Announcement">&times;</button>
+  <header class="site-header">
+    <div class="container nav">
+      <a class="brand" href="./" aria-label="Myusiq home">
+        <img src="images/app_logo.svg" alt="" width="36" height="36">
+        <span>Myusiq</span>
+      </a>
+      <nav class="nav-links" aria-label="Page sections">
+        <a href="#features">Features</a>
+        <a href="#screenshots">Screenshots</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="#faq">FAQ</a>
+        <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        </button>
+        <a class="btn btn-primary btn-sm nav-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+        <details class="mobile-menu">
+          <summary class="menu-toggle"><span class="visually-hidden">Menu</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary>
+          <nav class="mobile-menu-panel" aria-label="Mobile navigation">
+            <a href="#features">Features</a>
+            <a href="#screenshots">Screenshots</a>
+            <a href="changelog.html">Changelog</a>
+            <a href="#faq">FAQ</a>
+            <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+            <a class="btn btn-primary btn-sm" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
+          </nav>
+        </details>
+      </div>
     </div>
+  </header>
 
-    <!-- Navbar -->
-    <nav id="navbar">
-        <div class="container nav-container">
-            <a href="#" class="nav-logo">
-                <img src="images/app_logo.svg" alt="Myusiq Logo">
-                <span class="brand-font">Myusiq</span>
-            </a>
-            <div class="nav-links" role="navigation" aria-label="Page sections">
-                <a href="#features">Features</a>
-                <a href="#gallery">Gallery</a>
-                <a href="#faq">FAQ</a>
-                <a href="changelog.html">Changelog</a>
-                <a href="#download">Download</a>
-            </div>
-            <button id="nav-menu-toggle" class="nav-menu-toggle" aria-label="Open menu" aria-expanded="false" aria-controls="nav-mobile-menu">☰</button>
-            <div id="nav-mobile-menu" class="nav-mobile-menu" hidden>
-                <a href="#features">✨ Features</a>
-                <a href="#gallery">🖼️ Gallery</a>
-                <a href="#faq">❓ FAQ</a>
-                <a href="changelog.html">📜 Changelog</a>
-                <a href="#download">📥 Download</a>
-                <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">💬 Support Chat</a>
-                <a href="/report">🐛 Report a bug</a>
-            </div>
-            <div style="display: flex; gap: 12px; align-items: center;">
-                <button id="theme-toggle" class="theme-toggle-btn" aria-label="Toggle Light/Dark Theme" aria-pressed="false">
-                    <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
-                    <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-                </button>
-                <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener" class="btn btn-outlined nav-support-link">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.562 8.161c-.18 1.897-.962 6.502-1.359 8.622-.168.9-.5 1.201-.82 1.23-.697.064-1.228-.46-1.903-.903-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635.099-.002.321.023.465.14.12.098.153.228.166.331.015.118.03.383.016.59z"/></svg>
-                    Support Chat
-                </a>
-                <a href="/report" class="btn btn-outlined">Report a bug</a>
-                <a href="#download" class="btn btn-primary">Get APK</a>
-            </div>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-text">
+          <p class="eyebrow">Free · Offline · No ads · Android</p>
+          <h1 id="hero-title">Your music, in a player that feels like yours.</h1>
+          <p class="hero-lead">Colours from your album art, a 10-band equalizer, synced lyrics and a Wear OS companion. Your songs stay on your phone.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download Myusiq <span data-release="version-plain">1.9.1</span></a>
+            <a class="btn btn-secondary" href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">View on GitHub</a>
+          </div>
+          <ul class="hero-trust">
+            <li>Android 8.0+</li>
+            <li>MIT licence</li>
+            <li>English, <span lang="hi">हिन्दी</span>, <span lang="ta">தமிழ்</span>, <span lang="ml">മലയാളം</span></li>
+            <li>SHA-256 shown before download</li>
+          </ul>
         </div>
-    </nav>
-
-    <!-- Hero Section -->
-    <main id="main">
-    <header class="hero">
-        <div class="container hero-grid reveal active">
-            <div class="hero-text">
-                <h1>A free, offline music player for Android</h1>
-                <p>Plays the songs already on your phone, with an equalizer, synced lyrics and a Wear OS app. No ads, no account, no tracking.</p>
-                <div class="hero-actions">
-                    <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk" data-release="apk" class="btn btn-primary">
-                        📥 Download APK
-                    </a>
-                    <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener" data-release="repo" class="btn btn-outlined">
-                        ⭐ GitHub Source
-                    </a>
-                    <!-- Filled from the GitHub API after the page is idle; hidden when the API does not answer. -->
-                    <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener" class="star-count" id="star-count" hidden>⭐ <span id="star-count-value"></span></a>
-                </div>
-                <p class="hero-star-line">
-                    Free, offline, no ads, no account. If you like it,
-                    <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">star it on GitHub</a>.
-                </p>
-
-                <p class="hero-facts">
-                    <span data-release="version">v1.9.1</span> · 12.8 MB APK · Android 8.0 or newer · MIT licence ·
-                    <a href="privacy.html">privacy</a>
-                </p>
-
-                <!-- Theme Sandbox Toggle -->
-                <div class="theme-test-wrapper">
-                    <button id="toggle-theme-picker" class="btn btn-outlined" onclick="toggleThemePicker()">
-                        🎨 Test Dynamic Themes
-                    </button>
-                    <div id="theme-widget" class="theme-widget" style="display: none; margin-top: 16px;">
-                        <p style="margin-bottom: 12px; font-weight: 500; font-family: 'Space Grotesk', sans-serif;">Select Theme Palette</p>
-                        <div class="color-dot active" role="button" tabindex="0" aria-label="Purple Ambient theme" style="background: #A78BFA;" onclick="changeTheme('#A78BFA', '#2E1065', this)" onkeydown="activateThemeOnEnter(event, '#A78BFA', '#2E1065', this)"></div>
-                        <div class="color-dot" role="button" tabindex="0" aria-label="Sky Pulse theme" style="background: #38BDF8;" onclick="changeTheme('#38BDF8', '#0F172A', this)" onkeydown="activateThemeOnEnter(event, '#38BDF8', '#0F172A', this)"></div>
-                        <div class="color-dot" role="button" tabindex="0" aria-label="Emerald Myusiq theme" style="background: #43A047;" onclick="changeTheme('#43A047', '#1B5E20', this)" onkeydown="activateThemeOnEnter(event, '#43A047', '#1B5E20', this)"></div>
-                        <div class="color-dot" role="button" tabindex="0" aria-label="Crimson Flame theme" style="background: #E53935;" onclick="changeTheme('#E53935', '#B71C1C', this)" onkeydown="activateThemeOnEnter(event, '#E53935', '#B71C1C', this)"></div>
-                        <div class="color-dot" role="button" tabindex="0" aria-label="Sunset Gold theme" style="background: #FB8C00;" onclick="changeTheme('#FB8C00', '#E65100', this)" onkeydown="activateThemeOnEnter(event, '#FB8C00', '#E65100', this)"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Hero Phone Mockup with 3D Tilt & Audio Wave Canvas -->
-            <div class="hero-visual">
-                <canvas id="scroll-audio-canvas" aria-hidden="true"></canvas>
-                <div class="phone-3d-wrapper">
-                    <div class="phone-glow" aria-hidden="true"></div>
-                    <div class="phone-frame">
-                        <div class="phone-notch"></div>
-                        <img src="images/webp/screenshot_player.webp" alt="Myusiq Player Screen" class="phone-screen" width="1280" height="2772" fetchpriority="high" decoding="async">
-                    </div>
-                </div>
-            </div>
+        <div class="hero-visual">
+          <div class="phone-frame">
+            <img src="images/webp/screenshot_player.webp" width="720" height="1193" alt="Myusiq now playing screen showing Lavender Lines by The Quiet Hours, with album-art colours, Cast and playback controls." fetchpriority="high" decoding="async">
+          </div>
+          <span class="phone-chip chip-theme" aria-hidden="true">Theme from album art</span>
+          <span class="phone-chip chip-eq" aria-hidden="true">10-band EQ</span>
         </div>
-    </header>
-
-    <!-- Features: what the app does for you, straight after the hero -->
-    <section id="features" class="features-section">
-        <div class="container">
-            <div class="section-header reveal">
-                <span class="section-badge">Crafted for Excellence</span>
-                <h2 class="section-title">Designed with Discerning Audio Detail</h2>
-                <p class="section-subtitle">Every feature in Myusiq is engineered for high performance, local library health, and total control.</p>
-            </div>
-
-            <div class="features-grid">
-                <!-- Card 1: Material You -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">🎨</span>
-                    <h3>Material You Expressive</h3>
-                    <p>The interface extracts dynamic color swatches from your active album art, transforming backgrounds, buttons, and animations live.</p>
-                </div>
-
-                <!-- Card 2: Interactive Studio EQ -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">🎚️</span>
-                    <h3>Studio 10-Band Equalizer &amp; Parametric EQ</h3>
-                    <p>Precision audio shaping with ten frequency bands (31 Hz – 16 kHz), bass boost, and a live frequency response curve — plus a true Parametric EQ with AutoEQ profile import, quick-shape presets, and a visual response editor.</p>
-                    <div class="eq-container">
-                        <svg class="eq-svg-wrap" viewBox="0 0 340 120">
-                            <path id="eq-path" d="M 0 60 C 15 60, 15 60, 30 60 C 65 60, 65 60, 100 60 C 135 60, 135 60, 170 60 C 205 60, 205 60, 240 60 C 275 60, 295 60, 310 60 C 325 60, 325 60, 340 60" fill="none" stroke="var(--primary)" stroke-width="4" stroke-linecap="round"></path>
-                        </svg>
-                                                <div class="eq-controls">
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="31 Hz Band Slider">
-                                <span class="eq-badge" id="eq-val-0">0</span>
-                                <span class="eq-freq">31</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="62 Hz Band Slider">
-                                <span class="eq-badge" id="eq-val-1">0</span>
-                                <span class="eq-freq">62</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="125 Hz Band Slider">
-                                <span class="eq-badge" id="eq-val-2">0</span>
-                                <span class="eq-freq">125</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="250 Hz Band Slider">
-                                <span class="eq-badge" id="eq-val-3">0</span>
-                                <span class="eq-freq">250</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="500 Hz Band Slider">
-                                <span class="eq-badge" id="eq-val-4">0</span>
-                                <span class="eq-freq">500</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="1 kHz Band Slider">
-                                <span class="eq-badge" id="eq-val-5">0</span>
-                                <span class="eq-freq">1k</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="2 kHz Band Slider">
-                                <span class="eq-badge" id="eq-val-6">0</span>
-                                <span class="eq-freq">2k</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="4 kHz Band Slider">
-                                <span class="eq-badge" id="eq-val-7">0</span>
-                                <span class="eq-freq">4k</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="8 kHz Band Slider">
-                                <span class="eq-badge" id="eq-val-8">0</span>
-                                <span class="eq-freq">8k</span>
-                            </div>
-                            <div class="eq-band">
-                                <input type="range" class="eq-slider" min="-10" max="10" value="0" aria-label="16 kHz Band Slider">
-                                <span class="eq-badge" id="eq-val-9">0</span>
-                                <span class="eq-freq">16k</span>
-                            </div>
-                        </div>
-                        <div class="preset-btns">
-                            <button class="preset-btn active" data-preset="flat" onclick="applyEqPreset('flat')">Flat</button>
-                            <button class="preset-btn" data-preset="bass" onclick="applyEqPreset('bass')">Bass Boost</button>
-                            <button class="preset-btn" data-preset="vocal" onclick="applyEqPreset('vocal')">Vocal Clarity</button>
-                            <button class="preset-btn" data-preset="electronic" onclick="applyEqPreset('electronic')">Electronic</button>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Card 3: Library Janitor Interactive -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">🧹</span>
-                    <h3>Library Janitor & Auto-Fix</h3>
-                    <p>Detect missing artwork, repair corrupted track metadata, group multi-artist albums, and clear cached lyrics with side-by-side review choices.</p>
-                    <div class="janitor-demo-card">
-                        <div id="janitor-demo" class="janitor-track-info">
-                            <div class="janitor-art">🎵</div>
-                            <div>
-                                <h4 id="janitor-title" style="font-size: 1rem; margin-bottom: 4px;">Track_01_Unknown.mp3</h4>
-                                <p id="janitor-artist" style="font-size: 0.85rem; color: var(--on-surface-variant);">Unknown Artist • Missing Artwork</p>
-                            </div>
-                        </div>
-                        <button id="janitor-toggle-btn" class="btn" style="width: 100%; font-size: 0.85rem; padding: 10px; border-radius: 12px; background: var(--surface-container-high);" onclick="toggleJanitorView()">
-                            ✨ Auto-Fix & Fetch Album Art
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Card 4: Tap-to-Sync Karaoke Lyric Scroll Demo -->
-                <div class="glass-card feature-card lyric-sync-card reveal">
-                    <span class="icon">🎤</span>
-                    <h3>Tap-to-Sync Karaoke Lyrics</h3>
-                    <p>Scroll down to preview live sub-second line shading matching audio timestamp syncs.</p>
-                    <div class="lyric-scroll-demo" id="lyric-scroll-demo">
-                        <div class="lyric-line-item"><span class="lyric-stamp">[00:14.20]</span> <span class="lyric-text">I hear the sound of the distant rain...</span></div>
-                        <div class="lyric-line-item"><span class="lyric-stamp">[00:18.50]</span> <span class="lyric-text">Fading slowly as the night begins...</span></div>
-                        <div class="lyric-line-item active"><span class="lyric-stamp">[00:22.80]</span> <span class="lyric-text">In the pulse of myusiq we find our rhythm.</span></div>
-                        <div class="lyric-line-item"><span class="lyric-stamp">[00:27.10]</span> <span class="lyric-text">Pure offline sound, unfiltered and true.</span></div>
-                    </div>
-                </div>
-
-                <!-- Card 5: Driving Mode -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">🚗</span>
-                    <h3>Driving Mode</h3>
-                    <p>High-contrast, large-touch controls engineered for safe, distraction-free playback while on the road.</p>
-                </div>
-
-                <!-- Card 6: Wear OS Companion -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">⌚</span>
-                    <h3>Wear OS Companion</h3>
-                    <p>Control playback, adjust volume, and view dynamic artwork directly from your smartwatch.</p>
-                </div>
-
-                <!-- Card 7: Scrobbling -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">📡</span>
-                    <h3>Scrobbling Built In</h3>
-                    <p>Send your listening history to ListenBrainz or Last.fm with a one-time setup — now-playing and scrobbles fire automatically, skips never count.</p>
-                </div>
-
-                <!-- Card 8: Privacy Purist Guarantee -->
-                <div class="glass-card feature-card reveal">
-                    <span class="icon">🔒</span>
-                    <h3>Zero Tracking Privacy</h3>
-                    <p>No ads, no analytics, no cloud requirements. Your local music library stays strictly private on your device.</p>
-                </div>
-            </div>
-        </div>
+      </div>
     </section>
 
-    <!-- Screenshot Gallery -->
-    <section id="gallery" class="gallery-section">
-        <div class="container">
-            <div class="section-header reveal">
-                <span class="section-badge">Visual Showcase</span>
-                <h2 class="section-title">Explore the Interface</h2>
-                <p class="section-subtitle">Click any screenshot to view full resolution.</p>
-            </div>
-
-            <div class="gallery-tabs reveal">
-                <button class="gallery-tab active" onclick="filterGallery('all', this)">All Views</button>
-                <button class="gallery-tab" onclick="filterGallery('player', this)">Player & Library</button>
-                <button class="gallery-tab" onclick="filterGallery('eq', this)">Equalizer</button>
-                <button class="gallery-tab" onclick="filterGallery('tools', this)">Tools & Modes</button>
-                <button class="gallery-tab" onclick="filterGallery('setup', this)">Setup & Welcome</button>
-            </div>
-
-            <div class="gallery-grid reveal">
-                <div class="screenshot-card" data-category="player" onclick="openLightbox('images/webp/screenshot_player.webp', 'Myusiq - Now Playing Player Interface')">
-                    <img src="images/webp/screenshot_player.webp" alt="Now Playing Screen" width="1280" height="2772" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="player" onclick="openLightbox('images/webp/screenshot_tracks.webp', 'Myusiq - Music Tracks & Albums Library')">
-                    <img src="images/webp/screenshot_tracks.webp" alt="Tracks Library Screen" width="1440" height="3120" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="player" onclick="openLightbox('images/webp/screenshot_folders.webp', 'Myusiq - Folder Hierarchy & Directory Browser')">
-                    <img src="images/webp/screenshot_folders.webp" alt="Folder Browser Screen" width="1440" height="3120" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="eq" onclick="openLightbox('images/webp/screenshot_equalizer.webp', 'Myusiq - 10-Band Studio Equalizer & Audio Effects')">
-                    <img src="images/webp/screenshot_equalizer.webp" alt="Studio Equalizer Screen" width="1440" height="3120" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="tools" onclick="openLightbox('images/webp/screenshot_visualizer.webp', 'Myusiq - 60fps Visualizer Studio')">
-                    <img src="images/webp/screenshot_visualizer.webp" alt="Visualizer Studio Screen" width="1280" height="2772" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="tools" onclick="openLightbox('images/webp/screenshot_janitor.webp', 'Myusiq - Library Janitor Metadata Repair')">
-                    <img src="images/webp/screenshot_janitor.webp" alt="Library Janitor Screen" width="1440" height="3120" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="tools" onclick="openLightbox('images/webp/screenshot_trimmer.webp', 'Myusiq - Precision Audio Ringtone Trimmer')">
-                    <img src="images/webp/screenshot_trimmer.webp" alt="Audio Trimmer Screen" width="1440" height="3120" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="tools" onclick="openLightbox('images/webp/screenshot_driving.webp', 'Myusiq - High-Contrast Driving Mode')">
-                    <img src="images/webp/screenshot_driving.webp" alt="Driving Mode Screen" width="1440" height="3120" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="setup" onclick="openLightbox('images/webp/screenshot_setup.webp', 'Myusiq - Streamlined Setup Wizard')">
-                    <img src="images/webp/screenshot_setup.webp" alt="Setup Wizard Screen" width="1280" height="2772" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="setup" onclick="openLightbox('images/webp/screenshot_setup_folders.webp', 'Myusiq - Directory Discovery & Folders')">
-                    <img src="images/webp/screenshot_setup_folders.webp" alt="Directory Discovery Screen" width="1280" height="2772" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="setup" onclick="openLightbox('images/webp/screenshot_setup_personalize.webp', 'Myusiq - Theme & Color Palette Personalization')">
-                    <img src="images/webp/screenshot_setup_personalize.webp" alt="Personalization Screen" width="1280" height="2772" loading="lazy" decoding="async">
-                </div>
-                <div class="screenshot-card" data-category="tools" onclick="openLightbox('images/webp/screenshot_changelog.webp', 'Myusiq - What's New Changelog Screen')">
-                    <img src="images/webp/screenshot_changelog.webp" alt="Changelog Screen" width="1280" height="2772" loading="lazy" decoding="async">
-                </div>
-            </div>
-        </div>
+    <section class="status-strip" aria-label="Release summary">
+      <div class="container status-inner">
+        <span><strong>Myusiq <span data-release="version-plain">1.9.1</span></strong> · <span data-release="releases-count">28</span> releases</span>
+        <span>Phone and Wear OS</span>
+        <span>Offline library · No tracking</span>
+        <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Support on Telegram</a>
+        <span class="status-promise">One clear promise, real proof, one download</span>
+      </div>
     </section>
 
-    <!-- Latest release notes: below the proof, so they never stand between a visitor and the download -->
-    <section id="latest-blog-post" class="blog-announcement-section">
-        <div class="container">
-            <div class="glass-card blog-card reveal">
-                <div class="blog-header">
-                    <div class="blog-badge-wrap">
-                        <span class="blog-badge">🚀 LATEST RELEASE</span>
-                        <span class="blog-version" data-release="version">v1.9.1</span>
-                    </div>
-                    <span class="blog-date">Dec 12, 2026</span>
-                </div>
-                <h2 class="blog-title">What's new in Myusiq <span data-release="version">v1.9.1</span></h2>
-                <div class="blog-body">
-                    <p class="blog-intro"><strong>Myusiq v1.9.1</strong> is out (Dec 12, 2026). These are the changes in this release.</p>
-                    <div class="blog-highlights-box">
-                        <h3 class="blog-highlights-title">✨ Changes in this release</h3>
-                        <ul class="blog-items-list" id="blog-items">
-                            <li><strong>Sideload builds update in place</strong>: the GitHub APK offers the newest release and hands it to the Android installer, which checks the signature before installing.</li>
-                            <li><strong>Two build channels</strong>: the Play build carries no GitHub updater; the sideload APK keeps the in-place update.</li>
-                            <li><strong>Every screen is translated</strong>: हिन्दी, தமிழ் and മലയാളം now cover all 573 strings.</li>
-                        </ul>
-                    </div>
-                </div>
-                <div class="blog-actions">
-                    <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk" data-release="apk" class="btn btn-primary btn-sm">
-                        ⚡ Download Myusiq-v1.9.1.apk
-                    </a>
-                    <a href="https://github.com/sreejith19931/Myusiq/releases/tag/v1.9.1" data-release="notes" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
-                        📦 Release notes on GitHub
-                    </a>
-                </div>
-            </div>
+    <section class="section" id="features">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">What it does</p>
+          <h2>Six things Myusiq does well.</h2>
+          <p class="section-lead">A local player with the tools you would otherwise need several apps for. Everything below works on the files already on your phone.</p>
         </div>
+        <div class="feature-grid">
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"></path></svg>
+            </div>
+            <h3>Sound</h3>
+            <p>A 10-band equalizer from 31 Hz to 16 kHz, plus a separate parametric EQ with up to 16 bands, quick shapes, a live response curve and AutoEQ CSV import. Bass boost, 3D virtualizer and reverb sit alongside them.</p>
+            <p class="feature-fact">10-band + parametric EQ · AutoEQ import</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"></path><path d="M18 15v6M15 18h6"></path></svg>
+            </div>
+            <h3>Lyrics</h3>
+            <p>Synced lyrics follow the song with a karaoke sweep, and the tap-to-sync editor lets you stamp lines while the track plays. Save them into the file's tags and read them offline.</p>
+            <p class="feature-fact">Karaoke sweep · Tap-to-sync editor</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"></path><path d="M8 9h8M8 13h5"></path><path d="M16 16l2 2 4-4"></path></svg>
+            </div>
+            <h3>Clean library</h3>
+            <p>Library Janitor finds duplicate tracks, missing artwork and messy tags, shows what it will change before it writes, and keeps an undo. Auto-Improve Metadata can run in the background on Wi-Fi and charging.</p>
+            <p class="feature-fact">Review before write · Undo history</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2-6 4 12 3-8 2 2h4"></path></svg>
+            </div>
+            <h3>Smart listening</h3>
+            <p>Mood mixes for Energize, Relax, Party, Focus, Romance and Drive learn from audio, tags and your listening. Mood Auto-DJ keeps the queue going, and custom smart playlists follow your own rules.</p>
+            <p class="feature-fact">Mood mixes · Auto-DJ · Smart playlists</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"></rect><path d="M11 18h2"></path><path d="M2 9a10 10 0 0 1 2-3M22 9a10 10 0 0 0-2-3"></path></svg>
+            </div>
+            <h3>Everywhere</h3>
+            <p>Driving Mode has large controls and half-screen tap zones. Cast sends the current queue to a Chromecast, Nest speaker or TV. The Wear OS app shows Now Playing and the current queue, and home-screen widgets control playback.</p>
+            <p class="feature-fact">Driving Mode · Cast · Wear OS · Widgets</p>
+          </article>
+          <article class="feature-card">
+            <div class="feature-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg>
+            </div>
+            <h3>Private and portable</h3>
+            <p>Play your files offline with no account, no ads and no analytics. Export a backup of playlists, favourites, history, tag edits, lyrics, EQ and settings; restore it to replace or merge. M3U import and export are included, and the interface is available in English, Hindi, Tamil and Malayalam.</p>
+            <p class="feature-fact">No ads · No account · Backup and restore</p>
+          </article>
+        </div>
+        <p class="also-included"><strong>Also included:</strong> waveform trimmer, ReplayGain normalization, speed and pitch, high-res badges, and optional scrobbling to ListenBrainz (one token) or Last.fm (your own API key and shared secret).</p>
+      </div>
     </section>
 
-    <!-- Frequently asked questions -->
-    <section id="faq" class="features-section">
-        <div class="container">
-            <div class="section-header reveal">
-                <span class="section-badge">Good to Know</span>
-                <h2 class="section-title">Frequently Asked Questions</h2>
-                <p class="section-subtitle">Permissions, privacy and practical details — explained plainly.</p>
-            </div>
-            <div class="faq-grid">
-                <div class="faq-card reveal">
-                    <h3>Is Myusiq really fully offline?</h3>
-                    <p>Playback, the library, lyrics and visualizations all run on your device with no account required. The app goes online only for features you start: the Library Janitor's lookup (it runs when you tap “search online”), lyrics search, scrobbling, and the daily update check in the GitHub APK.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>Why does it ask for the microphone permission?</h3>
-                    <p>Android reuses the “record audio” permission for reading the audio session, which the visualizer needs to draw. Myusiq never records or stores audio from your microphone.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>Where does my listening data go?</h3>
-                    <p>Nowhere. No analytics, no cloud sync, no accounts. Your play counts, moods and playlists stay in the local database. The website itself sets no tracking cookies either.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>Why “install unknown apps”?</h3>
-                    <p>The APK is distributed directly so Myusiq can stay free, without ads or a store cut. Android shows that warning for any app installed outside a store — you can verify the source code on GitHub before installing.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>How do I move everything to a new phone?</h3>
-                    <p>Open Settings → Backup to export a single file with your playlists, favorites and settings. On the new phone, Myusiq offers to restore it during setup.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>Does it work on Wear OS or Cast?</h3>
-                    <p>Both. A Wear OS companion app mirrors playback and playlists, and your library can be cast to Chromecast devices and Android TV.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>How big is the download, and which Android versions?</h3>
-                    <p>The phone APK is 12.8 MB and the Wear OS APK is 7.1 MB. Both need Android 8.0 (API 26) or newer; the watch app needs Wear OS 2.0 or newer.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>What does Myusiq not do?</h3>
-                    <p>It does not stream music and it does not download songs for you — it plays the files you already own. There is no account or cloud sync, no ads and no analytics. It is Android only: no iPhone or desktop app.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>How do I report a bug?</h3>
-                    <p>Use the <a href="/report" style="color: var(--primary);">report page</a>: it fills in a GitHub issue with your app version, device and log. In the app, open Settings → Report a bug to see the cleaned log and share it.</p>
-                </div>
-                <div class="faq-card reveal">
-                    <h3>Does it update itself?</h3>
-                    <p>Yes. The GitHub APK asks GitHub for the newest release once a day, downloads it in the background and hands it to the Android installer, which checks the signature first. The APK is never saved to your storage.</p>
-                </div>
-            </div>
+    <section class="section" id="screenshots">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">Current release</p>
+          <h2>Screens from Myusiq <span data-release="version">v1.9.1</span>.</h2>
+          <p class="section-lead">Captured from the real v1.9.1 build on Android with a sample library. Tap a screen to enlarge it.</p>
         </div>
+        <div class="shots-grid">
+          <a class="shot-card" href="images/webp/screenshot_player.webp" data-lightbox data-full="images/webp/screenshot_player.webp" data-caption="Now Playing: album-art colours, Cast button, queue and lyrics flip.">
+            <img src="images/webp/screenshot_player.webp" width="720" height="1193" alt="Now Playing screen in Myusiq v1.9.1 with album-art colours and Cast button." decoding="async">
+            <span><strong>Now Playing</strong>Album-art colours, Cast and playback controls.</span>
+          </a>
+          <a class="shot-card" href="images/webp/screenshot_tracks.webp" data-lightbox data-full="images/webp/screenshot_tracks.webp" data-caption="Tracks: a clean library list with the mini player.">
+            <img src="images/webp/screenshot_tracks.webp" width="720" height="1193" alt="Tracks list in Myusiq v1.9.1 with six songs and the mini player." decoding="async">
+            <span><strong>Tracks</strong>A clean library list with the mini player.</span>
+          </a>
+          <a class="shot-card" href="images/webp/screenshot_playlists.webp" data-lightbox data-full="images/webp/screenshot_playlists.webp" data-caption="Playlists and mood mixes: mood chips and your playlists in one place.">
+            <img src="images/webp/screenshot_playlists.webp" width="720" height="1193" alt="Playlists screen in Myusiq v1.9.1 with mood chips and Listening Journey." decoding="async">
+            <span><strong>Playlists and moods</strong>Mood chips and your playlists in one place.</span>
+          </a>
+          <a class="shot-card" href="images/webp/screenshot_equalizer.webp" data-lightbox data-full="images/webp/screenshot_equalizer.webp" data-caption="10-band equalizer: Custom preset with the 10-band console.">
+            <img src="images/webp/screenshot_equalizer.webp" width="720" height="1193" alt="10-band equalizer console in Myusiq v1.9.1 with the Custom preset selected." decoding="async">
+            <span><strong>10-band equalizer</strong>Custom preset with the 10-band console.</span>
+          </a>
+          <a class="shot-card" href="images/webp/screenshot_parametric_eq.webp" data-lightbox data-full="images/webp/screenshot_parametric_eq.webp" data-caption="Parametric EQ: quick shapes, AutoEQ CSV import and preamp.">
+            <img src="images/webp/screenshot_parametric_eq.webp" width="720" height="1193" alt="Parametric EQ card in Myusiq v1.9.1 with quick shapes, AutoEQ CSV import and preamp." decoding="async">
+            <span><strong>Parametric EQ</strong>Quick shapes, AutoEQ CSV import and preamp.</span>
+          </a>
+          <a class="shot-card" href="images/webp/screenshot_janitor.webp" data-lightbox data-full="images/webp/screenshot_janitor.webp" data-caption="Library Janitor: duplicate check and auto-fix for artwork and tags.">
+            <img src="images/webp/screenshot_janitor.webp" width="720" height="1193" alt="Library Janitor screen in Myusiq v1.9.1 with duplicate check and Auto-Fix Metadata and Artwork." decoding="async">
+            <span><strong>Library Janitor</strong>Duplicate check and auto-fix for artwork and tags.</span>
+          </a>
+          <a class="shot-card" href="images/webp/screenshot_driving.webp" data-lightbox data-full="images/webp/screenshot_driving.webp" data-caption="Driving Mode: large controls and a clear progress row.">
+            <img src="images/webp/screenshot_driving.webp" width="720" height="1193" alt="Driving Mode screen in Myusiq v1.9.1 with large playback controls and progress row." decoding="async">
+            <span><strong>Driving Mode</strong>Large controls and a clear progress row.</span>
+          </a>
+        </div>
+      </div>
     </section>
 
-    <section id="download" class="features-section" style="background: var(--surface-container);">
-        <div class="container">
-            <div class="section-header reveal">
-                <span class="section-badge">Get Started</span>
-                <h2 class="section-title">Ready to Experience Myusiq?</h2>
-                <p class="section-subtitle">Download the APK directly or build from source on GitHub.</p>
-            </div>
-
-            <div class="glass-card reveal" style="max-width: 800px; margin: 0 auto; text-align: center;">
-                <h3 style="font-size: 2rem; margin-bottom: 16px;">Download Myusiq <span data-release="version">v1.9.1</span></h3>
-                <p style="color: var(--on-surface-variant); margin-bottom: 32px;">Phone APK 12.8 MB · Wear OS APK 7.1 MB · Android 8.0 (API 26) or newer · Free, MIT licence · No ads, no account.</p>
-                <div style="display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin-bottom: 32px;">
-                    <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk" data-release="apk" class="btn btn-primary">
-                        📥 Download Myusiq APK
-                    </a>
-                    <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk" data-release="wear" class="btn btn-outlined">
-                        ⌚ Wear OS APK
-                    </a>
-                    <a href="https://github.com/sreejith19931/Myusiq/releases" target="_blank" rel="noopener" data-release="releases" class="btn btn-outlined">
-                        📦 All GitHub Releases
-                    </a>
-                </div>
-
-                <div style="background: var(--surface); border-radius: 16px; padding: 20px; text-align: left; border: 1px solid var(--outline);">
-                    <h4 style="font-size: 1.1rem; margin-bottom: 12px; color: var(--primary);">📲 How to install:</h4>
-                    <ol style="padding-left: 20px; color: var(--on-surface-variant); font-size: 0.95rem; line-height: 1.8;">
-                        <li>Download the <code>Myusiq APK</code> file to your Android device.</li>
-                        <li>Tap the downloaded file and allow <em>"Install from Unknown Sources"</em> if prompted by your browser.</li>
-                        <li>Follow the setup wizard in Myusiq to grant audio permissions and select your music folders.</li>
-                        <li>For a watch, install the <code>Myusiq-Wear</code> APK from the same release with the Wear OS developer options or adb.</li>
-                    </ol>
-                </div>
-            </div>
+    <section class="section" id="privacy">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">Privacy</p>
+          <h2>What uses the network — and what does not.</h2>
+          <p class="section-lead">Myusiq plays local files and has no ads, no analytics and no account. These are the only online features in the current release.</p>
         </div>
+        <div class="table-wrap" role="region" aria-label="Online features" tabindex="0">
+          <table class="privacy-table">
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col">When it runs</th>
+                <th scope="col">What is sent</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Scrobbling</strong></td>
+                <td>Only when you connect ListenBrainz or Last.fm.</td>
+                <td>Track title, artist and album to the service you chose. ListenBrainz needs a token; Last.fm needs your own API key and shared secret.</td>
+              </tr>
+              <tr>
+                <td><strong>Lyrics search</strong></td>
+                <td>Only when you search for lyrics.</td>
+                <td>Track title and artist to LRCLIB and lyrist. A legacy Chartlyrics fallback uses plain HTTP and is blocked by Android 9+, so it does not work on current Android versions.</td>
+              </tr>
+              <tr>
+                <td><strong>Metadata and mood genres</strong></td>
+                <td>Library Janitor lookups when you start them or turn on Auto-Improve Metadata (background on Wi-Fi and charging). Automatic mood lookup runs after a library scan on unmetered Wi-Fi when the battery is not low, up to 25 tracks per pass.</td>
+                <td>Track title and artist to iTunes, Deezer and MusicBrainz. No account, device ID or library file is sent.</td>
+              </tr>
+              <tr>
+                <td><strong>In-app updates</strong></td>
+                <td>The GitHub APK checks GitHub at most once a day per version and when you tap Check for updates. The Play build is in closed testing only and uses Google Play updates.</td>
+                <td>No library data. GitHub receives the request for the latest release; Google Play handles Play updates.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note"><strong>Opting out of automatic mood lookups:</strong> the current release has no separate switch for them. To stop them, restrict Myusiq's background data in Android settings (Settings → Apps → Myusiq → Mobile data → Background data off). Turning off Auto-Improve Metadata stops the periodic Janitor metadata lookups, but it does not stop mood genre lookups.</p>
+        <ul class="privacy-points">
+          <li>No ads</li>
+          <li>No analytics</li>
+          <li>No account</li>
+          <li>No tracking SDKs</li>
+        </ul>
+        <p class="proof-note">The full list of permissions, network calls and retention details is in the <a href="privacy.html">privacy policy</a>. This website loads no third-party fonts or scripts and makes no GitHub API calls from your browser.</p>
+      </div>
     </section>
 
-    </main>
+    <section class="section" id="download">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">Download</p>
+          <h2>Download and verify.</h2>
+          <p class="section-lead">The GitHub APK is the public download. It is signed, built from the public source by GitHub Actions, and updates itself in place.</p>
+        </div>
+        <div class="download-grid">
+          <div class="download-card primary">
+            <h3>Myusiq for Android</h3>
+            <p>Phone APK · Android 8.0 or newer · <span data-release="apk-size">12.8 MB</span></p>
+            <div class="download-meta">
+              <span>Version <span data-release="version-plain">1.9.1</span></span>
+              <span>Released <time data-release-datetime="date-iso" datetime="2026-12-12"><span data-release="date">Dec 12, 2026</span></time></span>
+              <span>MIT licence</span>
+            </div>
+            <a class="btn btn-primary" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download Myusiq <span data-release="version-plain">1.9.1</span> APK (<span data-release="apk-size">12.8 MB</span>)</a>
+            <p>File: <span data-release="apk-name">Myusiq-v1.9.1.apk</span></p>
+          </div>
+          <div class="download-card">
+            <h3>Myusiq for Wear OS</h3>
+            <p>Watch APK · Wear OS 2.0 or newer · <span data-release="wear-size">7.1 MB</span></p>
+            <div class="download-meta">
+              <span>Version <span data-release="version-plain">1.9.1</span></span>
+              <span>Advanced install</span>
+            </div>
+            <a class="btn btn-secondary" data-release-href="wear-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk">Download Wear OS APK (<span data-release="wear-size">7.1 MB</span>)</a>
+            <p>Install through Wear OS developer options or <code>adb install</code>. This is for advanced users; there is no Play listing for the watch app.</p>
+          </div>
+        </div>
+        <ol class="install-steps">
+          <li><strong>Download the phone APK</strong> on your Android phone.</li>
+          <li><strong>Open the file.</strong> Android asks you to allow <strong>Install unknown apps</strong> for the browser or file manager you used. This is the normal warning for an app that does not come from a store.</li>
+          <li><strong>Follow the setup wizard:</strong> allow audio access, choose your music folders, and finish. Your library stays on the phone.</li>
+        </ol>
+        <div class="proof">
+          <h3>Verify the download</h3>
+          <div class="proof-grid">
+            <div class="proof-item">
+              <h4>Phone APK SHA-256</h4>
+              <code class="hash" data-release="sha256">94032b846a849603609461f499732dc3756af3c215b43dfceb12fa0e3b35fd8c</code>
+            </div>
+            <div class="proof-item">
+              <h4>Wear APK SHA-256</h4>
+              <code class="hash" data-release="wear-sha256">36ff79e01133fbc3bab1c6eb54bea987af2ab07bcc59c634373c2df1b21a5150</code>
+            </div>
+            <div class="proof-item">
+              <h4>Signing certificate SHA-256</h4>
+              <code class="hash" data-release="cert-sha256">a48db6c04f405eb2f087c6df1ce7ef08047a225c5b8cb03813ef56488128a98e</code>
+            </div>
+            <div class="proof-item">
+              <h4>Signing certificate name</h4>
+              <code class="hash" data-release="cert-dn">CN=Sreejith Rajagopalan</code>
+            </div>
+          </div>
+          <div class="proof-links">
+            <a href="https://github.com/sreejith19931/Myusiq/releases" target="_blank" rel="noopener">All releases</a>
+            <a href="https://github.com/sreejith19931/Myusiq/actions/workflows/build.yml" target="_blank" rel="noopener">Build runs on GitHub Actions</a>
+            <a href="https://github.com/sreejith19931/Myusiq/blob/main/LICENSE" target="_blank" rel="noopener">MIT licence</a>
+            <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">Source code</a>
+          </div>
+          <p class="proof-note">Compare the SHA-256 of the file you downloaded with the value above (for example with <code>sha256sum Myusiq-v1.9.1.apk</code> on a computer). The signing certificate is the same for every release. Google Play has a closed-testing build only; there is no public Play listing yet.</p>
+        </div>
+      </div>
+    </section>
 
-    <!-- Lightbox Modal -->
-    <div id="lightbox-modal" role="dialog" aria-modal="true" aria-label="Screenshot viewer" onclick="closeLightbox()">
-        <button type="button" class="lightbox-close" aria-label="Close image" onclick="closeLightbox()">&times;</button>
-        <img id="lightbox-img" alt="Full Screen Screenshot" onclick="event.stopPropagation()">
-        <p id="lightbox-caption" class="lightbox-caption" role="caption" onclick="event.stopPropagation()"></p>
+    <section class="section" id="release">
+      <div class="container">
+        <div class="release-strip">
+          <div>
+            <p class="section-kicker">Latest release</p>
+            <h3>Myusiq <span data-release="version">v1.9.1</span></h3>
+            <p class="release-date"><time data-release-datetime="date-iso" datetime="2026-12-12"><span data-release="date">Dec 12, 2026</span></time> · <span data-release="releases-count">28</span> releases</p>
+            <div class="release-links">
+              <a data-release-href="notes-url" href="https://github.com/sreejith19931/Myusiq/releases/tag/v1.9.1" target="_blank" rel="noopener">Read full notes</a>
+              <a href="changelog.html">Changelog</a>
+            </div>
+          </div>
+          <div>
+            <p class="release-summary"><!-- release-summary:start -->
+The GitHub APK can now update itself, and the interface is available in English, Hindi, Tamil and Malayalam.
+<!-- release-summary:end --></p>
+            <ul class="release-highlights">
+              <!-- release-highlights:start -->
+<li>The GitHub APK updates itself in place: it downloads the new release in the background and hands it to Android&#x27;s installer, which checks the signature first.</li>
+<li>The interface is available in English, Hindi, Tamil and Malayalam, including the What&#x27;s New list.</li>
+<li>The Play build keeps Google Play updates and does not ask for the install-packages permission. It is in closed testing only; there is no public Play listing yet.</li>
+<!-- release-highlights:end -->
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="faq">
+      <div class="container">
+        <div class="section-head">
+          <p class="section-kicker">FAQ</p>
+          <h2>Questions, answered plainly.</h2>
+          <p class="section-lead">Four groups, eight answers. The privacy policy has the full permission and network list.</p>
+        </div>
+
+        <div class="faq-group">
+          <h3>Privacy and offline</h3>
+          <details class="faq-item" open>
+            <summary>Does Myusiq need an internet connection?</summary>
+            <div class="faq-answer">
+              <p>No for playback, your library, lyrics you already have, the equalizer and the visualizer. Online features are listed in the privacy section above: scrobbling when you connect it, lyrics search, metadata lookups, automatic mood genre lookups on Wi-Fi, and the update check in the GitHub APK. The app has no ads, no analytics and no account.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>What does Myusiq not do?</summary>
+            <div class="faq-answer">
+              <p>It does not stream or download music, sync your library to a cloud, show ads, or use analytics or tracking SDKs. It is Android only; there is no iPhone, web or desktop player. It does not record audio: Android reuses the record-audio permission for the visualizer, and no audio is stored.</p>
+            </div>
+          </details>
+        </div>
+
+        <div class="faq-group">
+          <h3>Install and updates</h3>
+          <details class="faq-item">
+            <summary>How do I install the APK?</summary>
+            <div class="faq-answer">
+              <p>Download the phone APK, open it, and allow <strong>Install unknown apps</strong> for the browser or file manager when Android asks. The APK is signed and built from the public source by GitHub Actions. Check the SHA-256 and signing certificate in the download section before you install if you want to verify the file.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>How do updates work?</summary>
+            <div class="faq-answer">
+              <p>The GitHub APK checks GitHub at most once a day per version and when you tap Check for updates. It downloads a newer release in the background and hands it to Android's installer, which checks the signature before installing. Updates install over the old version and keep your library. The Play build is in closed testing only and uses Google Play updates. For a new phone, export a backup in Settings and restore it there.</p>
+            </div>
+          </details>
+        </div>
+
+        <div class="faq-group">
+          <h3>Features and devices</h3>
+          <details class="faq-item">
+            <summary>What do the Wear OS app, Cast and widgets do?</summary>
+            <div class="faq-answer">
+              <p>The Wear OS app shows Now Playing and the current queue, with artwork, volume and playback controls. It does not browse or sync playlists. Cast sends the current queue to a Chromecast, Nest speaker or Cast-enabled TV and brings the queue back when the session ends. Home-screen widgets control playback and shuffle; Driving Mode has large controls and half-screen tap zones.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>How does scrobbling work?</summary>
+            <div class="faq-answer">
+              <p>Connect ListenBrainz with a user token, or Last.fm with your own API key and shared secret. Now-playing updates are sent when a track starts, and a listen is submitted after half the track or four minutes, so skips are not scrobbled. Credentials stay on the device and are excluded from Android cloud backups and device transfers.</p>
+            </div>
+          </details>
+          <details class="faq-item">
+            <summary>Which languages are supported?</summary>
+            <div class="faq-answer">
+              <p>English, <span lang="hi">हिन्दी</span>, <span lang="ta">தமிழ்</span> and <span lang="ml">മലയാളം</span>. Choose one in Settings → Backup &amp; Maintenance, or follow the system language on Android 13+. One button string falls back to English in the current release.</p>
+            </div>
+          </details>
+        </div>
+
+        <div class="faq-group">
+          <h3>Data and backup</h3>
+          <details class="faq-item">
+            <summary>Where is my data, and how do I move it?</summary>
+            <div class="faq-answer">
+              <p>Your library, playlists, favourites, play history, mood profiles, equalizer presets, lyrics, widgets and settings stay on your device. Export a backup file in Settings → Backup &amp; Maintenance to move them to a new phone; restore can replace or merge with the current data. Playlists also export and import as M3U files.</p>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="./">
+            <img src="images/app_logo.svg" alt="" width="32" height="32">
+            <span>Myusiq</span>
+          </a>
+          <p class="footer-desc">A free, offline music player for Android. No ads, no account, no tracking.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Issues</a>
+          <a href="changelog.html">Changelog</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="report.html">Report a bug</a>
+          <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Telegram</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>Built by Sreejith · MIT licence</span>
+        <span>© 2026 Myusiq Project</span>
+      </div>
     </div>
+  </footer>
 
-    <!-- Footer -->
-    <footer style="padding: 60px 0 30px 0; border-top: 1px solid var(--outline-variant);">
-        <div class="container" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 24px;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-                <img src="images/app_logo.svg" alt="Myusiq Logo" style="width: 32px; height: 32px;">
-                <span class="brand-font" style="font-size: 1.2rem; font-weight: 800;">Myusiq</span>
-                <span style="font-size: 0.85rem; color: var(--on-surface-variant); margin-left: 12px;">© 2026 Myusiq Project • MIT licence • Built by <a href="https://github.com/sreejith19931" target="_blank" rel="noopener" style="color: var(--on-surface-variant);">sreejith19931</a></span>
-            </div>
-            <div style="display: flex; gap: 20px; font-size: 0.95rem; align-items: center;">
-                <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener" style="color: var(--primary); font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.373 0 0 5.373 0 12s5.373 12 12 12 12-5.373 12-12S18.627 0 12 0zm5.562 8.161c-.18 1.897-.962 6.502-1.359 8.622-.168.9-.5 1.201-.82 1.23-.697.064-1.228-.46-1.903-.903-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635.099-.002.321.023.465.14.12.098.153.228.166.331.015.118.03.383.016.59z"/></svg>
-                    Support Chat
-                </a>
-                <a href="/report" style="color: var(--on-surface-variant);">Report a bug</a>
-                <a href="changelog.html" style="color: var(--on-surface-variant);">Changelog</a>
-                <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener" data-release="repo" style="color: var(--on-surface-variant);">GitHub</a>
-                <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener" data-release="issues" style="color: var(--on-surface-variant);">Support &amp; Issues</a>
-                <a href="privacy.html" style="color: var(--on-surface-variant);">Privacy Policy</a>
-            </div>
-        </div>
-    </footer>
-
-    <script src="main.js"></script>
+  <dialog class="lightbox" aria-labelledby="lightbox-caption">
+    <div class="lightbox-inner">
+      <div class="lightbox-bar">
+        <span class="lightbox-label">Screenshot</span>
+        <button class="lightbox-close" type="button" aria-label="Close screenshot">×</button>
+      </div>
+      <img id="lightbox-img" src="images/webp/screenshot_player.webp" alt="" width="720" height="1193">
+      <p class="lightbox-caption" id="lightbox-caption"></p>
+    </div>
+  </dialog>
 </body>
 </html>
