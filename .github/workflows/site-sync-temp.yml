@@ -37,10 +37,10 @@ jobs:
             docs/images/webp/screenshot_visualizer.webp \
             docs/METADATA_FIX_IMPROVEMENTS.md \
             docs/play-release-steps.md
-          git rm -f .github/workflows/site-sync-temp.yml
+          git checkout origin/main -- .github/workflows/build.yml
           git config user.name "Sreejith"
           git config user.email "punartham1993@gmail.com"
-          git add -A docs scripts internal .github/workflows/build.yml
+          git add -A docs scripts internal
           git status --short
           git commit -F - <<'EOF'
           feat(site): rebuild the Myusiq website in the light lavender design
