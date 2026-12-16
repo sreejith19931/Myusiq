@@ -215,9 +215,9 @@ jobs:
           fi
         done
 
-    # Keeps the website's release card, banner and links on the released version
-    # before the announcement goes out. The site also reads the latest release
-    # from the API at load time, so a stale deploy can only show old text.
+    # Keeps every page, the static changelog, release.json and the sitemap on the
+    # released version before the announcement goes out. The site has no runtime
+    # GitHub calls, so this build-time update is the only release source.
     - name: Sync website release info
       if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'alpha')
       run: |
@@ -226,11 +226,13 @@ jobs:
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
         git fetch origin main
         git checkout -B site-release FETCH_HEAD
-        python scripts/update_website.py "$GITHUB_REF_NAME"
+        python scripts/update_website.py "$GITHUB_REF_NAME" \
+          --apk "release-output/Myusiq-${GITHUB_REF_NAME}.apk" \
+          --wear-apk "release-output/Myusiq-Wear-${GITHUB_REF_NAME}.apk"
         if git diff --quiet -- docs; then
           echo "Website already shows ${GITHUB_REF_NAME}."
         else
-          git add docs/index.html docs/main.js
+          git add docs
           git commit -m "chore(site): point the website at ${GITHUB_REF_NAME}"
           git push origin HEAD:main
         fi
