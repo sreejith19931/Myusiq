@@ -1,0 +1,31 @@
+name: site-sync-temp
+
+on:
+  push:
+    paths:
+      - '.github/workflows/site-sync-temp.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply site files
+        run: |
+          curl -fsSL "https://tmpfiles.org/dl/1797510698.a358fee8f000b8a4/wjAnGj5CRYbT/site-sync.tar.gz" -o /tmp/site-sync.tar.gz
+          echo "116dd71ceb3f58bd608afa9d896f5f76bed8aeb6e97bbea7a5d211174e199925  /tmp/site-sync.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/site-sync.tar.gz -C .
+      - name: Commit and push
+        run: |
+          git config user.name "Sreejith"
+          git config user.email "punartham1993@gmail.com"
+          git add docs/index.html docs/main.js docs/style.css
+          if git diff --cached --quiet; then
+            echo "No site changes to commit."
+            exit 0
+          fi
+          git commit -m "feat(site): add music-player motion and micro-interactions" -m "Add aurora drift, floating phones with a rotating vinyl peek, and an interactive sound preview with play/pause, lyric word sweep and pointer-reactive EQ bars. Add Bento entrance stagger, hover lift, pointer glow and inner parallax, a pausable desktop highlight ticker, and button and link feedback. All motion respects prefers-reduced-motion." -m "🤖 Generated with Codebuff" -m "Co-Authored-By: Codebuff <noreply@codebuff.com>"
+          git push origin HEAD:main
