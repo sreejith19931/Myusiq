@@ -5,6 +5,7 @@
   var toggle = document.querySelector('.theme-toggle');
   var media = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
   var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var fineHover = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
 
   function prefersReducedMotion() {
     return !!(motionQuery && motionQuery.matches);
@@ -90,14 +91,13 @@
     });
   }
 
-  /* Hero phone tilt: follows a mouse, stylus or a finger drag on the card. */
+  /* Hero phone tilt: a slow tilt that follows a mouse or stylus. Touch does not tilt. */
   var phoneCard = document.querySelector('.phonecard');
   if (phoneCard) {
     var stage = phoneCard.querySelector('.stage');
     var tiltFrame = 0;
     var tiltX = 0;
     var tiltY = 0;
-    var touchId = null;
 
     var applyTilt = function () {
       tiltFrame = 0;
@@ -123,10 +123,10 @@
 
     if (stage) {
       phoneCard.addEventListener('pointermove', function (event) {
-        if (prefersReducedMotion()) {
+        if (prefersReducedMotion() || event.pointerType === 'touch') {
           return;
         }
-        if (event.pointerType === 'touch' && touchId !== event.pointerId) {
+        if (fineHover && !fineHover.matches) {
           return;
         }
         var rect = phoneCard.getBoundingClientRect();
@@ -139,29 +139,60 @@
         queueTilt(-py * 5, px * 8);
       });
 
-      phoneCard.addEventListener('pointerdown', function (event) {
-        if (event.pointerType === 'touch') {
-          touchId = event.pointerId;
-        }
-      });
-
-      var endTouch = function (event) {
-        if (event.pointerType === 'touch' && event.pointerId === touchId) {
-          touchId = null;
-          resetTilt();
-        }
-      };
-
-      phoneCard.addEventListener('pointerup', endTouch);
-      phoneCard.addEventListener('pointercancel', endTouch);
-      phoneCard.addEventListener('pointerleave', function (event) {
-        if (event.pointerType !== 'touch') {
-          resetTilt();
-        }
-      });
+      phoneCard.addEventListener('pointerleave', resetTilt);
+      phoneCard.addEventListener('pointercancel', resetTilt);
       window.addEventListener('blur', resetTilt);
     }
   }
+
+  /* Bento cards: pointer-follow glow and a small inner parallax. */
+  var bentoCards = document.querySelectorAll('.bento .card');
+  Array.prototype.forEach.call(bentoCards, function (card) {
+    var glowFrame = 0;
+    var glowX = 0;
+    var glowY = 0;
+
+    var applyGlow = function () {
+      glowFrame = 0;
+      var rect = card.getBoundingClientRect();
+      if (!rect.width || !rect.height) {
+        return;
+      }
+      var nx = Math.max(-0.5, Math.min(0.5, (glowX - rect.left) / rect.width - 0.5));
+      var ny = Math.max(-0.5, Math.min(0.5, (glowY - rect.top) / rect.height - 0.5));
+      card.style.setProperty('--gx', (nx * 2).toFixed(3));
+      card.style.setProperty('--gy', (ny * 2).toFixed(3));
+      card.style.setProperty('--glow-x', (nx * 90).toFixed(1) + 'px');
+      card.style.setProperty('--glow-y', (ny * 70).toFixed(1) + 'px');
+    };
+
+    var resetGlow = function () {
+      if (glowFrame) {
+        window.cancelAnimationFrame(glowFrame);
+        glowFrame = 0;
+      }
+      card.style.setProperty('--gx', '0');
+      card.style.setProperty('--gy', '0');
+      card.style.setProperty('--glow-x', '0px');
+      card.style.setProperty('--glow-y', '0px');
+    };
+
+    card.addEventListener('pointermove', function (event) {
+      if (prefersReducedMotion() || event.pointerType === 'touch') {
+        return;
+      }
+      if (fineHover && !fineHover.matches) {
+        return;
+      }
+      glowX = event.clientX;
+      glowY = event.clientY;
+      if (!glowFrame) {
+        glowFrame = window.requestAnimationFrame(applyGlow);
+      }
+    });
+    card.addEventListener('pointerleave', resetGlow);
+    card.addEventListener('pointercancel', resetGlow);
+  });
 
   /* Tabs: feature groups and format groups. All panels stay in the document. */
   function initTabs(group) {
@@ -236,24 +267,172 @@
     initTabs(tabGroups[t]);
   }
 
-  /* EQ bars: hover runs the animation through CSS; a tap runs it on touch. */
+  /* Sound preview: play/pause drives the EQ bars, lyric line and vinyl. */
+  var hero = document.querySelector('.hero');
   var soundCard = document.querySelector('.sound-card');
   if (soundCard) {
     var eqbars = soundCard.querySelector('.eqbars');
+    var eqToggle = soundCard.querySelector('.eq-toggle');
     var eqTimer = null;
-    soundCard.addEventListener('pointerdown', function () {
-      if (!eqbars || prefersReducedMotion()) {
-        return;
+    var previewPaused = false;
+
+    var syncPreview = function () {
+      if (hero) {
+        hero.classList.toggle('is-paused', previewPaused);
       }
-      eqbars.classList.add('is-live');
-      if (eqTimer) {
-        window.clearTimeout(eqTimer);
+      if (eqToggle) {
+        var label = previewPaused ? 'Play sound preview' : 'Pause sound preview';
+        eqToggle.setAttribute('aria-label', label);
+        eqToggle.setAttribute('title', label);
       }
-      eqTimer = window.setTimeout(function () {
-        eqbars.classList.remove('is-live');
-        eqTimer = null;
-      }, 1800);
-    });
+    };
+
+    if (eqToggle) {
+      eqToggle.addEventListener('click', function () {
+        previewPaused = !previewPaused;
+        syncPreview();
+      });
+    }
+    syncPreview();
+
+    if (eqbars) {
+      soundCard.addEventListener('pointerdown', function (event) {
+        if (prefersReducedMotion() || event.pointerType !== 'touch') {
+          return;
+        }
+        eqbars.classList.add('is-live');
+        if (eqTimer) {
+          window.clearTimeout(eqTimer);
+        }
+        eqTimer = window.setTimeout(function () {
+          eqbars.classList.remove('is-live');
+          eqTimer = null;
+        }, 1800);
+      });
+
+      /* On desktop, the bars lean toward the pointer with a small per-bar gain. */
+      var eqBarEls = eqbars.querySelectorAll('i');
+      var eqFrame = 0;
+      var eqPointX = 0;
+      var eqPointY = 0;
+
+      var resetEqGain = function () {
+        if (eqFrame) {
+          window.cancelAnimationFrame(eqFrame);
+          eqFrame = 0;
+        }
+        for (var b = 0; b < eqBarEls.length; b += 1) {
+          eqBarEls[b].style.removeProperty('--eq-gain');
+        }
+      };
+
+      var applyEqGain = function () {
+        eqFrame = 0;
+        var eqRect = eqbars.getBoundingClientRect();
+        if (!eqRect.width || !eqRect.height) {
+          return;
+        }
+        var yLevel = Math.max(0, Math.min(1, (eqPointY - eqRect.top) / eqRect.height));
+        for (var b = 0; b < eqBarEls.length; b += 1) {
+          var barRect = eqBarEls[b].getBoundingClientRect();
+          var center = barRect.left + barRect.width / 2;
+          var near = Math.max(0, 1 - Math.abs(eqPointX - center) / 70);
+          var gain = Math.min(1, 0.58 + 0.25 * yLevel + 0.17 * near);
+          eqBarEls[b].style.setProperty('--eq-gain', gain.toFixed(3));
+        }
+      };
+
+      soundCard.addEventListener('pointermove', function (event) {
+        if (prefersReducedMotion() || event.pointerType === 'touch') {
+          return;
+        }
+        if (fineHover && !fineHover.matches) {
+          return;
+        }
+        eqPointX = event.clientX;
+        eqPointY = event.clientY;
+        if (!eqFrame) {
+          eqFrame = window.requestAnimationFrame(applyEqGain);
+        }
+      });
+      soundCard.addEventListener('pointerleave', resetEqGain);
+      soundCard.addEventListener('pointercancel', resetEqGain);
+    }
+  }
+
+  /* Highlight ticker: a slow, pausable marquee on wide screens only. */
+  var strip = document.querySelector('.strip');
+  var stripViewport = strip ? strip.querySelector('.strip-viewport') : null;
+  var stripTrack = strip ? strip.querySelector('.strip-track') : null;
+  var stripToggle = strip ? strip.querySelector('.strip-toggle') : null;
+  if (strip && stripViewport && stripTrack) {
+    var wideQuery = window.matchMedia ? window.matchMedia('(min-width: 901px)') : null;
+    var stripClone = null;
+    var stripPaused = false;
+
+    var syncStrip = function () {
+      var label = stripPaused ? 'Play highlights ticker' : 'Pause highlights ticker';
+      strip.classList.toggle('is-paused', stripPaused);
+      if (stripToggle) {
+        stripToggle.setAttribute('aria-label', label);
+        stripToggle.setAttribute('title', label);
+      }
+    };
+
+    var updateStrip = function () {
+      var active = !prefersReducedMotion() && (!wideQuery || wideQuery.matches);
+      if (active && !stripClone) {
+        stripClone = stripTrack.cloneNode(true);
+        stripClone.classList.add('is-clone');
+        stripClone.removeAttribute('role');
+        stripClone.setAttribute('aria-hidden', 'true');
+        stripViewport.appendChild(stripClone);
+      } else if (!active && stripClone) {
+        stripClone.parentNode.removeChild(stripClone);
+        stripClone = null;
+      }
+      strip.classList.toggle('strip-marquee', active);
+      if (stripToggle) {
+        if (active) {
+          stripToggle.removeAttribute('hidden');
+        } else {
+          stripToggle.setAttribute('hidden', '');
+        }
+      }
+      syncStrip();
+    };
+
+    if (stripToggle) {
+      stripToggle.addEventListener('click', function () {
+        stripPaused = !stripPaused;
+        syncStrip();
+      });
+    }
+
+    if ('IntersectionObserver' in window) {
+      var stripObserver = new IntersectionObserver(function (entries) {
+        entries.forEach(function (entry) {
+          strip.classList.toggle('is-offscreen', !entry.isIntersecting);
+        });
+      }, { threshold: 0.05 });
+      stripObserver.observe(strip);
+    }
+
+    updateStrip();
+    if (motionQuery) {
+      if (motionQuery.addEventListener) {
+        motionQuery.addEventListener('change', updateStrip);
+      } else if (motionQuery.addListener) {
+        motionQuery.addListener(updateStrip);
+      }
+    }
+    if (wideQuery) {
+      if (wideQuery.addEventListener) {
+        wideQuery.addEventListener('change', updateStrip);
+      } else if (wideQuery.addListener) {
+        wideQuery.addListener(updateStrip);
+      }
+    }
   }
 
   /* Copy the APK SHA-256 value. */

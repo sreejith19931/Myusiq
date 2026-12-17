@@ -202,6 +202,7 @@
       <div class="bento">
         <div class="card phonecard">
           <div class="stage">
+            <span class="vinyl" aria-hidden="true"></span>
             <div class="device pback"><span class="scr"><img src="images/webp/screenshot_equalizer.webp" width="720" height="1600" alt="Equalizer screen with acoustic presets and the 10-band console." decoding="async"></span></div>
             <div class="device pfront"><span class="scr"><img src="images/webp/screenshot_player.webp" width="720" height="1600" alt="Now Playing screen with Lavender Lines by The Quiet Hours." fetchpriority="high" decoding="async"></span></div>
             <div class="chip c1"><span aria-hidden="true"></span>Theme from album art</div>
@@ -216,7 +217,17 @@
         <div class="card sound-card">
           <div class="lbl mono">SOUND</div>
           <h3>10-band + parametric EQ</h3>
-          <div class="eqbars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="eq-row">
+            <div class="eqbars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <button class="eq-toggle" type="button" aria-label="Pause sound preview" title="Pause sound preview">
+              <svg class="icon-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14"></path></svg>
+              <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5l10 6.5-10 6.5z"></path></svg>
+            </button>
+          </div>
+          <div class="lyric" aria-hidden="true">
+            <span class="lyric-mark"><i></i><i></i><i></i></span>
+            <span class="lyric-words"><span class="lyric-word">Lavender</span><span class="lyric-word">lines</span><span class="lyric-word">on</span><span class="lyric-word">the</span><span class="lyric-word">radio</span></span>
+          </div>
         </div>
         <div class="card fmt" data-tabs="formats">
           <div class="fmt-head">
@@ -234,12 +245,20 @@
       </div>
     </section>
 
-    <div class="strip" role="list" aria-label="Highlights">
-      <span role="listitem"><b>Synced lyrics</b> and karaoke</span>
-      <span role="listitem"><b>Gapless</b> playback</span>
-      <span role="listitem"><b>Wear OS</b> controls</span>
-      <span role="listitem"><b>Library Janitor</b> cleanup</span>
-      <span role="listitem"><b>Wear OS</b> + widgets</span>
+    <div class="strip" role="region" aria-label="Highlights">
+      <div class="strip-viewport">
+        <div class="strip-track" role="list">
+          <span role="listitem"><b>Synced lyrics</b> and karaoke</span>
+          <span role="listitem"><b>Gapless</b> playback</span>
+          <span role="listitem"><b>Wear OS</b> controls</span>
+          <span role="listitem"><b>Library Janitor</b> cleanup</span>
+          <span role="listitem"><b>Wear OS</b> + widgets</span>
+        </div>
+      </div>
+      <button class="strip-toggle" type="button" aria-label="Pause highlights ticker" title="Pause highlights ticker" hidden>
+        <svg class="icon-pause" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M9 5v14M15 5v14"></path></svg>
+        <svg class="icon-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5l10 6.5-10 6.5z"></path></svg>
+      </button>
     </div>
 
     <section class="section" id="features">
