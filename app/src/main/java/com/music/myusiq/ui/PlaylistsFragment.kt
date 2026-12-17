@@ -45,7 +45,12 @@ import kotlinx.coroutines.withContext
 import com.music.myusiq.domain.models.*
 import com.music.myusiq.data.AppDatabase
 import com.music.myusiq.data.dao.PlaylistDao
+import com.music.myusiq.domain.usecase.CollectionPreset
 import com.music.myusiq.domain.usecase.MoodClassifier
+import com.music.myusiq.utils.recap.LocalRecap
+import com.music.myusiq.utils.recap.LocalRecapCalculator
+import com.music.myusiq.utils.recap.RecapPlay
+import java.time.ZonedDateTime
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.*
 import com.music.myusiq.DatabaseProvider
@@ -67,7 +72,13 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         private const val TYPE_HEADER = 4
     }
 
-    data class SmartPlaylist(val name: String, val iconResId: Int, val customId: Long = -1)
+    data class SmartPlaylist(
+        val name: String,
+        val iconResId: Int,
+        val customId: Long = -1,
+        val presetKey: String? = null,
+        val recapKey: String? = null,
+    )
 
     /** Layered artwork load mirroring TrackAdapter: cache file first, then
      *  MediaStore thumb, then the audio file itself. */
@@ -186,34 +197,39 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         }
                     }
                     else -> {
-                        val fragment = PlaylistDetailsFragment().apply {
-                            arguments = Bundle().apply {
-                                putInt("position", position)
-                                when (item) {
-                                    is PlaylistWithTracks -> {
-                                        putLong("playlistId", item.playlist.id)
-                                        putString("playlistName", item.playlist.name)
-                                    }
-                                    is String -> {
-                                        putLong("playlistId", -1L)
-                                        putString("playlistName", item)
-                                    }
-                                    is SmartPlaylist -> {
-                                        putLong("playlistId", -1L)
-                                        putString("playlistName", item.name)
-                                        if (item.customId >= 0) putLong("customSmartId", item.customId)
+                        if (item is SmartPlaylist && item.recapKey != null) {
+                            showLocalRecap(item)
+                        } else {
+                            val fragment = PlaylistDetailsFragment().apply {
+                                arguments = Bundle().apply {
+                                    putInt("position", position)
+                                    when (item) {
+                                        is PlaylistWithTracks -> {
+                                            putLong("playlistId", item.playlist.id)
+                                            putString("playlistName", item.playlist.name)
+                                        }
+                                        is String -> {
+                                            putLong("playlistId", -1L)
+                                            putString("playlistName", item)
+                                        }
+                                        is SmartPlaylist -> {
+                                            putLong("playlistId", -1L)
+                                            putString("playlistName", item.name)
+                                            if (item.customId >= 0) putLong("customSmartId", item.customId)
+                                            item.presetKey?.let { putString("presetKey", it) }
+                                        }
                                     }
                                 }
                             }
+                            parentFragmentManager.beginTransaction()
+                                .setReorderingAllowed(true)
+                                .addSharedElement(transitionView, transitionView.transitionName)
+                                .setCustomAnimations(R.anim.slide_in_up, 0, 0, R.anim.slide_out_down)
+                                .add(R.id.navHostFragment, fragment)
+                                .hide(this@PlaylistsFragment)
+                                .addToBackStack(null)
+                                .commit()
                         }
-                        parentFragmentManager.beginTransaction()
-                            .setReorderingAllowed(true)
-                            .addSharedElement(transitionView, transitionView.transitionName)
-                            .setCustomAnimations(R.anim.slide_in_up, 0, 0, R.anim.slide_out_down)
-                            .add(R.id.navHostFragment, fragment)
-                            .hide(this@PlaylistsFragment)
-                            .addToBackStack(null)
-                            .commit()
                     }
                 }
             },
@@ -288,6 +304,22 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         allItems.add(SmartPlaylist(entity.name, R.drawable.ic_party, entity.id))
                     }
 
+                    // Built-in offline smart collections (F4). They need no
+                    // saved rule row: the library, history and local ratings
+                    // are evaluated when the collection is opened.
+                    allItems.add(getString(R.string.section_smart_collections))
+                    allItems.add(SmartPlaylist(getString(R.string.collection_never_played), R.drawable.ic_music_note_2, presetKey = CollectionPreset.NEVER_PLAYED.key))
+                    allItems.add(SmartPlaylist(getString(R.string.collection_unplayed_6_months), R.drawable.ic_history, presetKey = CollectionPreset.UNPLAYED_SIX_MONTHS.key))
+                    allItems.add(SmartPlaylist(getString(R.string.collection_recently_added), R.drawable.ic_refresh, presetKey = CollectionPreset.RECENTLY_ADDED.key))
+                    allItems.add(SmartPlaylist(getString(R.string.collection_lossless_only), R.drawable.ic_audio_quality, presetKey = CollectionPreset.LOSSLESS_ONLY.key))
+                    allItems.add(SmartPlaylist(getString(R.string.collection_favourite_artists), R.drawable.ic_heart_filled, presetKey = CollectionPreset.FAVOURITE_ARTISTS.key))
+                    allItems.add(SmartPlaylist(getString(R.string.collection_top_rated), R.drawable.ic_featured_playlist, presetKey = CollectionPreset.TOP_RATED.key))
+
+                    // Offline time machine (F8): monthly and yearly recaps.
+                    allItems.add(getString(R.string.section_time_machine))
+                    allItems.add(SmartPlaylist(getString(R.string.recap_monthly), R.drawable.ic_history, recapKey = "monthly"))
+                    allItems.add(SmartPlaylist(getString(R.string.recap_yearly), R.drawable.ic_refresh, recapKey = "yearly"))
+
                     if (playlists.isNotEmpty()) {
                         allItems.add(getString(R.string.section_your_playlists))
                         allItems.addAll(playlists)
@@ -316,6 +348,74 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         }
 
         setupMoodChips(view)
+    }
+
+    /**
+     * Offline time machine: monthly or yearly stats from the local play
+     * history. Nothing is uploaded and no personal name is shown.
+     */
+    private fun showLocalRecap(item: SmartPlaylist) {
+        val appContext = requireContext().applicationContext
+        val now = ZonedDateTime.now()
+        val (startMs, endMs) = if (item.recapKey == "yearly") {
+            LocalRecapCalculator.yearRange(now.year)
+        } else {
+            LocalRecapCalculator.monthRange(now.year, now.monthValue)
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            val recap = withContext(Dispatchers.IO) {
+                val dao = DatabaseProvider.getDatabase(appContext).songHistoryDao()
+                val all = dao.getAllHistorySync().map { entry ->
+                    RecapPlay(entry.songId, entry.title, entry.artist, entry.durationMs, entry.timestamp)
+                }
+                LocalRecapCalculator.calculate(all, startMs, endMs)
+            }
+            if (!isAdded) return@launch
+            val message = formatRecap(recap)
+            val builder = MaterialAlertDialogBuilder(requireContext())
+                .setTitle(item.name)
+                .setMessage(message)
+                .setNegativeButton(R.string.close, null)
+            if (recap.topTracks.isNotEmpty()) {
+                builder.setPositiveButton(R.string.recap_play_top) { _, _ ->
+                    val songs = recap.topTracks.mapNotNull { track ->
+                        viewModel.originalTrackList.find { it.id.toString() == track.songId }
+                    }
+                    if (songs.isNotEmpty()) {
+                        viewModel.playSong(songs, 0, shouldExpand = true)
+                    }
+                }
+            }
+            builder.show()
+        }
+    }
+
+    private fun formatRecap(recap: LocalRecap): String {
+        if (recap.totalPlays == 0) return getString(R.string.recap_empty)
+        val hours = recap.totalDurationMs / 3_600_000L
+        val minutes = (recap.totalDurationMs % 3_600_000L) / 60_000L
+        val duration = when {
+            hours > 0 -> getString(R.string.recap_duration_hm, hours, minutes)
+            minutes > 0 -> getString(R.string.recap_duration_m, minutes)
+            else -> getString(R.string.recap_duration_s, recap.totalDurationMs / 1000L)
+        }
+        val builder = StringBuilder()
+        builder.append(getString(R.string.recap_summary_plays, recap.totalPlays)).append("\n")
+        builder.append(getString(R.string.recap_summary_time, duration)).append("\n")
+        builder.append(getString(R.string.recap_summary_days, recap.activeDays, recap.longestStreakDays))
+        if (recap.topArtists.isNotEmpty()) {
+            builder.append("\n\n").append(getString(R.string.recap_top_artists_label)).append("\n")
+            builder.append(recap.topArtists.joinToString("\n") { "• ${it.artist} — ${it.playCount}" })
+        }
+        if (recap.topTracks.isNotEmpty()) {
+            builder.append("\n\n").append(getString(R.string.recap_top_tracks_label)).append("\n")
+            builder.append(recap.topTracks.joinToString("\n") { "• ${it.title} — ${it.artist}" })
+        }
+        if (recap.rediscovered.isNotEmpty()) {
+            builder.append("\n\n").append(getString(R.string.recap_rediscovered_label)).append("\n")
+            builder.append(recap.rediscovered.joinToString("\n") { "• ${it.title} — ${it.artist}" })
+        }
+        return builder.toString()
     }
 
     private fun setupMoodChips(view: View) {
@@ -612,6 +712,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         is Map<*, *> -> new is Map<*, *>
                         is ReplayInfo -> new is ReplayInfo && old.startTime == new.startTime
                         is SmartPlaylist -> new is SmartPlaylist &&
+                            old.presetKey == new.presetKey && old.recapKey == new.recapKey &&
                             (if (old.customId >= 0 || new.customId >= 0) old.customId == new.customId else old.name == new.name)
                         is PlaylistWithTracks -> new is PlaylistWithTracks && old.playlist.id == new.playlist.id
                         is String -> new is String && old == new

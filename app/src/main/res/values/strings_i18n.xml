@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- R22/I11: strings moved from hardcoded Kotlin literals. -->
+    <string name="i18n_settings">Settings</string>
+    <string name="i18n_rescan_started">Indexing storage &amp; scanning music library...</string>
+    <string name="i18n_folder_restrictions_cleared">Cleared folder restrictions. Scanning all device music...</string>
+    <string name="i18n_rescan_to_apply">Rescan library to apply</string>
+    <string name="i18n_auto_improve_enabled">Auto-Improve Metadata enabled (runs on Wi-Fi &amp; Charging)</string>
+    <string name="i18n_auto_improve_disabled">Auto-Improve Metadata disabled</string>
+
+    <string name="i18n_janitor_preparing_library_scan">Preparing library scan...</string>
+    <string name="i18n_janitor_preparing_updates">Preparing metadata updates...</string>
+    <string name="i18n_janitor_requesting_write_permissions">Requesting write permissions...</string>
+    <string name="i18n_janitor_awaiting_write_permission">Awaiting write permission in system prompt...</string>
+    <string name="i18n_janitor_updating_progress">Updating %1$d of %2$d: %3$s</string>
+    <string name="i18n_janitor_searching_online">Searching online databases for missing artwork &amp; track tags...</string>
+    <string name="i18n_janitor_stopped_partial">Stopped. Updated tracks up to this point.</string>
+    <string name="i18n_janitor_all_assigned">All tracks already have artwork and metadata assigned!</string>
+    <string name="i18n_janitor_found_online_matches">Found online matches for %1$d tracks!</string>
+    <string name="i18n_janitor_no_online_matches">No online matches found</string>
+    <string name="i18n_janitor_edit_fix_title">Edit Proposed Fix</string>
+
+    <string name="i18n_export_failed">Export failed: %1$s</string>
+    <string name="i18n_share_equalizer_preset">Export Equalizer Preset</string>
+    <string name="i18n_profile_device_speaker">Device Speaker</string>
+    <string name="i18n_profile_wired_headphones">Wired Headphones</string>
+    <string name="i18n_profile_bluetooth_audio">Bluetooth Audio</string>
+
+    <string name="i18n_guide_equalizer_title">Equalizer Guide</string>
+    <string name="i18n_guide_equalizer_f1_title">Hardware Profile Auto-Switching</string>
+    <string name="i18n_guide_equalizer_f1_body">Myusiq remembers separate EQ settings when using Device Speaker, Wired Headphones, or Bluetooth Audio.</string>
+    <string name="i18n_guide_equalizer_f2_title">Sound Profiles &amp; Presets</string>
+    <string name="i18n_guide_equalizer_f2_body">Tap sound profile chips (Bass Boost, Vocal Focus, Rock, Classical) to quickly switch frequency balances.</string>
+    <string name="i18n_guide_equalizer_f3_title">10-Band Slider Control</string>
+    <string name="i18n_guide_equalizer_f3_body">Select Custom to manually adjust individual 10-band frequency sliders with smooth animated controls.</string>
+
+    <string name="i18n_guide_janitor_title">Library Janitor Guide</string>
+    <string name="i18n_guide_janitor_f1_title">Duplicate Track Cleaner</string>
+    <string name="i18n_guide_janitor_f1_body">Scan your device for duplicate audio files and clean up redundant tracks.</string>
+    <string name="i18n_guide_janitor_f2_title">High-Res Artwork Scraper</string>
+    <string name="i18n_guide_janitor_f2_body">Search online databases for official album artwork and embed 1000x1000 covers into ID3/FLAC tags.</string>
+    <string name="i18n_guide_janitor_f3_title">Identify Unknown Tracks</string>
+    <string name="i18n_guide_janitor_f3_body">Automatically identify messy file titles and resolve missing artist/album metadata.</string>
+
+    <string name="i18n_guide_albums_title">Albums Page Guide</string>
+    <string name="i18n_guide_albums_f1_title">Grid &amp; List Toggle</string>
+    <string name="i18n_guide_albums_f1_body">Tap the top layout icon to toggle between visual grid cards and detailed album list mode.</string>
+    <string name="i18n_guide_albums_f2_title">Adaptive Album Colors</string>
+    <string name="i18n_guide_albums_f2_body">Tap any album card to open its tracks with dynamic palette background colors.</string>
+    <string name="i18n_guide_albums_f3_title">Album Sorting</string>
+    <string name="i18n_guide_albums_f3_body">Sort albums alphabetically, by artist, track count, or recently added.</string>
+
+    <string name="i18n_guide_tracks_title">Tracks Page Guide</string>
+    <string name="i18n_guide_tracks_f1_title">A-Z FastScroller</string>
+    <string name="i18n_guide_tracks_f1_body">Drag the vertical thumb handle on the right edge to jump alphabetically through tracks.</string>
+    <string name="i18n_guide_tracks_f2_title">Batch Selection Mode</string>
+    <string name="i18n_guide_tracks_f2_body">Long-press any track to enter multi-select mode for editing, deleting, or adding multiple songs to playlists.</string>
+    <string name="i18n_guide_tracks_f3_title">Shuffle All FAB</string>
+    <string name="i18n_guide_tracks_f3_body">Tap the floating shuffle button to start a random mix of all local tracks instantly.</string>
+
+    <string name="i18n_custom_folder">Custom Folder</string>
+    <string name="i18n_no_whitelist_dirs">No custom whitelist directories selected.</string>
+    <string name="i18n_whitelist_active_one">%1$d Whitelisted Custom Directory Active</string>
+    <string name="i18n_whitelist_active_other">%1$d Whitelisted Custom Directories Active</string>
+    <string name="i18n_tracks_found_one">%1$d Track Found across %2$d Selected Directory</string>
+    <string name="i18n_tracks_found_other">%1$d Tracks Found across %2$d Selected Directories</string>
+
+    <string name="i18n_found_lyrics_for">Found lyrics for \"%1$s\" by %2$s</string>
+    <string name="i18n_share_lyric_poster">Share Lyric Poster</string>
+
+    <string name="i18n_recap_plays">%1$d plays</string>
+    <string name="i18n_match_confidence">%1$d%% match</string>
+
+    <string name="i18n_scheduled_no_folder">No backup folder is selected</string>
+    <string name="i18n_scheduled_no_password">No backup password is set</string>
+    <string name="i18n_scheduled_folder_unwritable">The backup folder is not readable or writable</string>
+    <string name="i18n_scheduled_create_failed">Could not create the backup file</string>
+    <string name="i18n_scheduled_export_failed">Export failed</string>
+    <string name="i18n_scheduled_saved">Saved %1$s</string>
+    <string name="i18n_scheduled_saved_with_removed">Saved %1$s (removed %2$d old)</string>
+</resources>

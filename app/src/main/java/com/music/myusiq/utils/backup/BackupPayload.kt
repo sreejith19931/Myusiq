@@ -47,6 +47,9 @@ data class BackupPlaylistTrack(
      * phone resolves this to the id that phone uses.
      */
     var path: String? = null,
+    /** Title and artist, so a playlist-only track gets a library_tracks row back. */
+    var title: String? = null,
+    var artist: String? = null,
 )
 
 data class BackupTrack(
@@ -56,6 +59,8 @@ data class BackupTrack(
     var isFavorite: Boolean = false,
     var waveformAmplitudes: String? = null,
     var energyScore: Int = -1,
+    /** Stable file path of the row; resolves the id on a new phone. */
+    var path: String? = null,
 )
 
 data class BackupHistory(
@@ -64,6 +69,8 @@ data class BackupHistory(
     var artist: String? = null,
     var durationMs: Long = 0L,
     var timestamp: Long = 0L,
+    /** Stable file path of the played track; resolves the id on a new phone. */
+    var path: String? = null,
 )
 
 data class BackupOverride(
@@ -103,6 +110,8 @@ data class BackupMoodProfile(
     var listenFeedback: Double = 0.0,
     var listenSamples: Int = 0,
     var updatedAt: Long = 0L,
+    /** Stable file path of the track; resolves the id on a new phone. */
+    var path: String? = null,
 )
 
 data class BackupPlaylistProfile(

@@ -117,6 +117,10 @@ dependencies {
     implementation(libs.play.services.wearable)
     implementation(libs.androidx.media3.session)
     implementation(libs.androidx.palette.ktx)
+    // F9: Wear tile and watch-face complication data source (the only AndroidX
+    // libraries that provide TileService and ComplicationDataSourceService).
+    implementation("androidx.wear.tiles:tiles:1.4.1")
+    implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
 
     testImplementation(libs.junit)
 }

@@ -324,6 +324,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var progressJob: Job? = null
+    @Volatile
+    private var uiVisible: Boolean = true
     private var sleepTimerJob: Job? = null
     private var restoreJob: Job? = null
     private var hasUserStartedPlayback = false
@@ -396,6 +398,19 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     private val _isSleepTimerActive = MutableStateFlow(false)
     val isSleepTimerActive: StateFlow<Boolean> = _isSleepTimerActive.asStateFlow()
+
+    /** Sleep timer end mode: off, end of current track or end of the queue/album. */
+    private val _sleepEndMode = MutableStateFlow(SleepEndMode.OFF)
+    val sleepEndMode: StateFlow<SleepEndMode> = _sleepEndMode.asStateFlow()
+
+    // Focus/session playlists (F10): local work/break timer on the current queue.
+    private val _focusSessionActive = MutableStateFlow(false)
+    val focusSessionActive: StateFlow<Boolean> = _focusSessionActive.asStateFlow()
+    private val _focusSessionLabel = MutableStateFlow("")
+    val focusSessionLabel: StateFlow<String> = _focusSessionLabel.asStateFlow()
+    private val _focusSessionTimeLeft = MutableStateFlow("")
+    val focusSessionTimeLeft: StateFlow<String> = _focusSessionTimeLeft.asStateFlow()
+    private var focusSessionJob: Job? = null
 
     private val _currentTrackWaveform = MutableStateFlow<String?>(null)
     val currentTrackWaveform: StateFlow<String?> = _currentTrackWaveform.asStateFlow()
@@ -487,18 +502,21 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         set(value) { _albumSortDirection.value = value }
 
     init {
-        val p = com.music.myusiq.utils.MyusiqPrefs.get(application)
-        val savedTrackOrder = p.getString(com.music.myusiq.utils.MyusiqPrefs.KEY_TRACK_SORT_ORDER, TrackSortOrder.ALPHABETICAL.name)
-        val trackOrder = runCatching { TrackSortOrder.valueOf(savedTrackOrder!!) }.getOrDefault(TrackSortOrder.ALPHABETICAL)
+        val savedTrackOrder = com.music.myusiq.utils.MyusiqPrefs
+            .trackSortOrder(application, TrackSortOrder.ALPHABETICAL.name)
+        val trackOrder = runCatching { TrackSortOrder.valueOf(savedTrackOrder) }.getOrDefault(TrackSortOrder.ALPHABETICAL)
 
-        val savedTrackDir = p.getString(com.music.myusiq.utils.MyusiqPrefs.KEY_TRACK_SORT_DIRECTION, SortDirection.ASCENDING.name)
-        val trackDir = runCatching { SortDirection.valueOf(savedTrackDir!!) }.getOrDefault(SortDirection.ASCENDING)
+        val savedTrackDir = com.music.myusiq.utils.MyusiqPrefs
+            .trackSortDirection(application, SortDirection.ASCENDING.name)
+        val trackDir = runCatching { SortDirection.valueOf(savedTrackDir) }.getOrDefault(SortDirection.ASCENDING)
 
-        val savedAlbumOrder = p.getString("album_sort_order", AlbumSortOrder.ALPHABETICAL.name)
-        val albumOrder = runCatching { AlbumSortOrder.valueOf(savedAlbumOrder!!) }.getOrDefault(AlbumSortOrder.ALPHABETICAL)
+        val savedAlbumOrder = com.music.myusiq.utils.MyusiqPrefs
+            .albumSortOrder(application, AlbumSortOrder.ALPHABETICAL.name)
+        val albumOrder = runCatching { AlbumSortOrder.valueOf(savedAlbumOrder) }.getOrDefault(AlbumSortOrder.ALPHABETICAL)
 
-        val savedAlbumDir = p.getString("album_sort_direction", SortDirection.ASCENDING.name)
-        val albumDir = runCatching { SortDirection.valueOf(savedAlbumDir!!) }.getOrDefault(SortDirection.ASCENDING)
+        val savedAlbumDir = com.music.myusiq.utils.MyusiqPrefs
+            .albumSortDirection(application, SortDirection.ASCENDING.name)
+        val albumDir = runCatching { SortDirection.valueOf(savedAlbumDir) }.getOrDefault(SortDirection.ASCENDING)
 
         _trackSortOrder.value = trackOrder
         _trackSortDirection.value = trackDir
@@ -587,7 +605,14 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     suspend fun getLyricsForSong(path: String): String? = lyricsUseCase.getLyricsForSong(path)
 
-    fun saveLyrics(path: String, lyrics: String) = lyricsUseCase.saveLyrics(path, lyrics)
+    /** Fire-and-forget save for callers that only need the lyrics shown now. */
+    fun saveLyrics(path: String, lyrics: String) {
+        viewModelScope.launch { lyricsUseCase.saveLyrics(path, lyrics) }
+    }
+
+    /** Awaits the save and returns what really reached the disk, for the editor. */
+    suspend fun saveLyricsWithOutcome(path: String, lyrics: String): LyricsSaveOutcome =
+        lyricsUseCase.saveLyrics(path, lyrics)
 
     suspend fun deleteLyrics(path: String) = lyricsUseCase.deleteLyrics(path)
 
@@ -650,17 +675,29 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleStopAfterCurrentTrack() {
-        val next = !_stopAfterCurrentTrack.value
-        mediaController?.let { controller ->
-            val bundle = Bundle().apply { putBoolean("ENABLED", next) }
-            controller.sendCustomCommand(SessionCommand("SET_STOP_AFTER_CURRENT", Bundle.EMPTY), bundle)
-            _stopAfterCurrentTrack.value = next
-            
-            // If enabling "Stop after track", cancel the countdown sleep timer
-            if (next) {
-                cancelSleepTimer()
-            }
+        val next = _sleepEndMode.value != SleepEndMode.TRACK
+        setSleepEndMode(if (next) SleepEndMode.TRACK else SleepEndMode.OFF)
+    }
+
+    /**
+     * Stops playback at the end of the current track or at the end of the
+     * queue/album, with a slow fade-out before the stop. A countdown timer and
+     * an end mode are mutually exclusive, so starting one cancels the other.
+     */
+    fun setSleepEndMode(mode: SleepEndMode) {
+        if (mode != SleepEndMode.OFF) {
+            // Cancel a running countdown, if any, without clearing the mode we
+            // are about to set.
+            sleepTimerJob?.cancel()
+            _isSleepTimerActive.value = false
+            _sleepTimerMinutes.value = 0
+            _sleepTimerTimeLeft.value = ""
+            mediaController?.sendCustomCommand(SessionCommand("CANCEL_SLEEP_FADE", Bundle.EMPTY), Bundle.EMPTY)
         }
+        _sleepEndMode.value = mode
+        _stopAfterCurrentTrack.value = mode == SleepEndMode.TRACK
+        val bundle = Bundle().apply { putString("MODE", SleepTimerPolicy.modeName(mode)) }
+        mediaController?.sendCustomCommand(SessionCommand("SET_SLEEP_END_MODE", Bundle.EMPTY), bundle)
     }
 
     fun toggleFavoriteForCurrentTrack() {
@@ -1170,6 +1207,9 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 originalTrackList = originalTrackList.filter { !idsToDelete.contains(it.id) }
                 currentSortedList = currentSortedList?.filter { !idsToDelete.contains(it.id) }
                 refreshLibraryDisplay()
+                // Only now, after the files are really deleted, drop their mood
+                // profiles. A cancelled delete dialog must keep them (R23).
+                if (idsToDelete.isNotEmpty()) invalidateMoodProfilesFor(idsToDelete.toList())
                 consumePendingDeleteIntent()
                 syncServiceStateWithLiveData()
 
@@ -1182,31 +1222,49 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /**
+     * I6: the tick loop slows down when paused or in the background.
+     * Seek and play transitions still sync from the Player.Listener callbacks,
+     * so the seek bar and lyrics react at once without a 32 ms spin loop.
+     */
+    fun setUiVisible(visible: Boolean) {
+        val wasVisible = uiVisible
+        uiVisible = visible
+        if (visible && !wasVisible) {
+            viewModelScope.launch(Dispatchers.Main) { syncServiceStateWithLiveData() }
+        }
+    }
+
     private fun startProgressPolling() {
         progressJob?.cancel()
         progressJob = viewModelScope.launch(Dispatchers.Main) {
             var lastSavedPos = -1
             var lastThrottledUpdate = 0L
-            while (true) {
+            while (isActive) {
                 val controller = mediaController
-                if (controller != null && controller.isPlaying) {
-                    val pos = controller.currentPosition.toInt(); val dur = controller.duration.toInt()
-                    _currentPosition.value = pos
-                    
-                    val now = System.currentTimeMillis()
-                    if (now - lastThrottledUpdate >= 500) {
-                        _currentPositionThrottled.value = pos
-                        lastThrottledUpdate = now
-                        moodAutoDj.maybeExtend(mediaController)
-                    }
+                val isPlaying = controller?.isPlaying == true
+                val visible = uiVisible
+                if (controller != null && isPlaying) {
+                    val pos = controller.currentPosition.toInt()
+                    val dur = controller.duration.toInt()
+                    if (ProgressTickPolicy.shouldPublishUi(isPlaying, visible)) {
+                        _currentPosition.value = pos
 
-                    if (dur > 0) _playbackProgressPct.value = ((pos * 100f) / dur.toFloat()).toInt().coerceIn(0, 100)
+                        val now = System.currentTimeMillis()
+                        if (now - lastThrottledUpdate >= 500) {
+                            _currentPositionThrottled.value = pos
+                            lastThrottledUpdate = now
+                            moodAutoDj.maybeExtend(mediaController)
+                        }
+
+                        if (dur > 0) _playbackProgressPct.value = ((pos * 100f) / dur.toFloat()).toInt().coerceIn(0, 100)
+                    }
                     if (controller.currentMediaItem != null) {
                         if (feedbackMediaId == null) feedbackMediaId = controller.currentMediaItem?.mediaId
                         feedbackLastPositionMs = pos.toFloat()
                         feedbackLastDurationMs = dur.toFloat()
                     }
-                    if (abs(pos - lastSavedPos) > 5000) {
+                    if (ProgressTickPolicy.shouldPersistPosition(lastSavedPos, pos)) {
                         lastSavedPos = pos
                         val path = _currentPlayingSong.value?.path
                         val isLongTrack = dur.toLong() >= resumeMinDurationMs
@@ -1224,7 +1282,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                 }
-                delay(32.milliseconds) // Faster polling for smooth lyrics shading and UI progress
+                delay(ProgressTickPolicy.tickIntervalMs(isPlaying, visible).milliseconds)
             }
         }
     }
@@ -1890,11 +1948,6 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     fun startSleepTimer(min: Int) {
         cancelSleepTimer() // Cancel any existing timer before starting a new one
         
-        // If starting a countdown timer, disable "Stop after current track" to avoid confusion
-        if (_stopAfterCurrentTrack.value) {
-            disableStopAfterCurrentTrack()
-        }
-        
         _isSleepTimerActive.value = true
         _sleepTimerMinutes.value = min
         sleepTimerJob = viewModelScope.launch {
@@ -1920,20 +1973,107 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun cancelSleepTimer() { 
+    fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         _isSleepTimerActive.value = false
         _sleepTimerMinutes.value = 0
         _sleepTimerTimeLeft.value = ""
+        _sleepEndMode.value = SleepEndMode.OFF
+        _stopAfterCurrentTrack.value = false
         mediaController?.sendCustomCommand(SessionCommand("CANCEL_SLEEP_FADE", Bundle.EMPTY), Bundle.EMPTY)
+        val bundle = Bundle().apply { putString("MODE", SleepTimerPolicy.modeName(SleepEndMode.OFF)) }
+        mediaController?.sendCustomCommand(SessionCommand("SET_SLEEP_END_MODE", Bundle.EMPTY), bundle)
     }
 
-    private fun disableStopAfterCurrentTrack() {
-        mediaController?.let { controller ->
-            val bundle = Bundle().apply { putBoolean("ENABLED", false) }
-            controller.sendCustomCommand(SessionCommand("SET_STOP_AFTER_CURRENT", Bundle.EMPTY), bundle)
-            _stopAfterCurrentTrack.value = false
+    // ---------------------------------------------------- focus/session playlists
+
+    /** Playlists that can be started as a focus session. */
+    suspend fun getFocusPlaylistChoices(): List<Pair<Long, String>> =
+        runCatching { musicRepository.getAllPlaylists().first().map { it.id to it.name } }
+            .getOrDefault(emptyList())
+
+    /** Ordered songs of one playlist, matched to the loaded library. */
+    suspend fun getFocusPlaylistSongs(playlistId: Long): List<Song> {
+        val tracks = runCatching { musicRepository.getOrderedPlaylistTracks(playlistId).first() }
+            .getOrDefault(emptyList())
+        val library = if (originalTrackList.isNotEmpty()) originalTrackList else musicRepository.getSongs(false)
+        val byId = library.associateBy { it.id.toString() }
+        return tracks.mapNotNull { byId[it.id] }
+    }
+
+    /**
+     * Starts a local work/break session on [playlistId] (or the current queue
+     * when null). Playback pauses during each break and resumes for the next
+     * work block; nothing leaves the phone.
+     */
+    fun startFocusSession(
+        playlistId: Long?,
+        workMinutes: Int = 25,
+        breakMinutes: Int = 5,
+        rounds: Int = 4,
+    ) {
+        focusSessionJob?.cancel()
+        _focusSessionActive.value = true
+        focusSessionJob = viewModelScope.launch {
+            var completedNaturally = false
+            try {
+                if (playlistId != null) {
+                    val songs = getFocusPlaylistSongs(playlistId)
+                    if (songs.isNotEmpty()) playSong(songs, 0, true)
+                }
+                val totalRounds = FocusSessionSchedule.safeRounds(rounds)
+                val start = android.os.SystemClock.elapsedRealtime()
+                var lastPhase: FocusPhase? = null
+                while (isActive) {
+                    val elapsed = android.os.SystemClock.elapsedRealtime() - start
+                    val state = FocusSessionSchedule.phaseAt(elapsed, workMinutes, breakMinutes, totalRounds)
+                    if (state == null) {
+                        completedNaturally = true
+                        break
+                    }
+                    val app = getApplication<Application>()
+                    _focusSessionLabel.value = if (state.phase == FocusPhase.WORK) {
+                        app.getString(R.string.focus_session_work, state.round, state.rounds)
+                    } else {
+                        app.getString(R.string.focus_session_break, state.round, state.rounds)
+                    }
+                    _focusSessionTimeLeft.value = formatFocusRemaining(state.remainingMs)
+                    if (state.phase != lastPhase) {
+                        if (state.phase == FocusPhase.BREAK) {
+                            mediaController?.pause()
+                        } else if (lastPhase == FocusPhase.BREAK) {
+                            mediaController?.play()
+                        }
+                        lastPhase = state.phase
+                    }
+                    delay(1000)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                // stopFocusSession() cancelled us; state is cleared there.
+                throw e
+            } finally {
+                if (completedNaturally) {
+                    mediaController?.let { if (it.isPlaying) it.pause() }
+                    _focusSessionActive.value = false
+                    _focusSessionLabel.value = ""
+                    _focusSessionTimeLeft.value = ""
+                }
+            }
         }
+    }
+
+    fun stopFocusSession() {
+        focusSessionJob?.cancel()
+        focusSessionJob = null
+        _focusSessionActive.value = false
+        _focusSessionLabel.value = ""
+        _focusSessionTimeLeft.value = ""
+        mediaController?.let { if (it.isPlaying) it.pause() }
+    }
+
+    private fun formatFocusRemaining(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        return String.format(Locale.US, "%02d:%02d", totalSeconds / 60L, totalSeconds % 60L)
     }
 
     fun loadFolders(force: Boolean = false) { viewModelScope.launch(Dispatchers.IO) { loadFoldersInternal(force) } }
@@ -2383,6 +2523,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         // 4. Cancel Jobs
         progressJob?.cancel()
         sleepTimerJob?.cancel()
+        focusSessionJob?.cancel()
         
         // The equalizer and the FFT engine belong to PlaybackService now:
         // they must survive a closed screen, and they are released in

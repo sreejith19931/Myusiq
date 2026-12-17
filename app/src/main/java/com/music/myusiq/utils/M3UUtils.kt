@@ -41,8 +41,9 @@ object M3UUtils {
     fun parse(text: String): ParsedM3U {
         var name: String? = null
         val paths = mutableListOf<String>()
-        text.lineSequence().forEach { rawLine ->
-            val line = rawLine.trim()
+        // Some players write a UTF-8 BOM at the start of an .m3u8 file.
+        text.removePrefix("\uFEFF").lineSequence().forEach { rawLine ->
+            val line = rawLine.trim().trimStart('\uFEFF')
             when {
                 line.isBlank() -> {}
                 line.startsWith("#PLAYLIST:") -> name = line.removePrefix("#PLAYLIST:").trim()

@@ -8,8 +8,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.util.AttributeSet
 import android.view.View
+import com.music.myusiq.R
 import com.music.myusiq.audio.ParametricEqStore
 import com.music.myusiq.utils.ThemeUtils
+import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -54,11 +56,28 @@ class PeqResponseView @JvmOverloads constructor(
         curvePaint.color = primary
         fillPaint.color = Color.argb(40, Color.red(primary), Color.green(primary), Color.blue(primary))
         gridPaint.color = outline
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        updateAccessibilityLabel()
+    }
+
+    /** Spoken summary of the drawn curve, so TalkBack does not read an empty view. */
+    private fun updateAccessibilityLabel() {
+        val bands = ParametricEqStore.bands
+        contentDescription = if (ParametricEqStore.enabled && bands.isNotEmpty()) {
+            context.getString(
+                R.string.a11y_peq_response_on,
+                bands.size,
+                String.format(Locale.US, "%+.1f", ParametricEqStore.preampDb),
+            )
+        } else {
+            context.getString(R.string.a11y_peq_response)
+        }
     }
 
     /** Call after any ParametricEqStore mutation. */
     fun refresh() {
         lastConfigSeen = -1L
+        updateAccessibilityLabel()
         invalidate()
     }
 

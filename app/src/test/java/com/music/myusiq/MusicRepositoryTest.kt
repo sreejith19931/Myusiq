@@ -215,8 +215,9 @@ class MusicRepositoryTest {
     }
 
     @Test
-    fun `all songs pass when no scanned song matches the allowed folders`() = runTest {
-        // Repository treats a fully unmatched allowlist as "not configured" and does not hide the library
+    fun `an unmatched allowlist hides songs instead of widening to the whole library`() = runTest {
+        // R17: a chosen folder that matches nothing (unmounted, empty, filtered)
+        // must not silently fall back to every song on the device.
         every { scanner.getAllowedFolderUris() } returns setOf("$storage/Nope")
 
         coEvery { scanner.scanAllSongs() } returns listOf(
@@ -225,7 +226,24 @@ class MusicRepositoryTest {
 
         val result = repository.getSongs(filterShortAudio = false)
 
-        assertEquals(1, result.size)
+        assertTrue("no song is outside the whitelist", result.isEmpty())
+    }
+
+    @Test
+    fun `a SAF content uri song matches its allowed tree uri`() = runTest {
+        val tree = "content://com.android.externalstorage.documents/tree/primary%3amusic"
+        val songUri = "content://com.android.externalstorage.documents/tree/primary%3amusic/document/primary%3amusic%2fsong.mp3"
+        every { scanner.getAllowedFolderUris() } returns setOf(tree)
+
+        coEvery { scanner.scanAllSongs() } returns listOf(
+            song(1, "SAF Song", "A", songUri),
+            song(2, "Other", "A", "$storage/Download/other.mp3"),
+        )
+
+        val result = repository.getSongs(filterShortAudio = false)
+
+        assertEquals(listOf(1L), result.map { it.id })
+        assertEquals(songUri, result[0].path)
     }
 
     // ---------------------------------------------------------------- folder items

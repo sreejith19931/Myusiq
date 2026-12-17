@@ -109,6 +109,20 @@ class LibraryGroupingTest {
     }
 
     @Test
+    fun `album track order is deterministic when titles repeat`() {
+        // I5: inside one album, order is title, then artist, then path, then id.
+        val sameTitle = listOf(
+            song(30, "Interlude", artist = "Zed", album = "Same").copy(path = "/music/c.mp3"),
+            song(10, "Interlude", artist = "Alpha", album = "Same").copy(path = "/music/a.mp3"),
+            song(20, "Interlude", artist = "Alpha", album = "Same").copy(path = "/music/b.mp3"),
+        )
+        val first = LibraryGrouping.group(sameTitle, TrackGrouping.ALBUM).single().songs.map { it.id }
+        val shuffled = LibraryGrouping.group(sameTitle.reversed(), TrackGrouping.ALBUM).single().songs.map { it.id }
+        assertEquals(listOf(10L, 20L, 30L), first)
+        assertEquals(first, shuffled)
+    }
+
+    @Test
     fun `counts add up to the list and match each section`() {
         val groups = LibraryGrouping.group(songs, TrackGrouping.YEAR, descending = true)
         assertEquals(songs.size, groups.sumOf { it.count })

@@ -27,8 +27,9 @@
             android:layout_width="160dp"
             android:layout_height="48dp"
             android:layout_gravity="center"
+            android:contentDescription="@string/a11y_eq_band_slider"
             android:maxHeight="4dp"
-            android:minHeight="4dp"
+            android:minHeight="48dp"
             android:splitTrack="false"
             android:rotation="270" />
 

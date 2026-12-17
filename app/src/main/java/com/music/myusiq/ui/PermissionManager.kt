@@ -26,11 +26,32 @@ class PermissionManager(private val activity: AppCompatActivity) {
     var onStoragePermissionDenied: (() -> Unit)? = null
     var onNotificationPermissionResult: ((Boolean) -> Unit)? = null
 
-    val storagePermissionLauncher = activity.registerForActivityResult(
+    private val storageWriteLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { isGranted ->
         if (isGranted) onStoragePermissionGranted?.invoke() else onStoragePermissionDenied?.invoke()
     }
+
+    val storagePermissionLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { isGranted ->
+        if (!isGranted) {
+            onStoragePermissionDenied?.invoke()
+        } else if (needsLegacyWritePermission()) {
+            // Android 8 and 9 need WRITE_EXTERNAL_STORAGE to edit tags or delete
+            // duplicate files. Ask for it right after the read grant (R12).
+            markPromptShown(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            storageWriteLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        } else {
+            onStoragePermissionGranted?.invoke()
+        }
+    }
+
+    /** Android 8-10 (API 26-29) needs the write permission for tag edits and deletes. */
+    private fun needsLegacyWritePermission(): Boolean =
+        Build.VERSION.SDK_INT <= Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+            PackageManager.PERMISSION_GRANTED
 
     val notificationPermissionLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -48,7 +69,12 @@ class PermissionManager(private val activity: AppCompatActivity) {
     fun checkAndRequestStoragePermission() {
         val permission = mediaPermission()
         if (ContextCompat.checkSelfPermission(activity, permission) == PackageManager.PERMISSION_GRANTED) {
-            onStoragePermissionGranted?.invoke()
+            if (needsLegacyWritePermission()) {
+                markPromptShown(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                storageWriteLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            } else {
+                onStoragePermissionGranted?.invoke()
+            }
         } else {
             markPromptShown(permission)
             storagePermissionLauncher.launch(permission)
@@ -89,6 +115,8 @@ class PermissionManager(private val activity: AppCompatActivity) {
         // notification permission must go back to their own one.
         if (permission == Manifest.permission.POST_NOTIFICATIONS) {
             notificationPermissionLauncher.launch(permission)
+        } else if (permission == Manifest.permission.WRITE_EXTERNAL_STORAGE) {
+            storageWriteLauncher.launch(permission)
         } else {
             storagePermissionLauncher.launch(permission)
         }

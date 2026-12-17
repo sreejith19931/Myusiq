@@ -44,7 +44,13 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
     private var equalizerSpectrumView: EqualizerSpectrumView? = null
     private var fftEngineManager: FftEngineManager? = null
 
-    private val profiles = arrayOf("Device Speaker", "Wired Headphones", "Bluetooth Audio")
+    private val profiles: Array<String> by lazy {
+        arrayOf(
+            getString(R.string.i18n_profile_device_speaker),
+            getString(R.string.i18n_profile_wired_headphones),
+            getString(R.string.i18n_profile_bluetooth_audio),
+        )
+    }
 
     private val peqImportLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
@@ -160,7 +166,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             setBackgroundResource(android.R.color.transparent)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
             contentDescription = getString(R.string.peq_remove_band)
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            minimumWidth = dp(48)
+            minimumHeight = dp(48)
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
         }
         header.addView(delete)
         row.addView(header)
@@ -199,14 +207,23 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             return line
         }
 
+        val gainLabel = ctx.getString(R.string.a11y_peq_gain)
         val gainSlider = com.google.android.material.slider.Slider(ctx).apply {
             valueFrom = -12f
             valueTo = 12f
             stepSize = 0.5f
             value = band.gainDb.toFloat()
+            contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
+                gainLabel,
+                String.format(java.util.Locale.US, "%+.1f dB", value),
+            )
             addOnChangeListener { _, value, fromUser ->
                 if (!fromUser) return@addOnChangeListener
                 gainText.text = String.format(java.util.Locale.US, "%+.1f dB", value)
+                contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
+                    gainLabel,
+                    String.format(java.util.Locale.US, "%+.1f dB", value),
+                )
                 commitBand { it.copy(gainDb = value.toDouble()) }
             }
         }
@@ -215,14 +232,21 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         val qText = TextView(ctx).apply {
             text = String.format(java.util.Locale.US, "%.1f", band.q)
         }
+        val qLabel = ctx.getString(R.string.a11y_peq_q)
         val qSlider = com.google.android.material.slider.Slider(ctx).apply {
             valueFrom = 0.2f
             valueTo = 16f
             stepSize = 0.1f
             value = band.q.toFloat()
+            contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
+                qLabel,
+                String.format(java.util.Locale.US, "%.1f", value),
+            )
             addOnChangeListener { _, value, fromUser ->
                 if (!fromUser) return@addOnChangeListener
-                qText.text = String.format(java.util.Locale.US, "%.1f", value)
+                val text = String.format(java.util.Locale.US, "%.1f", value)
+                qText.text = text
+                contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(qLabel, text)
                 commitBand { it.copy(q = value.toDouble()) }
             }
         }
@@ -306,9 +330,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
 
         // Reverb Logic
         val toggleReverb = view.findViewById<MaterialButtonToggleGroup>(R.id.toggleReverb)
-        val sharedPreferences = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-
-        when (sharedPreferences.getInt("reverb_preset", 0)) {
+        when (com.music.myusiq.utils.MyusiqPrefs.reverbPreset(requireContext(), 0)) {
             0 -> toggleReverb.check(R.id.btnReverbNone)
             2 -> toggleReverb.check(R.id.btnReverbRoom)
             5 -> toggleReverb.check(R.id.btnReverbHall)
@@ -323,7 +345,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                     R.id.btnReverbPlate -> 6
                     else -> 0
                 }
-                sharedPreferences.edit { putInt("reverb_preset", preset) }
+                com.music.myusiq.utils.MyusiqPrefs.setReverbPreset(requireContext(), preset)
                 viewModel.setReverbPreset(preset)
                 if (preset > 0 && switchEqualizer?.isChecked == false) {
                     switchEqualizer?.isChecked = true
@@ -336,6 +358,10 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         val tvBassValue = view.findViewById<TextView>(R.id.tvBassValue)
         val sbVirtualizer = view.findViewById<SeekBar>(R.id.sbVirtualizer)
         val tvVirtualizerValue = view.findViewById<TextView>(R.id.tvVirtualizerValue)
+        val bassLabel = getString(R.string.a11y_bass_boost_slider)
+        val virtualizerLabel = getString(R.string.a11y_virtualizer_slider)
+        sbBassBoost?.contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(bassLabel, "0%")
+        sbVirtualizer?.contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(virtualizerLabel, "0%")
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -343,6 +369,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                     EqualizerManager.bassBoostStrength.collect { strength ->
                         val percent = (strength.toInt() * 100 / 1000)
                         tvBassValue?.text = "$percent%"
+                        sbBassBoost?.contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(bassLabel, "$percent%")
                         if (sbBassBoost?.progress != strength.toInt()) {
                             sbBassBoost?.progress = strength.toInt()
                         }
@@ -352,6 +379,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                     EqualizerManager.virtualizerStrength.collect { strength ->
                         val percent = (strength.toInt() * 100 / 1000)
                         tvVirtualizerValue?.text = "$percent%"
+                        sbVirtualizer?.contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(virtualizerLabel, "$percent%")
                         if (sbVirtualizer?.progress != strength.toInt()) {
                             sbVirtualizer?.progress = strength.toInt()
                         }
@@ -364,6 +392,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
                     tvBassValue?.text = "${progress * 100 / 1000}%"
+                    seekBar?.contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderPercent(
+                        bassLabel, progress, seekBar.max,
+                    )
                     if (progress > 0 && switchEqualizer?.isChecked == false) {
                         switchEqualizer?.isChecked = true
                     }
@@ -378,6 +409,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 if (fromUser) {
                     tvVirtualizerValue?.text = "${progress * 100 / 1000}%"
+                    seekBar?.contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderPercent(
+                        virtualizerLabel, progress, seekBar.max,
+                    )
                     if (progress > 0 && switchEqualizer?.isChecked == false) {
                         switchEqualizer?.isChecked = true
                     }
@@ -419,9 +453,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                     putExtra(android.content.Intent.EXTRA_STREAM, uri)
                     addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                startActivity(android.content.Intent.createChooser(shareIntent, "Export Equalizer Preset"))
+                startActivity(android.content.Intent.createChooser(shareIntent, getString(R.string.i18n_share_equalizer_preset)))
             } catch (e: Exception) {
-                android.widget.Toast.makeText(context, "Export failed: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, context.getString(R.string.i18n_export_failed, e.message ?: ""), android.widget.Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -481,11 +515,20 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
 
         // Manual preamp control (e.g. after hand-tuning loud bands).
         view.findViewById<com.google.android.material.slider.Slider>(R.id.sliderPeqPreamp)?.apply {
+            val preampLabel = getString(R.string.a11y_peq_preamp)
             value = com.music.myusiq.audio.ParametricEqStore.preampDb.toFloat().coerceIn(valueFrom, valueTo)
+            contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
+                preampLabel,
+                String.format(java.util.Locale.US, "%+.1f dB", value),
+            )
             addOnChangeListener { _, value, fromUser ->
                 if (!fromUser) return@addOnChangeListener
                 view.findViewById<TextView>(R.id.tvPeqPreamp)?.text =
                     String.format(java.util.Locale.US, "%+.1f dB", value)
+                contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
+                    preampLabel,
+                    String.format(java.util.Locale.US, "%+.1f dB", value),
+                )
                 com.music.myusiq.audio.ParametricEqStore.setPreamp(requireContext(), value.toDouble())
                 updatePeqSummary()
             }
@@ -518,12 +561,12 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             com.music.myusiq.utils.PageGuideManager.showGuideIfNeeded(
                 ctx,
                 pageKey = "equalizer",
-                pageTitle = "Equalizer Guide",
+                pageTitle = ctx.getString(R.string.i18n_guide_equalizer_title),
                 headerIconRes = R.drawable.ic_equalizer,
                 features = listOf(
-                    com.music.myusiq.utils.GuideFeatureItem(R.drawable.ic_equalizer, "Hardware Profile Auto-Switching", "Myusiq remembers separate EQ settings when using Device Speaker, Wired Headphones, or Bluetooth Audio."),
-                    com.music.myusiq.utils.GuideFeatureItem(R.drawable.ic_speed, "Sound Profiles & Presets", "Tap sound profile chips (Bass Boost, Vocal Focus, Rock, Classical) to quickly switch frequency balances."),
-                    com.music.myusiq.utils.GuideFeatureItem(R.drawable.ic_volume_up, "10-Band Slider Control", "Select Custom to manually adjust individual 10-band frequency sliders with smooth animated controls.")
+                    com.music.myusiq.utils.GuideFeatureItem(R.drawable.ic_equalizer, ctx.getString(R.string.i18n_guide_equalizer_f1_title), ctx.getString(R.string.i18n_guide_equalizer_f1_body)),
+                    com.music.myusiq.utils.GuideFeatureItem(R.drawable.ic_speed, ctx.getString(R.string.i18n_guide_equalizer_f2_title), ctx.getString(R.string.i18n_guide_equalizer_f2_body)),
+                    com.music.myusiq.utils.GuideFeatureItem(R.drawable.ic_volume_up, ctx.getString(R.string.i18n_guide_equalizer_f3_title), ctx.getString(R.string.i18n_guide_equalizer_f3_body))
                 )
             )
         }
@@ -639,6 +682,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
 
             val dbVal = currentBandLevel / 100f
             tvGain?.text = if (dbVal > 0) "+%.1f dB".format(dbVal) else "%.1f dB".format(dbVal)
+            seekBar.contentDescription = getString(
+                R.string.a11y_eq_band, freqLabel, tvGain?.text ?: "",
+            )
 
             seekBar.max = maxLevel - minLevel
 
@@ -656,7 +702,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                             }
                             val finalLevel = (progress + minLevel).toShort()
                             val gainDb = finalLevel / 100f
-                            tvGain?.text = if (gainDb > 0) "+%.1f dB".format(gainDb) else "%.1f dB".format(gainDb)
+                            val gainText = if (gainDb > 0) "+%.1f dB".format(gainDb) else "%.1f dB".format(gainDb)
+                            tvGain?.text = gainText
+                            sb?.contentDescription = getString(R.string.a11y_eq_band, freqLabel, gainText)
 
                             EqualizerManager.setBandLevel(safeAppContext, bandIndex, finalLevel)
                             updateSpectrumCurve()

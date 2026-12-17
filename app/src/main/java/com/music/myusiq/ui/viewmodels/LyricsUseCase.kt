@@ -1,9 +1,14 @@
 package com.music.myusiq.ui.viewmodels
 
 import android.app.Application
+import android.content.ContentValues
 import android.content.Context
 import android.content.SharedPreferences
 import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.domain.models.LyricsOverride
@@ -24,6 +29,36 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+
+/**
+ * What one lyrics save really wrote. Each part is checked against the disk or
+ * the database, so the editor never reports success for a write that failed.
+ */
+data class LyricsSaveOutcome(
+    val dbSaved: Boolean,
+    val sidecarSaved: Boolean,
+    val appCopySaved: Boolean,
+    val tagSaved: Boolean,
+) {
+    /** True when at least one copy of the lyrics was stored. */
+    val anySaved: Boolean get() = dbSaved || sidecarSaved || appCopySaved || tagSaved
+
+    /** True when the app can show the lyrics later, even if no file was written. */
+    val savedForPlayback: Boolean get() = dbSaved || appCopySaved
+
+    /** Every part that can hold lyrics was written. */
+    val fullySaved: Boolean get() =
+        dbSaved && (sidecarSaved || appCopySaved) && tagSaved
+}
+
+/** What one lyrics delete really removed. */
+data class LyricsDeleteOutcome(
+    val dbSaved: Boolean,
+    val filesRemoved: Boolean,
+    val tagCleared: Boolean,
+) {
+    val complete: Boolean get() = dbSaved && filesRemoved && tagCleared
+}
 
 class LyricsUseCase(
     private val musicRepository: MusicRepository,
@@ -140,27 +175,37 @@ class LyricsUseCase(
         stamps().edit().putLong(normalizedPath, stamp).apply()
     }
 
-    private fun deleteFileSafely(file: File) {
-        if (!file.exists()) return
+    /** Deletes one file and returns true only when it is really gone. */
+    private fun deleteFileSafely(file: File): Boolean {
+        if (!file.exists()) return true
 
         // Never truncate first: if the delete is blocked, an empty .lrc is
-        // worse than the old lyric. Try the delete, then MediaStore.
+        // worse than the old lyric. Try the direct delete, then MediaStore.
 
         // 1. Try standard Java File.delete()
-        var deleted = false
         try {
-            deleted = file.delete()
+            file.delete()
         } catch (e: Exception) {
             Log.d("LyricsUseCase", "File.delete() failed for ${file.absolutePath}: ${e.message}")
         }
 
-        // 3. Try MediaStore Files delete
-        if (!deleted || file.exists()) {
+        // 2. Try the MediaStore Files entry for the file (works when the app
+        //    owns the row or the user gave write consent on Android 11+).
+        if (file.exists()) {
             try {
-                val uri = android.provider.MediaStore.Files.getContentUri("external")
-                val selection = "${android.provider.MediaStore.Files.FileColumns.DATA} = ?"
-                val selectionArgs = arrayOf(file.absolutePath)
-                application.contentResolver.delete(uri, selection, selectionArgs)
+                val collection = MediaStore.Files.getContentUri("external")
+                val cursor = application.contentResolver.query(
+                    collection,
+                    arrayOf(MediaStore.Files.FileColumns._ID),
+                    "${MediaStore.Files.FileColumns.DATA} = ?",
+                    arrayOf(file.absolutePath),
+                    null,
+                )
+                val id = cursor?.use { if (it.moveToFirst()) it.getLong(0) else null }
+                if (id != null) {
+                    val uri = android.content.ContentUris.withAppendedId(collection, id)
+                    application.contentResolver.delete(uri, null, null)
+                }
             } catch (e: Exception) {
                 Log.e("LyricsUseCase", "ContentResolver delete failed for ${file.absolutePath}", e)
             }
@@ -169,77 +214,208 @@ class LyricsUseCase(
         try {
             MediaScannerConnection.scanFile(application, arrayOf(file.absolutePath), null, null)
         } catch (_: Exception) {}
+        return !file.exists()
     }
 
-    fun saveLyrics(path: String, lyrics: String) {
-        scope.launch(Dispatchers.IO) {
-            musicRepository.upsertLyrics(LyricsOverride(PlatformUtils.normalizePath(path), lyrics))
+    private fun fileHasText(file: File, text: String): Boolean = try {
+        file.exists() && file.readText() == text
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Writes one sidecar `.lrc` and says whether the bytes are on disk.
+     *
+     * Direct writing works on Android 10 and older with storage permission,
+     * and for files the app owns. On Android 11+ a shared-storage folder the
+     * app does not own rejects it (EACCES); the MediaStore route is tried next
+     * and the result is reported truthfully.
+     */
+    private fun writeLyricFile(target: File, lyrics: String, parentFolder: File, relativeFolder: String): Boolean {
+        // 1. Direct write, verified by reading the bytes back.
+        try {
+            val dir = target.parentFile
+            if (dir != null && !dir.exists()) dir.mkdirs()
+            if (dir != null && dir.isDirectory) {
+                target.writeText(lyrics)
+                if (fileHasText(target, lyrics)) return true
+            }
+        } catch (e: Exception) {
+            Log.w("LyricsUseCase", "Could not write lyrics file ${target.absolutePath} directly", e)
+        }
+
+        // 2. Update an existing MediaStore file row the app may write.
+        val collection = MediaStore.Files.getContentUri("external")
+        try {
+            val cursor = application.contentResolver.query(
+                collection,
+                arrayOf(MediaStore.Files.FileColumns._ID),
+                "${MediaStore.Files.FileColumns.DATA} = ?",
+                arrayOf(target.absolutePath),
+                null,
+            )
+            val id = cursor?.use { if (it.moveToFirst()) it.getLong(0) else null }
+            if (id != null) {
+                val uri = android.content.ContentUris.withAppendedId(collection, id)
+                application.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                    output.write(lyrics.toByteArray(Charsets.UTF_8))
+                    output.flush()
+                }
+                if (fileHasText(target, lyrics)) return true
+            }
+        } catch (e: Exception) {
+            Log.w("LyricsUseCase", "Could not update lyrics file ${target.absolutePath} through MediaStore", e)
+        }
+
+        // 3. Create a new non-media file through MediaStore (Android 10+).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                val musicFile = File(path)
-                if (musicFile.exists()) {
-                    val parentFolder = musicFile.parentFile
-                    val lyricsDir = File(parentFolder, "lyrics")
-                    val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
-                    if (!lyricsDir.exists()) lyricsDir.mkdirs()
-                    if (appLyricsDir != null && !appLyricsDir.exists()) appLyricsDir.mkdirs()
+                val relative = relativePathFor(parentFolder, relativeFolder) ?: return false
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, target.name)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                }
+                val uri = application.contentResolver.insert(collection, values) ?: return false
+                application.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(lyrics.toByteArray(Charsets.UTF_8))
+                    output.flush()
+                }
+                val actualPath = mediaStorePathFor(uri)
+                    ?: target.absolutePath
+                LyricsFileRegistry.forApp(application).record(actualPath)
+                return true
+            } catch (e: Exception) {
+                Log.w("LyricsUseCase", "Could not create lyrics file ${target.absolutePath} through MediaStore", e)
+            }
+        }
+        return false
+    }
 
-                    val baseName = musicFile.nameWithoutExtension
+    private fun mediaStorePathFor(uri: Uri): String? = try {
+        application.contentResolver.query(
+            uri,
+            arrayOf(MediaStore.MediaColumns.DATA),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }
+    } catch (_: Exception) {
+        null
+    }
 
-                    // The writes below overwrite the old lyric, so nothing is
-                    // deleted first. A `.txt` sidecar and an `.lrc` that this app
-                    // did not write belong to the user and must survive a save.
+    /**
+     * Relative path for a new MediaStore file. Android 11+ lets an app create
+     * non-media files only in Documents and Download, so any other folder
+     * returns null and the caller reports the sidecar as not written.
+     */
+    private fun relativePathFor(parentFolder: File, relativeFolder: String): String? {
+        val external = Environment.getExternalStorageDirectory().absolutePath
+        val rel = parentFolder.absolutePath.removePrefix(external).trim('/')
+        val allowed = listOf("Download", "Documents")
+        val topAllowed = allowed.any { top -> rel.equals(top, ignoreCase = true) || rel.startsWith("$top/", ignoreCase = true) }
+        if (!topAllowed) return null
+        val full = when {
+            rel.isBlank() -> relativeFolder
+            relativeFolder.isBlank() -> rel
+            else -> "$rel/$relativeFolder"
+        }
+        return full.trim('/') + "/"
+    }
 
-                    // 1. Write .lrc file in 'lyrics' subfolder ONLY
-                    val lrcFile = File(lyricsDir, "$baseName.lrc")
+    /**
+     * Saves the lyrics and says exactly what reached the disk. Suspends until
+     * the attempts are finished, so the editor can show the real result.
+     */
+    suspend fun saveLyrics(path: String, lyrics: String): LyricsSaveOutcome = withContext(Dispatchers.IO) {
+        val normalizedPath = PlatformUtils.normalizePath(path)
+        var dbSaved = false
+        try {
+            musicRepository.upsertLyrics(LyricsOverride(normalizedPath, lyrics))
+            dbSaved = true
+        } catch (e: Exception) {
+            Log.e("LyricsUseCase", "Could not store the lyrics row", e)
+        }
+
+        var sidecarSaved = false
+        var appCopySaved = false
+        var tagSaved = false
+        try {
+            val musicFile = File(path)
+            if (musicFile.exists()) {
+                val parentFolder = musicFile.parentFile
+                val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
+                val baseName = musicFile.nameWithoutExtension
+
+                // The writes below overwrite the old lyric, so nothing is
+                // deleted first. A `.txt` sidecar and an `.lrc` that this app
+                // did not write belong to the user and must survive a save.
+
+                // 1. App-private copy (always writable, shown in the library).
+                if (appLyricsDir != null) {
                     try {
-                        lrcFile.writeText(lyrics)
+                        if (!appLyricsDir.exists()) appLyricsDir.mkdirs()
+                        val backupLrcFile = File(appLyricsDir, "$baseName.lrc")
+                        backupLrcFile.writeText(lyrics)
+                        appCopySaved = fileHasText(backupLrcFile, lyrics)
+                        if (appCopySaved) {
+                            LyricsFileRegistry.forApp(application).record(backupLrcFile.absolutePath)
+                        }
+                    } catch (e: Exception) {
+                        Log.w("LyricsUseCase", "Could not write lyrics backup ${appLyricsDir.absolutePath}", e)
+                    }
+                }
+
+                // 2. Sidecar .lrc next to the track, when the OS allows it.
+                if (parentFolder != null) {
+                    val lrcFile = File(File(parentFolder, "lyrics"), "$baseName.lrc")
+                    sidecarSaved = writeLyricFile(lrcFile, lyrics, parentFolder, "lyrics")
+                    if (sidecarSaved) {
                         LyricsFileRegistry.forApp(application).record(lrcFile.absolutePath)
                         // The file this save just wrote is the newest copy, so
                         // it must not read as "changed outside the app".
-                        rememberStamp(PlatformUtils.normalizePath(path), lrcFile.lastModified())
-                    } catch (e: Exception) {
-                        Log.w("LyricsUseCase", "Could not write lyrics file ${lrcFile.absolutePath}", e)
+                        rememberStamp(normalizedPath, lrcFile.lastModified())
+                        MediaScannerConnection.scanFile(application, arrayOf(lrcFile.absolutePath), null, null)
                     }
-
-                    // 2. Write backup copy in app external files dir
-                    if (appLyricsDir != null) {
-                        val backupLrcFile = File(appLyricsDir, "$baseName.lrc")
-                        try {
-                            backupLrcFile.writeText(lyrics)
-                            LyricsFileRegistry.forApp(application).record(backupLrcFile.absolutePath)
-                        } catch (e: Exception) {
-                            Log.w("LyricsUseCase", "Could not write lyrics backup ${backupLrcFile.absolutePath}", e)
-                        }
-                    }
-
-                    // 3. Embed lyrics directly into the physical audio file ID3 tag
-                    try {
-                        com.music.myusiq.utils.FileTagEditor.embedLyrics(musicFile, lyrics)
-                    } catch (e: Exception) {
-                        Log.e("LyricsUseCase", "Error embedding lyrics in audio tag", e)
-                    }
-
-                    MediaScannerConnection.scanFile(
-                        application,
-                        arrayOf(lrcFile.absolutePath),
-                        null,
-                        null
-                    )
                 }
-            } catch (e: Exception) {
-                Log.e("LyricsUseCase", "Error saving lyrics to disk", e)
+
+                // 3. Embed lyrics into the audio file tag (atomic or MediaStore).
+                try {
+                    tagSaved = com.music.myusiq.utils.FileTagEditor.embedLyrics(application, musicFile, lyrics).saved
+                } catch (e: Exception) {
+                    Log.e("LyricsUseCase", "Error embedding lyrics in audio tag", e)
+                }
             }
+        } catch (e: Exception) {
+            Log.e("LyricsUseCase", "Error saving lyrics to disk", e)
         }
+        LyricsSaveOutcome(
+            dbSaved = dbSaved,
+            sidecarSaved = sidecarSaved,
+            appCopySaved = appCopySaved,
+            tagSaved = tagSaved,
+        )
     }
 
     /**
      * Removes the lyrics of one song. Only files the app wrote are deleted, and
      * `.txt` sidecar files are never touched. The database row and the embedded
-     * lyric tag are cleared so the song shows no lyrics any more.
+     * lyric tag are cleared so the song shows no lyrics any more, and the
+     * returned outcome says which of those really worked.
      */
-    suspend fun deleteLyrics(path: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteLyrics(path: String): LyricsDeleteOutcome = withContext(Dispatchers.IO) {
         val normalizedPath = PlatformUtils.normalizePath(path)
-        musicRepository.upsertLyrics(LyricsOverride(normalizedPath, ""))
+        var dbSaved = false
+        try {
+            musicRepository.upsertLyrics(LyricsOverride(normalizedPath, ""))
+            dbSaved = true
+        } catch (e: Exception) {
+            Log.e("LyricsUseCase", "Could not clear the lyrics row", e)
+        }
+        var filesRemoved = true
+        var tagCleared = false
         try {
             val musicFile = File(path)
             if (musicFile.exists()) {
@@ -251,31 +427,39 @@ class LyricsUseCase(
                     parentFolder?.let { File(it, "$baseName.lrc") },
                     appLyricsDir?.let { File(it, "$baseName.lrc") },
                 )
-                deleteOwnedLyricFiles(candidates)
+                filesRemoved = deleteOwnedLyricFiles(candidates)
                 stamps().edit().remove(normalizedPath).apply()
-                com.music.myusiq.utils.FileTagEditor.embedLyrics(musicFile, "")
+                tagCleared = com.music.myusiq.utils.FileTagEditor.embedLyrics(application, musicFile, "").saved
+            } else {
+                // Nothing on disk to clear, so the delete is complete there.
+                tagCleared = true
             }
         } catch (e: Exception) {
             Log.e("LyricsUseCase", "Error deleting lyrics from disk", e)
+            filesRemoved = false
         }
+        LyricsDeleteOutcome(dbSaved = dbSaved, filesRemoved = filesRemoved, tagCleared = tagCleared)
     }
 
     /**
      * Deletes a lyric file only when this app wrote it. A sidecar `.lrc` from
-     * another source, and every `.txt` file, is left alone.
+     * another source, and every `.txt` file, is left alone. Returns true when
+     * every owned file is gone.
      */
-    private fun deleteOwnedLyricFiles(files: List<File>) {
+    private fun deleteOwnedLyricFiles(files: List<File>): Boolean {
         val registry = LyricsFileRegistry.forApp(application)
         val recorded = registry.recorded()
+        var allRemoved = true
         files.forEach { file ->
             if (!file.exists() || !LyricsFileRegistry.isLyricFile(file.absolutePath)) return@forEach
             if (file.absolutePath !in recorded) {
                 Log.d("LyricsUseCase", "Keeping a lyric file the app did not write: ${file.absolutePath}")
                 return@forEach
             }
-            deleteFileSafely(file)
-            registry.forget(file.absolutePath)
+            val removed = deleteFileSafely(file)
+            if (removed) registry.forget(file.absolutePath) else allRemoved = false
         }
+        return allRemoved
     }
 
     suspend fun deleteLyricsForSongs(songs: List<com.music.myusiq.domain.models.Song>) = withContext(Dispatchers.IO) {
@@ -302,7 +486,7 @@ class LyricsUseCase(
                 musicRepository.upsertLyrics(LyricsOverride(PlatformUtils.normalizePath(song.path), ""))
                 val musicFile = File(song.path)
                 if (musicFile.exists()) {
-                    com.music.myusiq.utils.FileTagEditor.embedLyrics(musicFile, "")
+                    com.music.myusiq.utils.FileTagEditor.embedLyrics(application, musicFile, "")
                 }
             } catch (e: Exception) {
                 Log.e("LyricsUseCase", "Error clearing lyrics for ${song.title}", e)
@@ -314,11 +498,12 @@ class LyricsUseCase(
         var deleted = 0
         owned.forEach { ownedPath ->
             val file = File(ownedPath)
-            if (LyricsFileRegistry.isLyricFile(ownedPath) && file.exists()) {
-                deleteFileSafely(file)
-                registry.forget(ownedPath)
-                deleted++
-            }
+                            if (LyricsFileRegistry.isLyricFile(ownedPath) && file.exists()) {
+                    if (deleteFileSafely(file)) {
+                        registry.forget(ownedPath)
+                        deleted++
+                    }
+                }
         }
         deleted
     }
@@ -442,50 +627,14 @@ class LyricsUseCase(
                 lyristResults
             }
 
-            // 3. ChartLyrics Search API
-            val chartLyricsDeferred = async(Dispatchers.IO) {
-                val chartResults = mutableListOf<LyricsResponse>()
-                try {
-                    val encodedArtist = URLEncoder.encode(artist, "UTF-8")
-                    val encodedTitle = URLEncoder.encode(title, "UTF-8")
-                    val url = URL("http://api.chartlyrics.com/apiv1.asmx/SearchLyricDirect?artist=$encodedArtist&song=$encodedTitle")
-                    val connection = url.openConnection() as HttpURLConnection
-                    connection.requestMethod = "GET"
-                    connection.connectTimeout = 4000
-                    connection.readTimeout = 4000
-
-                    if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                        val xml = connection.inputStream.bufferedReader().use { it.readText() }
-                        val lyrics = xml.substringAfter("<Lyric>", "").substringBefore("</Lyric>").trim()
-                        val trackName = xml.substringAfter("<LyricSong>", "").substringBefore("</LyricSong>").trim()
-                        val artistName = xml.substringAfter("<LyricArtist>", "").substringBefore("</LyricArtist>").trim()
-                        
-                        if (lyrics.isNotBlank() && !lyrics.contains("Not found", ignoreCase = true)) {
-                            chartResults.add(
-                                LyricsResponse(
-                                    lyricContent = lyrics,
-                                    suggestedTitle = trackName.ifBlank { title },
-                                    suggestedArtist = artistName.ifBlank { artist },
-                                    suggestedAlbum = "",
-                                    confidenceScore = 0.8f,
-                                )
-                            )
-                        }
-                    }
-                    connection.disconnect()
-                } catch (e: Exception) {
-                    Log.e("LyricsUseCase", "Error searching ChartLyrics", e)
-                }
-                chartResults
-            }
+            // ChartLyrics was removed: it is plain HTTP, which Android 9+
+            // blocks by default, so it only ever produced a silent miss (R14).
 
             val res1 = lrclibDeferred.await()
             val res2 = lyristDeferred.await()
-            val res3 = chartLyricsDeferred.await()
 
             results.addAll(res1)
             results.addAll(res2)
-            results.addAll(res3)
 
             results.distinctBy { it.lyricContent?.take(50) ?: it.suggestedTitle }
         }

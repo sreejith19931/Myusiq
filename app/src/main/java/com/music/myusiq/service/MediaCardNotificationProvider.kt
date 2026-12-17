@@ -123,21 +123,7 @@ class MediaCardNotificationProvider(
         )
     }
 
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            context.getString(R.string.playback_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply {
-            description = context.getString(R.string.playback_channel_description)
-            setShowBadge(false)
-            lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
-        }
-        manager.createNotificationChannel(channel)
-    }
+    private fun ensureChannel() = ensureChannel(context)
 
     /** Artwork for the card; the last one is kept so a slider drag cannot flood the decoder. */
     private fun artwork(metadata: MediaMetadata): Bitmap? {
@@ -187,6 +173,27 @@ class MediaCardNotificationProvider(
         const val TAG = "MediaCard"
         const val CHANNEL_ID = "myusiq_playback"
         private const val MAX_ART_PX = 512
+
+        /**
+         * Creates the playback channel when it does not exist yet. Called
+         * before startForeground() from anywhere, because a foreground
+         * notification on a missing channel is rejected on Android 8+.
+         */
+        fun ensureChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.playback_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.playback_channel_description)
+                setShowBadge(false)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
+            manager.createNotificationChannel(channel)
+        }
 
         /** Same id Media3 uses, so the widget placeholder is replaced, not doubled. */
         val DEFAULT_ID = DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID

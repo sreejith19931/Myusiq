@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Myusiq</string>
+    <string name="tile_label">Myusiq</string>
+    <string name="tile_play">चलाएँ</string>
+    <string name="tile_pause">रोकें</string>
+    <string name="complication_label">Myusiq अभी चल रहा</string>
+    <string name="complication_playing">चल रहा है</string>
+    <string name="complication_paused">रुका है</string>
+    <string name="update_verify_failed">अपडेट फ़ाइल सुरक्षा जाँच में पास नहीं हुई।</string>
+</resources>

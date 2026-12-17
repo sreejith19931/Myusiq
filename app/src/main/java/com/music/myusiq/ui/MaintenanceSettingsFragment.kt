@@ -2,11 +2,15 @@ package com.music.myusiq.ui
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -24,6 +28,8 @@ import com.music.myusiq.DatabaseProvider
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.BackupManager
 import com.music.myusiq.utils.BackupMessages
+import com.music.myusiq.utils.ScheduledBackupPolicy
+import com.music.myusiq.utils.ScheduledBackupScheduler
 import com.music.myusiq.R
 import java.io.File
 import java.text.DateFormat
@@ -42,14 +48,192 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     /** The copy the user picked in the Recovered data dialog. */
     private var pendingRecoveryCopy: File? = null
 
+    /** Password chosen in the export dialog, empty/null for a plain backup. */
+    private var pendingExportPassword: String? = null
+
+    /** Password, interval and retention waiting for the folder picker (F2). */
+    private var pendingScheduledConfig: Triple<String, Int, Int>? = null
+
+    // ------------------------------------------- scheduled encrypted backup
+
+    private val scheduledFolderLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            val pending = pendingScheduledConfig
+            pendingScheduledConfig = null
+            if (uri == null || pending == null) return@registerForActivityResult
+            try {
+                requireContext().contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            } catch (_: Exception) {
+                Toast.makeText(
+                    requireContext(),
+                    R.string.feature_scheduled_backup_folder_failed,
+                    Toast.LENGTH_LONG,
+                ).show()
+                return@registerForActivityResult
+            }
+            ScheduledBackupScheduler.saveConfig(
+                requireContext().applicationContext,
+                enabled = true,
+                treeUri = uri.toString(),
+                backupPassword = pending.first,
+                intervalDays = pending.second,
+                keepCount = pending.third,
+            )
+            Toast.makeText(requireContext(), R.string.feature_scheduled_backup_saved, Toast.LENGTH_SHORT).show()
+            updateScheduledSummary()
+        }
+
+    private fun showScheduledBackupDialog() {
+        val ctx = requireContext()
+        val appContext = ctx.applicationContext
+        val currentTree = ScheduledBackupScheduler.treeUri(appContext)
+        val passwordField = passwordInput().apply {
+            hint = getString(R.string.feature_scheduled_backup_password)
+            setText(ScheduledBackupScheduler.password(appContext).orEmpty())
+        }
+        val intervalField = EditText(ctx).apply {
+            hint = getString(R.string.feature_scheduled_backup_interval)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            setText(ScheduledBackupScheduler.intervalDays(appContext).toString())
+        }
+        val retentionField = EditText(ctx).apply {
+            hint = getString(R.string.feature_scheduled_backup_retention)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            isSingleLine = true
+            setText(ScheduledBackupScheduler.retention(appContext).toString())
+        }
+        val density = resources.displayMetrics.density
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
+            addView(passwordField)
+            addView(intervalField)
+            addView(retentionField)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.feature_scheduled_backup_title)
+            .setMessage(scheduledSummaryText(appContext))
+            .setView(container)
+            .setNegativeButton(R.string.cancel, null)
+            .setNeutralButton(R.string.feature_scheduled_backup_off_button) { _, _ ->
+                ScheduledBackupScheduler.saveConfig(
+                    appContext,
+                    enabled = false,
+                    treeUri = currentTree,
+                    backupPassword = ScheduledBackupScheduler.password(appContext),
+                    intervalDays = ScheduledBackupScheduler.intervalDays(appContext),
+                    keepCount = ScheduledBackupScheduler.retention(appContext),
+                )
+                updateScheduledSummary()
+            }
+            .setPositiveButton(R.string.feature_scheduled_backup_save) { _, _ ->
+                val pwd = passwordField.text?.toString().orEmpty()
+                val days = intervalField.text?.toString()?.trim()?.toIntOrNull()
+                val keep = retentionField.text?.toString()?.trim()?.toIntOrNull()
+                if (pwd.isEmpty()) {
+                    Toast.makeText(ctx, R.string.feature_scheduled_backup_missing_password, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (days == null || keep == null ||
+                    days !in ScheduledBackupPolicy.MIN_INTERVAL_DAYS..ScheduledBackupPolicy.MAX_INTERVAL_DAYS ||
+                    keep !in ScheduledBackupPolicy.MIN_RETENTION..ScheduledBackupPolicy.MAX_RETENTION
+                ) {
+                    Toast.makeText(ctx, R.string.feature_scheduled_backup_invalid, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                if (currentTree != null) {
+                    ScheduledBackupScheduler.saveConfig(appContext, true, currentTree, pwd, days, keep)
+                    Toast.makeText(ctx, R.string.feature_scheduled_backup_saved, Toast.LENGTH_SHORT).show()
+                    updateScheduledSummary()
+                } else {
+                    pendingScheduledConfig = Triple(pwd, days, keep)
+                    try {
+                        scheduledFolderLauncher.launch(null)
+                    } catch (_: Exception) {
+                        pendingScheduledConfig = null
+                        Toast.makeText(ctx, R.string.feature_scheduled_backup_folder_failed, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun scheduledSummaryText(appContext: Context): String {
+        if (!ScheduledBackupScheduler.isEnabled(appContext)) {
+            return appContext.getString(R.string.feature_scheduled_backup_off)
+        }
+        val parts = mutableListOf<String>()
+        parts.add(
+            appContext.getString(
+                R.string.feature_scheduled_backup_on,
+                ScheduledBackupScheduler.intervalDays(appContext),
+                ScheduledBackupScheduler.retention(appContext),
+            )
+        )
+        ScheduledBackupScheduler.treeUri(appContext)?.let { raw ->
+            val name = runCatching {
+                androidx.documentfile.provider.DocumentFile.fromTreeUri(appContext, Uri.parse(raw))?.name
+            }.getOrNull()
+            if (!name.isNullOrBlank()) {
+                parts.add(appContext.getString(R.string.feature_scheduled_backup_folder, name))
+            }
+        }
+        val lastAt = ScheduledBackupScheduler.lastRunAt(appContext)
+        if (lastAt > 0L) {
+            val whenText = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(lastAt))
+            val ok = ScheduledBackupScheduler.lastRunOk(appContext) ?: false
+            val message = ScheduledBackupScheduler.lastMessage(appContext)
+            parts.add(
+                appContext.getString(
+                    if (ok) R.string.feature_scheduled_backup_last_ok else R.string.feature_scheduled_backup_last_fail,
+                    whenText,
+                    message,
+                )
+            )
+        } else {
+            parts.add(appContext.getString(R.string.feature_scheduled_backup_never))
+        }
+        return parts.joinToString("\n")
+    }
+
+    private fun updateScheduledSummary() {
+        val value = view?.findViewById<TextView>(R.id.tvScheduledBackupValue) ?: return
+        value.text = scheduledSummaryText(requireContext().applicationContext)
+    }
+
     // ----------------------------------------------------------------- export
 
     private val createBackupLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            if (uri != null) startExport(uri)
+            if (uri != null) startExport(uri, pendingExportPassword)
         }
 
-    private fun startExport(uri: Uri) {
+    /**
+     * Asks for an optional password before the file picker opens. The plain
+     * choice is labelled as unprotected, so nobody shares the file believing
+     * it is encrypted.
+     */
+    private fun showExportPasswordDialog() {
+        val input = passwordInput()
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.backup_password_title)
+            .setMessage(R.string.backup_password_message)
+            .setView(wrapInput(input))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.backup_export_button) { _, _ ->
+                pendingExportPassword = input.text?.toString()?.takeIf { it.isNotEmpty() }
+                val name = if (pendingExportPassword != null) "myusiq_backup.enc" else "myusiq_backup.json"
+                createBackupLauncher.launch(name)
+            }
+            .show()
+    }
+
+    private fun startExport(uri: Uri, password: String?) {
         val appContext = requireContext().applicationContext
         val activity = requireActivity()
         val dialog = showTransferDialog(getString(R.string.backup_in_progress))
@@ -61,15 +245,21 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 uri,
                 onProgress = { updateTransferProgress(dialog, it) },
                 shouldContinue = { !transferCancelled },
+                password = password,
             )
             dialog.dismiss()
             if (!isAdded) return@launch
             val message = when (result) {
-                BackupManager.ExportResult.Success -> R.string.backup_created
-                BackupManager.ExportResult.Cancelled -> R.string.backup_cancelled
-                is BackupManager.ExportResult.Failed -> R.string.backup_failed
+                BackupManager.ExportResult.Success ->
+                    if (password.isNullOrEmpty()) {
+                        getString(R.string.backup_created) + " " + getString(R.string.backup_plain_sensitive_note)
+                    } else {
+                        getString(R.string.backup_created)
+                    }
+                BackupManager.ExportResult.Cancelled -> getString(R.string.backup_cancelled)
+                is BackupManager.ExportResult.Failed -> getString(R.string.backup_failed)
             }
-            Toast.makeText(requireContext(), getString(message), Toast.LENGTH_LONG).show()
+            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -83,23 +273,70 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 val preview = BackupManager.inspectBackup(appContext, uri)
                 if (!isAdded) return@launch
                 if (preview == null) {
-                    Toast.makeText(
-                        requireContext(),
-                        getString(R.string.restore_not_a_backup),
-                        Toast.LENGTH_LONG,
-                    ).show()
+                    if (BackupManager.isEncryptedBackup(appContext, uri)) {
+                        showRestorePasswordDialog(uri)
+                    } else {
+                        Toast.makeText(
+                            requireContext(),
+                            getString(R.string.restore_not_a_backup),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
                     return@launch
                 }
-                showRestorePreviewDialog(uri, preview)
+                showRestorePreviewDialog(uri, preview, null)
             }
         }
+
+    /** Asks for the password of an encrypted backup before showing its preview. */
+    private fun showRestorePasswordDialog(uri: Uri) {
+        val input = passwordInput()
+        val appContext = requireContext().applicationContext
+        MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.restore_password_title)
+            .setMessage(R.string.restore_password_message)
+            .setView(wrapInput(input))
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val password = input.text?.toString().orEmpty()
+                requireActivity().lifecycleScope.launch {
+                    val preview = BackupManager.inspectBackup(appContext, uri, password)
+                    if (!isAdded) return@launch
+                    if (preview == null) {
+                        Toast.makeText(
+                            requireContext(),
+                            getString(R.string.restore_wrong_password),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    } else {
+                        showRestorePreviewDialog(uri, preview, password)
+                    }
+                }
+            }
+            .show()
+    }
+
+    private fun passwordInput(): EditText = EditText(requireContext()).apply {
+        hint = getString(R.string.backup_password_hint)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        isSingleLine = true
+    }
+
+    private fun wrapInput(input: EditText): View {
+        val density = resources.displayMetrics.density
+        return LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
+            addView(input)
+        }
+    }
 
     /**
      * Shows what is in the file before anything is written: the date, the
      * version, the counts and the folders. A user can then see that this is the
      * wrong (or an old) backup before a replace wipes the current library.
      */
-    private fun showRestorePreviewDialog(uri: Uri, preview: BackupManager.Preview) {
+    private fun showRestorePreviewDialog(uri: Uri, preview: BackupManager.Preview, password: String?) {
         val date = if (preview.createdAt > 0L) {
             DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
                 .format(Date(preview.createdAt))
@@ -107,6 +344,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             getString(R.string.restore_preview_unknown_date)
         }
         val version = preview.appVersion.ifBlank { getString(R.string.restore_preview_unknown_version) }
+        val plainNote = if (password.isNullOrEmpty()) "\n\n" + getString(R.string.backup_plain_sensitive_note) else ""
         val message = getString(
             R.string.restore_preview_message,
             date,
@@ -117,22 +355,22 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             preview.edits,
             preview.historyEntries,
             preview.folders,
-        ) + "\n\n" + getString(R.string.restore_mode_message)
+        ) + plainNote + "\n\n" + getString(R.string.restore_mode_message)
 
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.restore_preview_title)
             .setMessage(message)
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(R.string.restore_mode_merge) { _, _ ->
-                startRestore(uri, BackupManager.RestoreMode.MERGE)
+                startRestore(uri, BackupManager.RestoreMode.MERGE, password)
             }
             .setPositiveButton(R.string.restore_mode_replace) { _, _ ->
-                startRestore(uri, BackupManager.RestoreMode.REPLACE)
+                startRestore(uri, BackupManager.RestoreMode.REPLACE, password)
             }
             .show()
     }
 
-    private fun startRestore(uri: Uri, mode: BackupManager.RestoreMode) {
+    private fun startRestore(uri: Uri, mode: BackupManager.RestoreMode, password: String?) {
         val appContext = requireContext().applicationContext
         val activity = requireActivity()
         val dialog = showTransferDialog(getString(R.string.restore_in_progress))
@@ -143,6 +381,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 mode,
                 onProgress = { updateTransferProgress(dialog, it) },
                 shouldContinue = { !transferCancelled },
+                password = password,
             )
             dialog.dismiss()
             if (!isAdded) return@launch
@@ -266,7 +505,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         }
 
         view.findViewById<View>(R.id.rowExportData).setOnClickListener {
-            createBackupLauncher.launch("myusiq_backup.json")
+            showExportPasswordDialog()
         }
 
         view.findViewById<View>(R.id.rowRestoreData).setOnClickListener {
@@ -276,6 +515,20 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         view.findViewById<View>(R.id.rowRecoveredData).setOnClickListener {
             showRecoveredDataDialog()
         }
+
+        view.findViewById<View>(R.id.rowScheduledBackup)?.setOnClickListener {
+            showScheduledBackupDialog()
+        }
+
+        view.findViewById<View>(R.id.rowBatchRename)?.setOnClickListener {
+            parentFragmentManager.beginTransaction()
+                .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
+                .add(R.id.navHostFragment, BatchRenameFragment())
+                .hide(this)
+                .addToBackStack(null)
+                .commit()
+        }
+        updateScheduledSummary()
 
         view.findViewById<View>(R.id.rowClearHistory).setOnClickListener {
             MaterialAlertDialogBuilder(requireContext())
@@ -306,6 +559,11 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         }
 
         view.findViewById<View>(R.id.rowResetApp).setOnClickListener { showResetConfirmationDialog() }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateScheduledSummary()
     }
 
     override fun onDestroyView() {

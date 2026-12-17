@@ -19,6 +19,25 @@ object SeekAccessibility {
         return "${spoken(position)} of ${spoken(durationMs)}"
     }
 
+    /**
+     * A slider label plus its spoken value, for example "Bass boost, 40%".
+     * Kept here so every custom control in the equalizer labels itself the
+     * same way and a plain JVM test covers the wording.
+     */
+    fun sliderValue(label: String, valueText: String): String =
+        "$label, $valueText"
+
+    /** "Bass boost, 40%" from a 0..100 percent value. */
+    fun sliderPercent(label: String, progress: Int, max: Int): String {
+        if (max <= 0) return sliderValue(label, "0%")
+        val percent = ((progress.toLong() * 100L) / max.toLong()).toInt().coerceIn(0, 100)
+        return sliderValue(label, "$percent%")
+    }
+
+    /** The spoken time, or [fallback] when there is no length to read yet. */
+    fun labelOrFallback(spoken: String, fallback: String): String =
+        spoken.ifBlank { fallback }
+
     private fun spoken(ms: Long): String {
         val totalSeconds = (ms / 1000L).toInt()
         val hours = totalSeconds / 3600

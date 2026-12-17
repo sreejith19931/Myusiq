@@ -56,8 +56,7 @@ class FftEngineManager(
         }
 
         if (targetWaveSeekBar != null) {
-            val sharedPreferences = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-            val isFeatureEnabled = sharedPreferences.getBoolean("fft_visualizer_enabled", false)
+            val isFeatureEnabled = com.music.myusiq.utils.MyusiqPrefs.isFftVisualizerEnabled(context)
             if (!isFeatureEnabled) {
                 release()
                 return

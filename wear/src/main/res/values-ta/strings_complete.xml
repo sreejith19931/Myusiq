@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_verify_failed">புதுப்பிப்பு கோப்பு அதன் பாதுகாப்புச் சரிபார்ப்பில் தேர்ச்சி பெறவில்லை.</string>
+    <string name="complication_label">Myusiq இப்போது இயங்குவது</string>
+    <string name="complication_paused">இடைநிறுத்தப்பட்டது</string>
+    <string name="complication_playing">இயக்கத்தில்</string>
+    <string name="tile_label">Myusiq</string>
+    <string name="tile_pause">இடைநிறுத்து</string>
+    <string name="tile_play">இயக்கு</string>
+    <string name="app_name" translatable="false">Myusiq Watch</string>
+</resources>

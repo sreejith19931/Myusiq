@@ -62,7 +62,9 @@
         <com.music.myusiq.ui.components.FullscreenVisualizerView
             android:id="@+id/visualizerView"
             android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+            android:layout_height="match_parent"
+            android:contentDescription="@string/a11y_visualizer_preview"
+            android:importantForAccessibility="yes" />
     </FrameLayout>
 
     <com.google.android.material.button.MaterialButton

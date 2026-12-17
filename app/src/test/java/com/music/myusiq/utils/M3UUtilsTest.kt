@@ -85,4 +85,23 @@ class M3UUtilsTest {
 
         assertEquals(listOf("/music/a.mp3", "/music/b.mp3"), parsed.paths)
     }
+
+    @Test
+    fun `an m3u8 file with a UTF-8 BOM is read`() {
+        val text = "\uFEFF#EXTM3U\n#PLAYLIST:From M3U8\n#EXTINF:120,Artist - Song\n/music/one.mp3\n"
+
+        val parsed = M3UUtils.parse(text)
+
+        assertEquals("From M3U8", parsed.name)
+        assertEquals(listOf("/music/one.mp3"), parsed.paths)
+    }
+
+    @Test
+    fun `a utf8 file path with non ascii characters round-trips`() {
+        val list = listOf(song(9, "Sång", "Ártist", "/music/café - sång.mp3", 60_000))
+        val parsed = M3UUtils.parse(M3UUtils.serialize("Ünïcode", list))
+
+        assertEquals("Ünïcode", parsed.name)
+        assertEquals(listOf("/music/café - sång.mp3"), parsed.paths)
+    }
 }

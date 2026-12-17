@@ -92,12 +92,12 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
             PageGuideManager.showGuideIfNeeded(
                 ctx,
                 pageKey = "janitor",
-                pageTitle = "Library Janitor Guide",
+                pageTitle = ctx.getString(R.string.i18n_guide_janitor_title),
                 headerIconRes = R.drawable.ic_edit,
                 features = listOf(
-                    GuideFeatureItem(R.drawable.ic_edit, "Duplicate Track Cleaner", "Scan your device for duplicate audio files and clean up redundant tracks."),
-                    GuideFeatureItem(R.drawable.ic_album, "High-Res Artwork Scraper", "Search online databases for official album artwork and embed 1000x1000 covers into ID3/FLAC tags."),
-                    GuideFeatureItem(R.drawable.ic_tracks, "Identify Unknown Tracks", "Automatically identify messy file titles and resolve missing artist/album metadata.")
+                    GuideFeatureItem(R.drawable.ic_edit, ctx.getString(R.string.i18n_guide_janitor_f1_title), ctx.getString(R.string.i18n_guide_janitor_f1_body)),
+                    GuideFeatureItem(R.drawable.ic_album, ctx.getString(R.string.i18n_guide_janitor_f2_title), ctx.getString(R.string.i18n_guide_janitor_f2_body)),
+                    GuideFeatureItem(R.drawable.ic_tracks, ctx.getString(R.string.i18n_guide_janitor_f3_title), ctx.getString(R.string.i18n_guide_janitor_f3_body))
                 )
             )
         }
@@ -245,8 +245,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         startAcousticAutoId()
 
         val appContext = requireContext().applicationContext
-        val prefs = appContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-        prefs.edit().putBoolean("janitor_initial_scan_done", true).apply()
+        com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(appContext)
 
         showUnifiedJanitorDialog(allSongs)
     }
@@ -278,7 +277,6 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         }
 
         val appContext = requireContext().applicationContext
-        val prefs = appContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
 
         // One action for every field: the scan reads the file, the names and
         // the online match, and proposes one merged fix per track.
@@ -297,7 +295,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
             return
         }
 
-        prefs.edit().putBoolean("janitor_initial_scan_done", true).apply()
+        com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(appContext)
         showUnifiedJanitorDialog(candidates)
     }
 
@@ -377,10 +375,10 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
 
             val groups = (pathGroups + titleGroups).distinctBy { group -> group.map { it.id }.sorted() }
 
-            val prefs = appContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
             // A previous install's processed record survives data clears —
             // treat it as "the initial scan already happened".
-            val initialScanDone = prefs.getBoolean("janitor_initial_scan_done", false) ||
+            val initialScanDone = com.music.myusiq.utils.MyusiqPrefs
+                .isJanitorInitialScanDone(appContext) ||
                 com.music.myusiq.utils.JanitorProcessedCache.hasRecords(appContext)
 
             val scopedLibrary = scopedSongs(allSongs)
@@ -485,9 +483,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     private fun deleteDuplicates() {
         val songsToDelete = duplicateGroups.flatMap { it.drop(1) }
         if (songsToDelete.isEmpty()) return
-
-        // Removed tracks' mood profiles would linger as stale evidence
-        viewModel.invalidateMoodProfilesFor(songsToDelete.map { it.id })
+        val appContext = requireContext().applicationContext
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -495,27 +491,81 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                     val uris = songsToDelete.map {
                         ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.id)
                     }
-                    val intent = MediaStore.createDeleteRequest(requireContext().contentResolver, uris)
+                    val intent = MediaStore.createDeleteRequest(appContext.contentResolver, uris)
                     withContext(Dispatchers.Main) {
+                        // Mood profiles are dropped in processTrackDeletion()
+                        // only after the user confirms the system delete dialog.
+                        // Cancelling leaves the mood data intact (R23).
                         viewModel.requestDelete(intent, songsToDelete)
                     }
+                    return@launch
                 } catch (e: Exception) {
                     com.music.myusiq.utils.AppLog.e("LibraryJanitorFragment", "Failed to create delete request for duplicates", e)
-                    var deletedCount = 0
-                    songsToDelete.forEach { if (File(it.path).delete()) deletedCount++ }
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(requireContext(), getString(R.string.janitor_deleted_files, deletedCount), Toast.LENGTH_LONG).show()
-                        viewModel.forceScanMediaLibrary()
-                    }
-                }
-            } else {
-                var deletedCount = 0
-                songsToDelete.forEach { if (File(it.path).delete()) deletedCount++ }
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), getString(R.string.janitor_deleted_files, deletedCount), Toast.LENGTH_LONG).show()
-                    viewModel.forceScanMediaLibrary()
                 }
             }
+            val result = deleteDuplicateFiles(appContext, songsToDelete)
+            withContext(Dispatchers.Main) {
+                if (!isAdded) return@withContext
+                if (result.deletedIds.isNotEmpty()) {
+                    viewModel.invalidateMoodProfilesFor(result.deletedIds)
+                }
+                val ctx = requireContext()
+                val message = if (result.failedNames.isEmpty()) {
+                    ctx.getString(R.string.janitor_deleted_files, result.deletedIds.size)
+                } else {
+                    ctx.getString(
+                        R.string.janitor_deleted_files_failed,
+                        result.deletedIds.size,
+                        result.failedNames.size,
+                        result.failedNames.joinToString(", "),
+                    )
+                }
+                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+                viewModel.forceScanMediaLibrary()
+            }
         }
+    }
+
+    private data class DuplicateDeleteResult(
+        val deletedIds: List<Long>,
+        val failedNames: List<String>,
+    )
+
+    /**
+     * Deletes duplicate files on Android 8-10 (or as a fallback when the
+     * system consent flow is not available) and reports every file that stayed.
+     * Old builds only showed a count, so a blocked delete looked like success.
+     */
+    private fun deleteDuplicateFiles(
+        appContext: android.content.Context,
+        songsToDelete: List<com.music.myusiq.domain.models.Song>,
+    ): DuplicateDeleteResult {
+        val deletedIds = mutableListOf<Long>()
+        val failedNames = mutableListOf<String>()
+        val resolver = appContext.contentResolver
+        songsToDelete.forEach { song ->
+            var deleted = false
+            try {
+                deleted = File(song.path).delete()
+            } catch (_: Exception) {}
+            if (!deleted) {
+                try {
+                    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+                    deleted = resolver.delete(uri, null, null) > 0
+                } catch (_: Exception) {}
+            }
+            if (!deleted) {
+                try {
+                    val selection = "${MediaStore.Audio.Media.DATA} = ?"
+                    deleted = resolver.delete(
+                        MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                        selection,
+                        arrayOf(song.path),
+                    ) > 0
+                } catch (_: Exception) {}
+            }
+            if (deleted) deletedIds.add(song.id) else failedNames.add(File(song.path).name)
+        }
+        return DuplicateDeleteResult(deletedIds, failedNames)
     }
 }

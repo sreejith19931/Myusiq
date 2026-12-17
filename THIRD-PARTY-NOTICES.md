@@ -2,7 +2,7 @@
 
 Myusiq is free and open-source software licensed under the **MIT License**. See [`LICENSE`](LICENSE).
 
-This file lists the third-party components used by the Android phone app, the Wear OS app and the shared module, plus the fonts and native libraries bundled with them. It was verified on **16 December 2026** against:
+This file lists the third-party components used by the Android phone app, the Wear OS app and the shared module, plus the fonts and native libraries bundled with them. It was verified on **17 December 2026** against:
 
 - `gradle/libs.versions.toml`, `app/build.gradle.kts`, `shared/build.gradle.kts` and `wear/build.gradle.kts`
 - the published Maven POMs for the declared versions
@@ -50,6 +50,8 @@ These are the runtime dependencies declared by `app`, `shared` and `wear`. The "
 | `androidx.sqlite:sqlite-bundled` | 2.5.0 | shared | The Android Open Source Project | Apache-2.0 (bundles SQLite 3.46.0, public domain) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), [SQLite](https://www.sqlite.org/copyright.html) |
 | `androidx.wear.compose:compose-foundation` | 1.7.0 | wear | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | `androidx.wear.compose:compose-material3` | 1.7.0 | wear | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| `androidx.wear.tiles:tiles` | 1.4.1 | wear | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| `androidx.wear.watchface:watchface-complications-data-source` | 1.2.1 | wear | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | `com.google.android.material:material` | 1.14.0 | app | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.9.0 | app | JetBrains s.r.o. and contributors | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | `com.squareup.okhttp3:okhttp` | 4.12.0 | app | Square, Inc. | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
@@ -110,6 +112,10 @@ These components are pulled in by the dependencies above and are part of the run
 | Google Data Transport (`transport-api` 3.0.0; `transport-runtime` 3.1.3; `transport-backend-cct` 3.1.3) | 3.0.0 / 3.1.3 | Google LLC | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | Firebase Encoders (`firebase-encoders` 17.0.0, `firebase-encoders-json` 18.0.0, `firebase-encoders-proto` 16.0.0) | 17.0.0 / 18.0.0 / 16.0.0 | Google LLC | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
 | Glide helper modules (`gifdecoder`, `disklrucache`, `annotations`) | 5.0.9 | Google, Inc. and contributors | BSD-2-Clause for the main library; Apache-2.0 and MIT for bundled parts | [Glide LICENSE](https://github.com/bumptech/glide/blob/master/LICENSE) |
+| AndroidX Wear Tiles and ProtoLayout (`tiles-proto`, `protolayout`, `protolayout-expression`, `protolayout-expression-pipeline`, `protolayout-external-protobuf`, `protolayout-proto`) | 1.4.1 / 1.2.1 | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| AndroidX Wear Watchface (`watchface-complications`, `watchface-complications-data`) | 1.2.1 | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| AndroidX Concurrent Futures and Preference (`concurrent-futures`, `preference`) | 1.1.0 | The Android Open Source Project | Apache-2.0 | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) |
+| Protocol Buffers (`com.google.protobuf:protobuf-java`) | 3.25.5 | Google LLC | BSD-3-Clause | [Protocol Buffers license](https://github.com/protocolbuffers/protobuf/blob/main/LICENSE) |
 
 The Gradle/POM graph also includes further AndroidX modules that are part of the same families above (for example `androidx.arch.core`, `androidx.customview`, `androidx.drawerlayout`, `androidx.emoji2`, `androidx.exifinterface`, `androidx.fragment`, `androidx.graphics`, `androidx.savedstate`, `androidx.startup`, `androidx.tracing`, `androidx.transition`, `androidx.vectordrawable`, `androidx.versionedparcelable`, `androidx.viewpager`, `androidx.viewpager2` and `androidx.window`). All are licensed under **Apache-2.0** with copyright held by **The Android Open Source Project**, with the license text at <https://www.apache.org/licenses/LICENSE-2.0>.
 
@@ -117,10 +123,10 @@ The Gradle/POM graph also includes further AndroidX modules that are part of the
 
 These items were checked and are **not** part of the current runtime build:
 
-- **Coil 2.6.0** — present in `gradle/libs.versions.toml` but not declared by any module on `main`; not in the APK. If used later: Apache-2.0, <https://github.com/coil-kt/coil/blob/main/LICENSE>.
-- **jsoup 1.23.2** — present in the version catalog and in the older v1.9.1 APK (`META-INF/jsoup/LICENSE`), but no longer declared on `main`; not in the current build. If you ship the older v1.9.1 APK, jsoup is MIT-licensed: <https://jsoup.org/license>.
-- **androidx.media 1.8.0** — catalog entry only on `main`; not declared in `app/build.gradle.kts`. Apache-2.0, AOSP.
-- **androidx.compose.ui:ui-graphics 1.11.3** — catalog entry only on `main`; Compose UI graphics 1.10.0 is still brought in transitively and is covered in the table above. Apache-2.0, AOSP.
+- **Coil 2.6.0** — removed from `gradle/libs.versions.toml`; not declared by any module and not in the current APK. If used later: Apache-2.0, <https://github.com/coil-kt/coil/blob/main/LICENSE>.
+- **jsoup 1.23.2** — removed from the version catalog and not declared on `main`, but still present in the older v1.9.1 APK (`META-INF/jsoup/LICENSE`). If you ship the older v1.9.1 APK, jsoup is MIT-licensed: <https://jsoup.org/license>.
+- **androidx.media 1.8.0** — removed from the catalog; not declared by any module. Apache-2.0, AOSP.
+- **androidx.compose.ui:ui-graphics** — removed from the catalog as a direct entry; Compose UI graphics 1.10.0 is still brought in transitively and is covered in the table above. Apache-2.0, AOSP.
 - **androidx.room:room-compiler 2.8.4** — KSP annotation processor used only at build time, not shipped in the APK. Apache-2.0, AOSP.
 - **FFmpeg, libmp3lame, libvorbis, Lottie, MPAndroidChart or another chart library, and any other native audio library** — not declared and not present in the inspected APK. Playback uses Media3/ExoPlayer and platform codecs.
 - **Test-only and build-only dependencies** — JUnit 4.13.2, AndroidX Test/Espresso, MockK, Turbine, kotlinx-coroutines-test, sqlite-jdbc, WorkManager testing, AndroidX arch core testing, the Room compiler and Gradle plugins (Android Gradle Plugin, Kotlin, KSP, Room plugin, Compose compiler) are not packaged in the app and are not part of this notice.

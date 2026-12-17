@@ -177,7 +177,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val mode = sharedPreferences.getString("cached_theme_mode", "system") ?: "system"
+        val mode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this)
         if (mode == "system") recreate()
     }
 
@@ -189,12 +189,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        sharedPreferences = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        sharedPreferences = com.music.myusiq.utils.MyusiqPrefs.get(this)
 
         // Apply cached theme settings synchronously from SharedPreferences before super.onCreate()
-        val cachedMode = sharedPreferences.getString("cached_theme_mode", "system") ?: "system"
-        val cachedStyle = sharedPreferences.getString("cached_color_style", "system_colors") ?: "system_colors"
-        val cachedFont = sharedPreferences.getBoolean("cached_use_custom_font", true)
+        val cachedMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this)
+        val cachedStyle = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this)
+        val cachedFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this)
         
         when (cachedMode) {
             "light" -> AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_NO)
@@ -228,11 +228,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 themeSettingsManager.colorStyleFlow,
                 themeSettingsManager.useCustomFontFlow
             ) { m, s, f -> Triple(m, s, f) }.collect { (m, s, f) ->
-                sharedPreferences.edit()
-                    .putString("cached_theme_mode", m)
-                    .putString("cached_color_style", s)
-                    .putBoolean("cached_use_custom_font", f)
-                    .apply()
+                com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(this@MainActivity, m)
+                com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(this@MainActivity, s)
+                com.music.myusiq.utils.MyusiqPrefs.setCachedUseCustomFont(this@MainActivity, f)
             }
         }
         // The bars follow the surface that is painted, not the phone mode:
@@ -454,6 +452,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onStart() {
         super.onStart()
         refreshMiniPlayerTint()
+        viewModel.setUiVisible(true)
+    }
+
+    override fun onStop() {
+        viewModel.setUiVisible(false)
+        super.onStop()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -637,7 +641,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             updatePeekHeight()
         }
 
-        val savedTab = sharedPreferences.getInt("last_tab", R.id.dest_tracks)
+        val savedTab = com.music.myusiq.utils.MyusiqPrefs.lastTab(this, R.id.dest_tracks)
         val validTab = if (bottomNavigationView.menu.findItem(savedTab) != null) savedTab else R.id.dest_tracks
         bottomNavigationView.selectedItemId = validTab
         navigationRail?.selectedItemId = validTab
@@ -672,8 +676,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     private fun navigateToTab(id: Int, initial: Boolean = false) {
-        val currentTab = sharedPreferences.getInt("last_tab", R.id.dest_tracks)
-        sharedPreferences.edit { putInt("last_tab", id) }
+        val currentTab = com.music.myusiq.utils.MyusiqPrefs.lastTab(this, R.id.dest_tracks)
+        com.music.myusiq.utils.MyusiqPrefs.setLastTab(this, id)
         
         supportFragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
 
@@ -1011,7 +1015,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_ACCELEROMETER) return
         
-        val isEnabled = sharedPreferences.getBoolean("shake_to_shuffle", false)
+        val isEnabled = com.music.myusiq.utils.MyusiqPrefs.isShakeToShuffleEnabled(this)
         if (!isEnabled) return
 
         val g = sqrt((event.values[0] * event.values[0] + event.values[1] * event.values[1] + event.values[2] * event.values[2]).toDouble()) / 9.8

@@ -34,6 +34,8 @@ class VisualizerStudioBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         visualizerView = view.findViewById(R.id.visualizerView)
+        visualizerView.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        visualizerView.contentDescription = getString(R.string.a11y_visualizer_preview)
         btnClose = view.findViewById(R.id.btnClose)
 
         val chipSpectrum = view.findViewById<Chip>(R.id.chipSpectrum)

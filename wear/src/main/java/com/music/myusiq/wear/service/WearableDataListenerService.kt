@@ -25,22 +25,45 @@ class WearableDataListenerService : WearableListenerService() {
                 try {
                     val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
                     val asset = dataMap.getAsset("apkAsset")
-                    if (asset != null) {
-                        val fdTask = Wearable.getDataClient(this).getFdForAsset(asset)
-                        val fd = Tasks.await(fdTask)
-                        val cacheFile = File(cacheDir, "myusiq_wear_update.apk")
-
-                        fd.inputStream.use { input ->
-                            cacheFile.outputStream().use { output ->
-                                input.copyTo(output)
-                            }
-                        }
-
-                        if (cacheFile.exists() && cacheFile.length() > 0) {
-                            Log.d("WearDataListener", "Received Wear APK update file (${cacheFile.length()} bytes)")
-                            showUpdateNotificationAndPrompt(cacheFile)
+                    val expectedSize = dataMap.getLong("apkSize", -1L)
+                    val expectedSha = dataMap.getString("apkSha256")
+                    if (asset == null) continue
+                    if (expectedSize <= 0L || !WearApkVerifier.isDigest(expectedSha)) {
+                        // A file without a size and hash cannot be checked, so
+                        // it is not offered for install.
+                        Log.w("WearDataListener", "Ignored a Wear update without apkSize/apkSha256")
+                        continue
+                    }
+                    val fdTask = Wearable.getDataClient(this).getFdForAsset(asset)
+                    val fd = Tasks.await(fdTask)
+                    val tempFile = File(cacheDir, "myusiq_wear_update.tmp")
+                    val cacheFile = File(cacheDir, "myusiq_wear_update.apk")
+                    fd.inputStream.use { input ->
+                        tempFile.outputStream().use { output ->
+                            input.copyTo(output)
                         }
                     }
+
+                    // Check the bytes that arrived before the file can be
+                    // offered: a short or changed download is removed.
+                    val actualSize = tempFile.length()
+                    val actualHash = WearApkVerifier.sha256Hex(tempFile)
+                    val ok = WearApkVerifier.verify(expectedSize, expectedSha, actualSize, actualHash)
+                    if (!ok) {
+                        Log.w(
+                            "WearDataListener",
+                            "Rejected Wear update: size $actualSize (expected $expectedSize), sha $actualHash",
+                        )
+                        tempFile.delete()
+                        continue
+                    }
+                    if (cacheFile.exists()) cacheFile.delete()
+                    if (!tempFile.renameTo(cacheFile)) {
+                        tempFile.copyTo(cacheFile, overwrite = true)
+                        tempFile.delete()
+                    }
+
+                    showUpdateNotification(cacheFile, expectedSize, expectedSha!!.trim().lowercase())
                 } catch (e: Exception) {
                     Log.e("WearDataListener", "Error receiving Wear APK update asset", e)
                 }
@@ -48,16 +71,16 @@ class WearableDataListenerService : WearableListenerService() {
         }
     }
 
-    private fun showUpdateNotificationAndPrompt(cacheFile: File) {
+    /**
+     * Background activity starts are blocked on Android 10+, so the update is
+     * offered only through a notification the user taps.
+     */
+    private fun showUpdateNotification(cacheFile: File, expectedSize: Long, expectedSha256: String) {
         val intent = Intent(this, WearUpdatePromptActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("apk_path", cacheFile.absolutePath)
-        }
-
-        try {
-            startActivity(intent)
-        } catch (e: Exception) {
-            Log.w("WearDataListener", "Direct activity start failed or restricted, using notification", e)
+            putExtra("apk_size", expectedSize)
+            putExtra("apk_sha256", expectedSha256)
         }
 
         val pendingIntent = PendingIntent.getActivity(

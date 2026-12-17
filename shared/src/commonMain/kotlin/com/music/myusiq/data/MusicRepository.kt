@@ -25,17 +25,14 @@ class MusicRepository(
     suspend fun getSongs(filterShortAudio: Boolean): List<Song> = withContext(Dispatchers.Default) {
         val rawSongs = musicScanner.scanAllSongs()
         val blacklistedPaths = musicScanner.getBlacklistedFolderPaths().asSequence().map { PlatformUtils.normalizePath(it).lowercase() }.toSet()
-        val allowedPaths = musicScanner.getAllowedFolderUris()
-        
-        val effectiveAllowedPaths = if (allowedPaths.isNotEmpty() && rawSongs.none { raw ->
-            val normPathLower = PlatformUtils.normalizePath(raw.path).lowercase()
-            allowedPaths.any { PathMatch.isUnder(normPathLower, it) }
-        }) {
-            emptySet()
-        } else {
-            allowedPaths
-        }
-        
+        // Keep the whitelist exactly as the user set it. It used to be replaced
+        // with an empty set whenever no scanned song matched, which showed the
+        // whole device library when the chosen folder was empty or unmounted.
+        val effectiveAllowedPaths = musicScanner.getAllowedFolderUris().asSequence()
+            .map { PlatformUtils.normalizePath(it).lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+
         val overrides = songDao.getAllOverrides().associateBy { PlatformUtils.normalizePath(it.path).lowercase() }
 
         // A whitelist entry is explicit user intent, so a stale/auto-seeded
@@ -99,18 +96,14 @@ class MusicRepository(
         // (stored entries keep discovered-path casing, e.g. "Music" vs "music").
         val blacklistedPaths = musicScanner.getBlacklistedFolderPaths()
             .asSequence()
-            .map { it.trimEnd('/').lowercase() }
+            .map { PlatformUtils.normalizePath(it).trimEnd('/').lowercase() }
             .toSet()
-        val allowedPaths = musicScanner.getAllowedFolderUris()
-
-        val effectiveAllowedPaths = if (allowedPaths.isNotEmpty() && songs.none { song ->
-            val normPathLower = PlatformUtils.normalizePath(song.path).lowercase()
-            allowedPaths.any { PathMatch.isUnder(normPathLower, it) }
-        }) {
-            emptySet()
-        } else {
-            allowedPaths
-        }
+        // No silent widening: a set whitelist that matches nothing means the
+        // folders are marked not included, not that every folder is shown.
+        val effectiveAllowedPaths = musicScanner.getAllowedFolderUris().asSequence()
+            .map { PlatformUtils.normalizePath(it).lowercase() }
+            .filter { it.isNotEmpty() }
+            .toSet()
 
         val folderMap = mutableMapOf<String, Int>()
         songs.forEach { song ->
@@ -226,6 +219,6 @@ class MusicRepository(
     fun isPathInAllowedFolders(path: String, allowedUris: Set<String>): Boolean {
         if (allowedUris.isEmpty()) return true
         val normalizedPath = PlatformUtils.normalizePath(path).lowercase()
-        return allowedUris.any { PathMatch.isUnder(normalizedPath, it) }
+        return allowedUris.any { PathMatch.isUnder(normalizedPath, it.lowercase()) }
     }
 }

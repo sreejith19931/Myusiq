@@ -26,29 +26,27 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
             setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
         }
 
-        val sharedPreferences = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-
         view.findViewById<View>(R.id.rowRescanLibrary).setOnClickListener {
             viewModel.forceScanMediaLibrary(requireContext())
-            Toast.makeText(requireContext(), "Indexing storage & scanning music library...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), getString(R.string.i18n_rescan_started), Toast.LENGTH_SHORT).show()
         }
 
         view.findViewById<View>(R.id.rowResetFolderRestrictions)?.setOnClickListener {
             com.music.myusiq.utils.FolderPreferences(requireContext()).clearAllowedFolderUris()
             viewModel.forceScanMediaLibrary(requireContext())
-            Toast.makeText(requireContext(), "Cleared folder restrictions. Scanning all device music...", Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext(), getString(R.string.i18n_folder_restrictions_cleared), Toast.LENGTH_SHORT).show()
         }
 
         val switchFilter = view.findViewById<MaterialSwitch>(R.id.switchFilterShort)
-        switchFilter.isChecked = sharedPreferences.getBoolean("filter_short_audio", true)
+        switchFilter.isChecked = com.music.myusiq.utils.MyusiqPrefs.isFilterShortAudioEnabled(requireContext())
         switchFilter.setOnCheckedChangeListener { _, isChecked ->
-            sharedPreferences.edit { putBoolean("filter_short_audio", isChecked) }
-            Toast.makeText(requireContext(), "Rescan library to apply", Toast.LENGTH_SHORT).show()
+            com.music.myusiq.utils.MyusiqPrefs.setFilterShortAudioEnabled(requireContext(), isChecked)
+            Toast.makeText(requireContext(), getString(R.string.i18n_rescan_to_apply), Toast.LENGTH_SHORT).show()
         }
 
         val switchAutoImprove = view.findViewById<MaterialSwitch>(R.id.switchAutoImprove)
-        val isAutoImproveEnabled = sharedPreferences.getBoolean("auto_improve_metadata", false) ||
-                sharedPreferences.getBoolean("background_auto_scan", false)
+        val isAutoImproveEnabled = com.music.myusiq.utils.MyusiqPrefs
+            .isAutoImproveOrBackgroundScanEnabled(requireContext())
         switchAutoImprove.isChecked = isAutoImproveEnabled
 
         fun launchJanitorAutoFixIfUnfixedExist() {
@@ -80,10 +78,10 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
         }
 
         switchAutoImprove.setOnCheckedChangeListener { _, isChecked ->
-            sharedPreferences.edit {
-                putBoolean("auto_improve_metadata", isChecked)
-                putBoolean("background_auto_scan", isChecked)
-            }
+            com.music.myusiq.utils.MyusiqPrefs
+                .setAutoImproveMetadataEnabled(requireContext(), isChecked)
+            com.music.myusiq.utils.MyusiqPrefs
+                .setBackgroundAutoScanEnabled(requireContext(), isChecked)
             val ctx = requireContext().applicationContext
             if (isChecked) {
                 val constraints = androidx.work.Constraints.Builder()
@@ -98,11 +96,11 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
                     androidx.work.ExistingPeriodicWorkPolicy.KEEP,
                     request
                 )
-                Toast.makeText(requireContext(), "Auto-Improve Metadata enabled (runs on Wi-Fi & Charging)", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), getString(R.string.i18n_auto_improve_enabled), Toast.LENGTH_SHORT).show()
                 launchJanitorAutoFixIfUnfixedExist()
             } else {
                 androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("JanitorBackgroundScan")
-                Toast.makeText(requireContext(), "Auto-Improve Metadata disabled", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), getString(R.string.i18n_auto_improve_disabled), Toast.LENGTH_SHORT).show()
             }
         }
 

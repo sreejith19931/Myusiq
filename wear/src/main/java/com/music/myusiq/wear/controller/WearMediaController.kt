@@ -27,6 +27,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import com.music.myusiq.shared.WearCapabilities
+import com.music.myusiq.wear.surface.WearNowPlayingSnapshot
+import com.music.myusiq.wear.surface.WearStateCache
+import com.music.myusiq.wear.surface.WearSurfaceUpdater
 import java.util.concurrent.TimeUnit
 
 /** One playback state as the watch shows it. Empty input keeps the empty screen. */
@@ -162,6 +165,9 @@ class WearMediaController(private val context: Context) {
     }
 
     private fun processStateDataMap(dataMap: DataMap) {
+        // The phone sends the queue only when it changes. When the keys are
+        // absent, keep the queue already on the watch instead of clearing it.
+        val hasQueue = dataMap.containsKey("queueTitles")
         val state = WearStateParser.parse(
             isPlaying = dataMap.getBoolean("isPlaying"),
             title = dataMap.getString("title"),
@@ -181,6 +187,15 @@ class WearMediaController(private val context: Context) {
         _isPlaying.value = playing
         _currentTitle.value = title
         _currentArtist.value = artist
+        // Keep the small cache the tile and the complication read, and ask
+        // the system to repaint both surfaces when the state changed.
+        runCatching {
+            WearStateCache.save(
+                context,
+                WearNowPlayingSnapshot(isPlaying = playing, title = title, artist = artist),
+            )
+            WearSurfaceUpdater.requestRefresh(context)
+        }
         _currentIndex.value = dataMap.getInt("currentIndex", -1)
         _durationMs.value = dataMap.getLong("duration", 0L)
         positionTracker.update(
@@ -191,22 +206,24 @@ class WearMediaController(private val context: Context) {
         )
         restartPositionTicker(playing)
 
-        val items = mutableListOf<MediaItem>()
-        for (i in state.queueTitles.indices) {
-            val t = state.queueTitles[i]
-            val a = state.queueArtists[i]
-            val item = MediaItem.Builder()
-                .setMediaId("item_$i")
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(t)
-                        .setArtist(a)
-                        .build()
-                )
-                .build()
-            items.add(item)
+        if (hasQueue) {
+            val items = mutableListOf<MediaItem>()
+            for (i in state.queueTitles.indices) {
+                val t = state.queueTitles[i]
+                val a = state.queueArtists[i]
+                val item = MediaItem.Builder()
+                    .setMediaId("item_$i")
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(t)
+                            .setArtist(a)
+                            .build()
+                    )
+                    .build()
+                items.add(item)
+            }
+            _queueItems.value = items
         }
-        _queueItems.value = items
 
         val asset = dataMap.getAsset("artwork")
         when (WearArtworkPolicy.action(asset != null, trackChanged, _artwork.value != null)) {

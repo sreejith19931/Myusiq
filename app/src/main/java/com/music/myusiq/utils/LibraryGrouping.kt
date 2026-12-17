@@ -80,10 +80,20 @@ object LibraryGrouping {
         return result
     }
 
-    /** Title order inside a section, flipped when the arrow points down. */
+    /**
+     * Order inside a section: title (case-insensitive), then artist, then path,
+     * then id. The extra keys make the order deterministic when two tracks in
+     * an album share a title, so a rescan does not shuffle them. The arrow
+     * flips the whole list.
+     */
     private fun ordered(songs: List<Song>, descending: Boolean): List<Song> {
-        val byTitle = songs.sortedBy { it.title.lowercase(Locale.ROOT) }
-        return if (descending) byTitle.reversed() else byTitle
+        val base = songs.sortedWith(
+            compareBy<Song> { it.title.lowercase(Locale.ROOT) }
+                .thenBy { it.artist.lowercase(Locale.ROOT) }
+                .thenBy { it.path.lowercase(Locale.ROOT) }
+                .thenBy { it.id }
+        )
+        return if (descending) base.reversed() else base
     }
 
     /** Grouping key for one song; an empty string means "no value". */

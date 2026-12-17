@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- I15: permission transparency (in-app reasons, no new permissions) -->
+    <string name="a11y_permission_reasons_button">Why these permissions?</string>
+    <string name="a11y_permission_reasons_title">Why Myusiq asks</string>
+    <string name="a11y_perm_media_reason">Reads the music files you choose so Myusiq can build your library. On Android 8 to 10 it also lets tag edits and duplicate deletes write to your music files.</string>
+    <string name="a11y_perm_notif_reason">Shows playback controls in the notification shade and lets playback keep running in the background.</string>
+    <string name="a11y_perm_bt_reason">Connects to Bluetooth headphones and speakers, resumes or pauses when they connect or unplug, and reads track info for Bluetooth controls.</string>
+    <string name="a11y_perm_mic_title">Microphone</string>
+    <string name="a11y_perm_mic_reason">Used only by the real-time visualizer to read the current audio session. Myusiq never records or saves sound.</string>
+    <string name="a11y_perm_write_settings_title">Change system settings</string>
+    <string name="a11y_perm_write_settings_reason">Used only when you choose Set as ringtone. It changes the ringtone you pick and nothing else.</string>
+    <string name="a11y_perm_other_note">Myusiq does not ask for location, contacts, calendar or camera access. Core playback and library work without an account or network.</string>
+
+    <!-- I15: custom controls and sliders -->
+    <string name="a11y_seek_bar">Playback position</string>
+    <string name="a11y_eq_spectrum">Equalizer spectrum and response</string>
+    <string name="a11y_eq_spectrum_on">Equalizer spectrum, enabled</string>
+    <string name="a11y_eq_spectrum_off">Equalizer spectrum, off</string>
+    <string name="a11y_peq_response">Parametric equalizer response curve</string>
+    <string name="a11y_peq_response_on">Parametric equalizer response curve, %1$d bands, preamp %2$s dB</string>
+    <string name="a11y_eq_band_slider">Equalizer band level</string>
+    <string name="a11y_eq_band">%1$s, %2$s</string>
+    <string name="a11y_slider_value">%1$s, %2$s</string>
+    <string name="a11y_bass_boost_slider">Bass boost</string>
+    <string name="a11y_virtualizer_slider">Virtualizer strength</string>
+    <string name="a11y_peq_preamp">Preamp gain</string>
+    <string name="a11y_peq_gain">Gain</string>
+    <string name="a11y_peq_q">Q factor</string>
+    <string name="a11y_visualizer_preview">Audio visualizer preview</string>
+</resources>

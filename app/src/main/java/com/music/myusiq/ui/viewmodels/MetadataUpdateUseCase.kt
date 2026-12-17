@@ -193,9 +193,9 @@ class MetadataUpdateUseCase(
                             } catch (_: Exception) {}
                         }
                         
-                        FileTagEditor.embedLyrics(File(newFilePath), lyricsText)
+                        FileTagEditor.embedLyrics(context, File(newFilePath), lyricsText)
                         if (data.path != newFilePath) {
-                            FileTagEditor.embedLyrics(File(data.path), lyricsText)
+                            FileTagEditor.embedLyrics(context, File(data.path), lyricsText)
                         }
                     }
 
@@ -222,7 +222,7 @@ class MetadataUpdateUseCase(
                                                 migrated.writeText(lyricsText)
                                                 LyricsFileRegistry.forApp(context).record(migrated.absolutePath)
                                             }
-                                            FileTagEditor.embedLyrics(File(newFilePath), lyricsText)
+                                            FileTagEditor.embedLyrics(context, File(newFilePath), lyricsText)
                                         } catch (_: Exception) {}
                                         try {
                                             if (!oldLrc.delete()) oldLrc.writeText("")
@@ -452,13 +452,13 @@ class MetadataUpdateUseCase(
     private val processedAutoImproveTrackIds = java.util.Collections.synchronizedSet(HashSet<Long>())
 
     fun startAutoMetadataImprovement(listener: MetadataUpdateListener) {
-        val prefs = application.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("auto_improve_metadata", false)) return
+        if (!com.music.myusiq.utils.MyusiqPrefs.isAutoImproveMetadataEnabled(application)) return
         
         scope.launch(Dispatchers.IO) {
             val currentPlayingId = listener.getCurrentPlayingSong()?.id
             val originalTrackList = listener.getOriginalTrackList()
-            val initialScanDone = prefs.getBoolean("janitor_initial_scan_done", false)
+            val initialScanDone = com.music.myusiq.utils.MyusiqPrefs
+                .isJanitorInitialScanDone(application)
 
             val toImprove = originalTrackList.asSequence().filter { song ->
                 val needsCheck = if (!initialScanDone) {
@@ -499,7 +499,7 @@ class MetadataUpdateUseCase(
                 }
                 delay(2000.milliseconds)
             }
-            prefs.edit().putBoolean("janitor_initial_scan_done", true).apply()
+            com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(application)
         }
     }
 

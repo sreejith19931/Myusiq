@@ -37,6 +37,12 @@ import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.domain.models.Song
 import com.music.myusiq.domain.usecase.MoodClassifier
 import com.music.myusiq.utils.fetchTrackDetailedInfo
+import com.music.myusiq.MainApplication
+import com.music.myusiq.service.SeriesResumePlanner
+import com.music.myusiq.utils.rating.RatingRules
+import com.music.myusiq.utils.rating.TrackRatingStore
+import kotlinx.coroutines.delay
+import java.util.Locale
 
 class TrackInfoBottomSheet : BottomSheetDialogFragment() {
     private val viewModel: PlaybackViewModel by activityViewModels()
@@ -127,6 +133,9 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                 addPropertyRow(container, getString(R.string.track_info_duration), details.duration)
                 addPropertyRow(container, getString(R.string.track_info_size), details.size)
                 addPropertyRow(container, getString(R.string.track_info_path), details.path)
+
+                addRatingSection(container, song)
+                addBookmarksSection(container, song)
 
                 btnEdit.setOnClickListener {
                     displayEditTagsDialog(song)
@@ -332,6 +341,173 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
     private fun selectAll(field: View) {
         val editText = field as? android.widget.EditText ?: return
         editText.post { editText.setSelection(0, editText.text?.length ?: 0) }
+    }
+
+    /** Local 0..5 star rating, stored offline by track path. */
+    private fun addRatingSection(parent: LinearLayout, song: Song) {
+        val context = parent.context
+        val section = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 8, 0, 8)
+        }
+        val label = TextView(context).apply {
+            text = context.getString(R.string.rating_label)
+            textSize = 12f
+            setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF757575.toInt()))
+        }
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val stars = ArrayList<TextView>()
+        var current = TrackRatingStore.ratingFor(context, song.path)
+        fun refreshStars() {
+            stars.forEachIndexed { index, star ->
+                star.text = if (index < current) "\u2605" else "\u2606"
+                star.setTextColor(
+                    MaterialColors.getColor(
+                        context,
+                        if (index < current) androidx.appcompat.R.attr.colorPrimary
+                        else com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        0xFF757575.toInt(),
+                    )
+                )
+            }
+        }
+        for (i in 1..RatingRules.MAX_STARS) {
+            val star = TextView(context).apply {
+                textSize = 26f
+                setPadding(10, 0, 10, 0)
+                contentDescription = context.getString(R.string.rating_star_cd, i)
+                setOnClickListener {
+                    current = TrackRatingStore.setRating(
+                        context,
+                        song.path,
+                        if (current == i) 0 else i,
+                    )
+                    refreshStars()
+                    Toast.makeText(context, context.getString(R.string.rating_set, current), Toast.LENGTH_SHORT).show()
+                }
+            }
+            stars.add(star)
+            row.addView(star)
+        }
+        refreshStars()
+        section.addView(label)
+        section.addView(row)
+        parent.addView(section)
+    }
+
+    /** Per-track bookmarks and resume-series entry for audiobooks and podcasts. */
+    private fun addBookmarksSection(parent: LinearLayout, song: Song) {
+        val context = parent.context
+        val appContext = context.applicationContext
+        val persistence = (appContext as MainApplication).playbackPersistence
+        val section = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 8, 0, 8)
+        }
+        val label = TextView(context).apply {
+            text = context.getString(R.string.bookmark_section)
+            textSize = 12f
+            setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, 0xFF757575.toInt()))
+        }
+
+        fun formatPosition(ms: Long): String {
+            val totalSeconds = (ms / 1000L).toInt().coerceAtLeast(0)
+            val h = totalSeconds / 3600
+            val m = (totalSeconds % 3600) / 60
+            val s = totalSeconds % 60
+            return if (h > 0) String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+            else String.format(Locale.US, "%d:%02d", m, s)
+        }
+
+        fun refresh() {
+            viewLifecycleOwner.lifecycleScope.launch {
+                val marks = withContext(Dispatchers.IO) { persistence.bookmarksFor(song.path) }
+                val positions = withContext(Dispatchers.IO) { persistence.getResumePositions() }
+                if (!isAdded) return@launch
+                section.removeAllViews()
+                section.addView(label)
+                val isCurrent = viewModel.currentPlayingSong.value?.id == song.id
+
+                if (isCurrent) {
+                    val addButton = MaterialButton(
+                        context,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = context.getString(R.string.bookmark_add)
+                        setOnClickListener {
+                            val pos = viewModel.currentPosition.value.toLong()
+                            if (pos > 0L) {
+                                viewLifecycleOwner.lifecycleScope.launch {
+                                    withContext(Dispatchers.IO) { persistence.addBookmark(song.path, pos) }
+                                    if (!isAdded) return@launch
+                                    Toast.makeText(context, context.getString(R.string.bookmark_added), Toast.LENGTH_SHORT).show()
+                                    refresh()
+                                }
+                            }
+                        }
+                    }
+                    section.addView(addButton)
+                }
+
+                marks.forEach { mark ->
+                    val row = TextView(context).apply {
+                        textSize = 15f
+                        setPadding(0, 14, 0, 14)
+                        text = if (isCurrent) {
+                            context.getString(R.string.bookmark_jump, formatPosition(mark.positionMs))
+                        } else {
+                            formatPosition(mark.positionMs)
+                        }
+                        if (isCurrent) {
+                            setOnClickListener { viewModel.seekTo(mark.positionMs.toInt()) }
+                        }
+                        setOnLongClickListener {
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                withContext(Dispatchers.IO) { persistence.removeBookmark(song.path, mark.positionMs) }
+                                if (!isAdded) return@launch
+                                Toast.makeText(context, context.getString(R.string.bookmark_remove), Toast.LENGTH_SHORT).show()
+                                refresh()
+                            }
+                            true
+                        }
+                    }
+                    section.addView(row)
+                }
+
+                // Resume series: the last chapter of a multi-file album with a
+                // saved spot is where the listener stopped.
+                val series = viewModel.songsLibrary.value
+                    .filter { it.albumId != 0L && it.albumId == song.albumId }
+                    .sortedBy { it.path }
+                val resume = SeriesResumePlanner.next(
+                    series,
+                    positions,
+                    normalize = { path ->
+                        runCatching { com.music.myusiq.utils.PlatformUtils.normalizePath(path) }.getOrDefault(path)
+                    },
+                )
+                if (resume != null) {
+                    val resumeButton = MaterialButton(
+                        context,
+                        null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle,
+                    ).apply {
+                        text = context.getString(R.string.series_resume, formatPosition(resume.positionMs))
+                        setOnClickListener {
+                            viewModel.playSong(series, resume.songIndex)
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                delay(800)
+                                viewModel.seekTo(resume.positionMs.toInt())
+                            }
+                        }
+                    }
+                    section.addView(resumeButton)
+                }
+            }
+        }
+        parent.addView(section)
+        refresh()
     }
 
     private fun addPropertyRow(parent: LinearLayout, label: String, value: String) {

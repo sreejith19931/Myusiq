@@ -36,7 +36,7 @@ class RecapAdapter(private val tracks: List<TopTrack>) : RecyclerView.Adapter<Re
         holder.tvRank.text = (position + 1).toString()
         holder.tvTrackTitle.text = track.title
         holder.tvTrackArtist.text = track.artist
-        holder.tvPlayCount.text = "${track.playCount} plays"
+        holder.tvPlayCount.text = holder.tvPlayCount.context.getString(R.string.i18n_recap_plays, track.playCount)
 
         val songIdLong = track.songId.toLongOrNull() ?: 0L
         if (songIdLong != 0L) {

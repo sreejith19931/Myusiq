@@ -14,6 +14,7 @@ import com.music.myusiq.R
 import com.music.myusiq.data.MusicScanner
 import com.music.myusiq.data.RawSong
 import com.music.myusiq.utils.FolderPreferences
+import com.music.myusiq.utils.PathNormalizer
 import com.music.myusiq.utils.PlatformUtils
 import com.music.myusiq.utils.YearParser
 import kotlinx.coroutines.Dispatchers
@@ -199,10 +200,13 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
             .map { PlatformUtils.normalizePath(it.path).lowercase() }
             .toMutableSet()
 
-        // Targeted file walk, only for folders MediaStore knows nothing
-        // about: selected document trees and removable volumes often hold
-        // audio that the media database does not index. Walking a folder
-        // MediaStore already covered doubled the scan time and found nothing.
+        // Targeted file walk for folders MediaStore may not cover fully:
+        // newly copied files in Music/ or Download/ are not indexed at once,
+        // and selected document trees or removable volumes often hold audio
+        // the media database never sees. The walk skips a file that MediaStore
+        // already returned (per file, not per folder): the old per-folder skip
+        // hid every unindexed file in a folder that had at least one indexed
+        // song.
         try {
             val storageRoots = mutableListOf<java.io.File>()
 
@@ -234,11 +238,12 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                 }
             }
 
-            for (root in storageRoots.distinct()) {
-                val rootPrefix = PlatformUtils.normalizePath(root.absolutePath).lowercase().trimEnd('/') + "/"
-                // Skip the walk when MediaStore already returned this folder.
-                if (scannedPaths.any { it.startsWith(rootPrefix) }) continue
-
+            // Broader roots first, so an allowed tree that contains Music/ or
+            // Download/ is walked once and the nested default roots are skipped.
+            val rootsToWalk = ScanWalkPolicy.planRoots(storageRoots) { path ->
+                PlatformUtils.normalizePath(path).lowercase().trimEnd('/')
+            }
+            for (root in rootsToWalk) {
                 root.walkTopDown()
                     .onEnter { dir ->
                         val name = dir.name
@@ -250,9 +255,11 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                         try {
                             if (file.isFile && file.length() > 0 && file.extension.lowercase() in AUDIO_EXTENSIONS) {
                                 val normPath = PlatformUtils.normalizePath(file.absolutePath)
-                                if (normPath.lowercase() !in scannedPaths) {
+                                if (ScanWalkPolicy.isNewFile(normPath, scannedPaths)) {
                                     scannedPaths.add(normPath.lowercase())
-                                    val songId = kotlin.math.abs(file.absolutePath.hashCode().toLong())
+                                    // Same id rule as PlaylistTrackResolver: hash the
+                                    // normalised path so aliases match.
+                                    val songId = PathNormalizer.canonicalId(normPath)
                                     val title = ScanTitles.resolve(null, file.name, normPath)
 
                                     val raw = RawSong(
@@ -363,16 +370,18 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                 if (length <= 0L) continue
 
                 val uri = file.uri
-                val path = uri.toString()
-                val normPath = PlatformUtils.normalizePath(path)
+                val rawUri = uri.toString()
+                val normPath = PlatformUtils.normalizePath(rawUri)
                 if (normPath.lowercase() !in scannedPaths) {
                     scannedPaths.add(normPath.lowercase())
-                    val songId = kotlin.math.abs(path.hashCode().toLong())
+                    // The path keeps its content:// scheme, and the id comes from
+                    // the same canonical hash the playlist resolver uses.
+                    val songId = PathNormalizer.canonicalId(normPath)
                     val raw = RawSong(
                         id = songId,
                         title = ScanTitles.resolve(null, name, normPath),
                         artist = "Unknown Artist",
-                        path = path,
+                        path = normPath,
                         duration = 0,
                         albumId = 0L,
                         album = "Unknown Album",
@@ -412,7 +421,8 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
 
     override fun getAllowedFolderUris(): Set<String> {
         val allowedFolderUris = folderPreferences.getAllowedFolderUris()
-        return allowedFolderUris.asSequence().mapNotNull { uriString ->
+        val result = mutableSetOf<String>()
+        for (uriString in allowedFolderUris) {
             try {
                 if (uriString.startsWith("/") || uriString.startsWith("file:") || !uriString.contains(":")) {
                     val allowedPath = if (uriString.startsWith("file:")) {
@@ -420,9 +430,15 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                     } else {
                         uriString
                     }
-                    PlatformUtils.normalizePath(allowedPath).lowercase()
+                    val normalized = PlatformUtils.normalizePath(allowedPath).lowercase()
+                    if (normalized.isNotEmpty()) result.add(normalized)
                 } else {
                     val uri = uriString.toUri()
+                    // Keep the URI form too: SAF-only songs carry content://
+                    // document URIs, never a filesystem path, so a whitelist
+                    // of only /storage paths filtered them all out.
+                    val normalizedUri = PlatformUtils.normalizePath(uriString).lowercase()
+                    if (normalizedUri.isNotEmpty()) result.add(normalizedUri)
                     if (DocumentsContract.isTreeUri(uri)) {
                         val treeId = DocumentsContract.getTreeDocumentId(uri)
                         val relativePath = if (treeId.contains(":")) treeId.substringAfter(":").trim() else treeId
@@ -431,7 +447,7 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
 
                         val f = java.io.File(resolvedPath)
                         if (f.exists()) {
-                            PlatformUtils.normalizePath(f.absolutePath).lowercase()
+                            result.add(PlatformUtils.normalizePath(f.absolutePath).lowercase())
                         } else {
                             var foundPath: String? = null
                             val storageParent = java.io.File("/storage")
@@ -445,18 +461,21 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                                     }
                                 }
                             }
-                            foundPath ?: PlatformUtils.normalizePath(resolvedPath).lowercase()
+                            result.add(foundPath ?: PlatformUtils.normalizePath(resolvedPath).lowercase())
                         }
                     } else {
                         val path = uri.path
-                        if (path != null) PlatformUtils.normalizePath(path).lowercase() else null
+                        if (path != null) {
+                            val normalizedPath = PlatformUtils.normalizePath(path).lowercase()
+                            if (normalizedPath.isNotEmpty()) result.add(normalizedPath)
+                        }
                     }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error pre-processing allowed folder: $uriString", e)
-                null
             }
-        }.toSet()
+        }
+        return result
     }
 
     override fun toggleFolderBlacklist(path: String, isIncluded: Boolean) {

@@ -103,7 +103,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
         setUpSettingsSearch(view)
         val header = view.findViewById<View>(R.id.settingsHeader)
         header?.visibility = View.VISIBLE
-        header?.findViewById<TextView>(R.id.tvHeaderTitle)?.text = "Settings"
+        header?.findViewById<TextView>(R.id.tvHeaderTitle)?.text = getString(R.string.i18n_settings)
         header?.findViewById<TextView>(R.id.tvHeaderSubtitle)?.visibility = View.GONE
         header?.findViewById<View>(R.id.btnBack)?.visibility = View.GONE
 

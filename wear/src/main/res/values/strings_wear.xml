@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_label">Myusiq</string>
+    <string name="tile_play">Play</string>
+    <string name="tile_pause">Pause</string>
+    <string name="complication_label">Myusiq Now Playing</string>
+    <string name="complication_playing">Playing</string>
+    <string name="complication_paused">Paused</string>
+</resources>

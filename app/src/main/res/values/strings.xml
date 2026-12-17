@@ -166,6 +166,7 @@
     <string name="app_typography_desc">Use high-end professional font pairing</string>
 
     <!-- Audio Settings -->
+    <string name="audio_page_title">Playback &amp; Audio</string>
     <string name="audio_equalizer">Audio Equalizer</string>
     <string name="eq_desc">Configure frequency bands and profiles</string>
     <string name="environmental_reverb">Environmental Reverb</string>

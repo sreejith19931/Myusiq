@@ -183,14 +183,45 @@ object DatabaseProvider {
 
         val copy = File(folder, "$PRE_MIGRATION_PREFIX$onDisk")
         if (!copy.exists()) {
+            // Room uses WAL mode: recent rows can live only in the -wal file.
+            // Checkpoint first so the main file holds every committed row,
+            // and copy the WAL too when a checkpoint is not possible.
+            checkpointWal(dbFile)
             val copied = runCatching { dbFile.copyTo(copy, overwrite = true) }.isSuccess
             if (copied) {
+                copySidecars(dbFile, copy)
                 Log.i(TAG, "Copied the database before migrating schema $onDisk to $appSchema")
             } else {
                 Log.w(TAG, "Could not copy the database before migrating schema $onDisk")
             }
         }
         prunePreMigrationCopies(folder)
+    }
+
+    /**
+     * Merges the write-ahead log into the main database file. Opens the file
+     * directly so this works before Room has created its instance.
+     */
+    private fun checkpointWal(dbFile: File) {
+        val wal = File(dbFile.path + "-wal")
+        if (!wal.exists() || wal.length() == 0L) return
+        try {
+            SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { it.moveToFirst() }
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not checkpoint the WAL before copying the database", e)
+        }
+    }
+
+    /** Copies the SQLite sidecars that still hold data after the checkpoint. */
+    private fun copySidecars(dbFile: File, copy: File) {
+        for (suffix in listOf("-wal", "-shm")) {
+            val source = File(dbFile.path + suffix)
+            if (!source.exists()) continue
+            if (suffix == "-wal" && source.length() == 0L) continue
+            runCatching { source.copyTo(File(copy.path + suffix), overwrite = true) }
+        }
     }
 
     private fun readSchemaVersion(dbFile: File): Int? = try {

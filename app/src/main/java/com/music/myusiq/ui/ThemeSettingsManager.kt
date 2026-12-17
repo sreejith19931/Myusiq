@@ -65,16 +65,24 @@ class ThemeSettingsManager(private val context: Context) {
 
     suspend fun saveThemeMode(mode: String) {
         context.dataStore.edit { prefs -> prefs[THEME_MODE_KEY] = mode }
-        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-            .putString("cached_theme_mode", mode)
-            .apply()
+        com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(context, mode)
+        // Home-screen widgets live in the launcher process, so they only
+        // change when this app repaints them.
+        refreshWidgets()
     }
 
     suspend fun saveColorStyle(style: String) {
         context.dataStore.edit { prefs -> prefs[COLOR_STYLE_KEY] = style }
-        context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-            .putString("cached_color_style", style)
-            .apply()
+        com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(context, style)
+        refreshWidgets()
+    }
+
+    /** Repaints every widget instance with the state it already shows. */
+    private fun refreshWidgets() {
+        runCatching {
+            com.music.myusiq.service.MyusiqWidgetProvider.refreshAllWidgets(context.applicationContext)
+            com.music.myusiq.service.MyusiqSolidWidgetProvider.refreshAllWidgets(context.applicationContext)
+        }
     }
 
     suspend fun saveUseAlbumArtTheming(enabled: Boolean) {

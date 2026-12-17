@@ -32,7 +32,9 @@
 
 It plays the music already on your phone. It reads your folders and tags, adds an
 equalizer, synced lyrics and a watch app, and it never shows an ad or asks you to
-make an account. The network is used only for features you switch on.
+make an account. Online features stay off until you start them. One exception:
+the GitHub APK (sideload build) checks GitHub for a newer release once a day in
+the background. The Play build does not do that check.
 
 ---
 
@@ -117,7 +119,7 @@ make an account. The network is used only for features you switch on.
 * **Backup in one file**: playlists, favourites, history, tag edits, lyrics, EQ and settings. Restore can replace or merge.
 * **Optional accounts, never required**: scrobble to ListenBrainz or Last.fm when you choose to connect one.
 * **English, हिन्दी, தமிழ் and മലയാളം** in the interface.
-* **It updates itself**: the GitHub APK checks for a newer release once a day, downloads it and hands it to the Android installer, which checks the signature first.
+* **It updates itself**: the GitHub APK checks for a newer release once a day, verifies the file size and SHA-256 (when GitHub publishes a digest), and hands it to the Android installer, which checks the signature first.
 
 ---
 
@@ -194,11 +196,13 @@ CI runs `assembleDebug`, the unit tests and Android Lint on every push; the lint
 | Layer | Technology / Library |
 | :--- | :--- |
 | **Language & Async** | Kotlin 100%, Coroutines, StateFlow |
-| **UI & Design System** | Material Design 3, Android Views (ViewBinding) + Jetpack Compose (Wear OS), dynamic palette extraction from album art |
+| **UI & Design System** | Material Design 3, Android Views (ViewBinding) + Jetpack Compose (Wear OS), dynamic palette extraction from album art, light and dark home-screen widgets, Wear OS tile and complication |
 | **Audio Playback Engine** | AndroidX Media3 (ExoPlayer), `PlaybackParameters`, audio output routing |
 | **Audio Processing** | Android native `AudioEffect` (`BassBoost`, `Virtualizer`, `PresetReverb`, `LoudnessEnhancer`) plus a parametric EQ inside the playback engine |
-| **Tagging & Metadata** | JAudioTagger for ID3v2 tags, backups in `.myusiq_backup` |
-| **Network (only when you use it)** | iTunes, Deezer and MusicBrainz lookups for metadata and artwork; optional scrobbling to ListenBrainz and Last.fm |
+| **Local data** | Room (SQLite) for library, playlists and lyrics; DataStore and SharedPreferences for settings |
+| **Tagging & Metadata** | JAudioTagger for ID3v2 tags; JSON backup/restore files chosen with the system file picker |
+| **Images & Background** | Glide for artwork loading; WorkManager for background scans, scheduled encrypted local backups and the sideload update download |
+| **Network** | iTunes, Deezer and MusicBrainz lookups for metadata and artwork; optional scrobbling to ListenBrainz and Last.fm; a daily GitHub release check in the sideload APK; no network for core playback |
 
 ---
 

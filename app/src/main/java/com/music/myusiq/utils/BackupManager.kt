@@ -15,6 +15,8 @@ import com.music.myusiq.utils.backup.BackupCrypto
 import com.music.myusiq.utils.backup.BackupLimits
 import com.music.myusiq.utils.backup.BackupMapper
 import com.music.myusiq.utils.backup.BackupPayload
+import com.music.myusiq.utils.backup.BackupPrefPolicy
+import com.music.myusiq.utils.backup.BackupRestorePlanner
 import com.music.myusiq.utils.backup.BackupPlaylist
 import com.music.myusiq.utils.backup.BackupPlaylistTrack
 import com.music.myusiq.utils.backup.BackupPref
@@ -61,6 +63,13 @@ object BackupManager {
              * the caller must tell the user.
              */
             val missingFolders: Int = 0,
+            /**
+             * Tracks restored and dropped while ids were resolved: playlist
+             * rows, favourites, history entries and mood profiles together.
+             * Shown so a restore never claims success for missing tracks.
+             */
+            val resolvedTracks: Int = 0,
+            val skippedTracks: Int = 0,
         ) : RestoreResult
 
         /** The file is encrypted and no password was given. */
@@ -126,11 +135,12 @@ object BackupManager {
         uri: Uri,
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
+        password: String? = null,
     ): ExportResult = withContext(Dispatchers.IO) {
         try {
             val stream = context.contentResolver.openOutputStream(uri)
                 ?: return@withContext ExportResult.Failed("Cannot open the chosen file for writing")
-            stream.use { writeVerified(context, it, null, onProgress, shouldContinue) }
+            stream.use { writeVerified(context, it, password, onProgress, shouldContinue) }
         } catch (e: SecurityException) {
             Log.e(TAG, "No permission to write the backup to $uri", e)
             ExportResult.Failed("No permission to write the chosen file")
@@ -201,10 +211,18 @@ object BackupManager {
         val playlistDao = db.playlistDao()
 
         val crossRefs = playlistDao.getAllCrossRefsSync().groupBy { it.playlistId }
+        val favorites = playlistDao.getFavoriteTracksSync()
+        val historyRows = db.songHistoryDao().getAllHistorySync()
+        val moodRows = db.moodDao().getAllMoodProfiles()
+        val libraryTracks = playlistDao.getAllLibraryTracksSync().associateBy { it.id }
 
-        // A playlist row used to carry only the MediaStore id, which changes on
-        // a new phone. Store the path too, so the restore can find the file.
-        val referencedIds = crossRefs.values.flatten().map { it.trackId }.toSet()
+        // A playlist row, favourite, history entry or mood profile used to
+        // carry only the MediaStore id, which changes on a new phone. One
+        // MediaStore query finds the stable file path for every referenced id.
+        val referencedIds = (crossRefs.values.flatten().map { it.trackId } +
+            favorites.map { it.id } +
+            historyRows.map { it.songId } +
+            moodRows.map { it.trackId }).toSet()
         val pathById = PlaylistTrackResolver.mediaStorePathsById(context, referencedIds)
 
         val playlists = playlistDao.getAllPlaylistsWithTracksSync().map { pwt ->
@@ -215,10 +233,13 @@ object BackupManager {
                     .orEmpty()
                     .sortedBy { it.position }
                     .map { ref ->
+                        val track = libraryTracks[ref.trackId]
                         BackupPlaylistTrack(
                             trackId = ref.trackId,
                             path = pathById[ref.trackId],
                             position = ref.position,
+                            title = track?.title,
+                            artist = track?.artist,
                         )
                     },
             )
@@ -229,14 +250,16 @@ object BackupManager {
             appVersion = appVersion(context),
             createdAt = System.currentTimeMillis(),
             playlists = playlists,
-            tracks = playlistDao.getFavoriteTracksSync().map(BackupMapper::track),
-            history = db.songHistoryDao().getAllHistorySync().map(BackupMapper::history),
+            tracks = favorites.map { track -> BackupMapper.track(track, pathById[track.id]) },
+            history = historyRows.map { entry -> BackupMapper.history(entry, pathById[entry.songId]) },
             overrides = db.songDao().getAllOverrides().map(BackupMapper::override),
             lyrics = db.songDao().getAllLyricsOverridesSync().map(BackupMapper::lyrics),
             smartPlaylists = db.customSmartPlaylistDao().getAllSync().map(BackupMapper::smartPlaylist),
-            moodProfiles = db.moodDao().getAllMoodProfiles().map(BackupMapper::moodProfile),
+            moodProfiles = moodRows.map { profile -> BackupMapper.moodProfile(profile, pathById[profile.trackId]) },
             playlistProfiles = db.moodDao().getAllPlaylistProfiles().map(BackupMapper::playlistProfile),
-            prefs = readPrefs(context, PREFS_APP),
+            // An explicit allowlist: legacy scrobble keys still sitting in
+            // app_prefs can never reach the plain JSON file (R4).
+            prefs = BackupPrefPolicy.exportable(readPrefs(context, PREFS_APP)),
             folders = readPrefs(context, PREFS_FOLDERS),
         )
     }
@@ -247,12 +270,12 @@ object BackupManager {
      * Reads a backup far enough to show what it holds, without writing
      * anything. Null when the file is not a readable backup.
      */
-    suspend fun inspectBackup(context: Context, uri: Uri): Preview? = withContext(Dispatchers.IO) {
+    suspend fun inspectBackup(context: Context, uri: Uri, password: String? = null): Preview? = withContext(Dispatchers.IO) {
         try {
             val size = querySize(context, uri)
             val stream = context.contentResolver.openInputStream(uri) ?: return@withContext null
             val bytes = stream.use { BackupLimits.readAll(it, total = size) }
-            val text = readText(bytes, null) ?: return@withContext null
+            val text = readText(bytes, password) ?: return@withContext null
             val payload = BackupCodec.decode(text)
             Preview(
                 createdAt = payload.createdAt,
@@ -317,6 +340,25 @@ object BackupManager {
         }
     }
 
+    /** True when the picked document carries the encrypted-backup header. */
+    suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val head = ByteArray(16)
+                var read = 0
+                while (read < head.size) {
+                    val n = stream.read(head, read, head.size - read)
+                    if (n < 0) break
+                    read += n
+                }
+                read >= head.size && BackupCrypto.isEncrypted(head)
+            } ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not read the start of $uri", e)
+            false
+        }
+    }
+
     /** Restores a backup from a document the user picked. */
     suspend fun restoreFromUri(
         context: Context,
@@ -324,6 +366,7 @@ object BackupManager {
         mode: RestoreMode,
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
+        password: String? = null,
     ): RestoreResult = withContext(Dispatchers.IO) {
         try {
             val size = querySize(context, uri)
@@ -333,6 +376,7 @@ object BackupManager {
                 restoreBackup(
                     context,
                     it,
+                    password = password,
                     mode = mode,
                     total = size,
                     onProgress = onProgress,
@@ -402,17 +446,32 @@ object BackupManager {
 
         // A hand-edited or older file can hold a null row inside a list. Drop
         // those rows instead of failing the whole restore on them.
-        val favorites = payload.tracks.orEmpty().filterNotNull().mapNotNull(BackupMapper::track)
-        val history = payload.history.orEmpty().filterNotNull().mapNotNull(BackupMapper::history)
         val overrides = payload.overrides.orEmpty().filterNotNull().mapNotNull(BackupMapper::override)
         val lyrics = payload.lyrics.orEmpty().filterNotNull().mapNotNull(BackupMapper::lyrics)
         val smart = payload.smartPlaylists.orEmpty().filterNotNull().mapNotNull(BackupMapper::smartPlaylist)
 
-        // Playlist rows carry a path now, so they resolve on a new phone.
+        // Playlist rows, favourites, history and mood profiles carry a path
+        // now, so every id is resolved against this phone's MediaStore before
+        // anything is written. The old phone's id is used only when the file
+        // has no path (a backup from an older build).
         val idsByPath = PlaylistTrackResolver.mediaStoreIdsByPath(context)
+        val normalize: (String) -> String = { path ->
+            runCatching { PlatformUtils.normalizePath(path) }.getOrDefault(path)
+        }
+
+        val (favorites, favoriteCounts) = BackupRestorePlanner.resolveFavorites(
+            payload.tracks.orEmpty().filterNotNull(), idsByPath, normalize,
+        )
+        val (history, historyCounts) = BackupRestorePlanner.resolveHistory(
+            payload.history.orEmpty().filterNotNull(), idsByPath, normalize,
+        )
+        val (moodProfiles, moodCounts) = BackupRestorePlanner.resolveMoodProfiles(
+            payload.moodProfiles.orEmpty().filterNotNull(), idsByPath, normalize,
+        )
 
         var playlistCount = 0
         var historyAdded = 0
+        var trackCounts = favoriteCounts + historyCounts + moodCounts
 
         try {
             db.withTransaction {
@@ -437,8 +496,10 @@ object BackupManager {
                 if (favorites.isNotEmpty()) playlistDao.insertLibraryTracks(favorites)
 
                 // Only the favorite flag matters here; a scan owns the other columns.
-                payload.tracks.orEmpty().filterNotNull().filter { it.isFavorite }.forEach { track ->
-                    track.id?.let { playlistDao.updateFavoriteStatus(it, true) }
+                // The flag is set on the resolved row: a scan may already hold
+                // the same id with isFavorite = 0 and insertLibraryTracks ignores it.
+                favorites.filter { it.isFavorite }.forEach { track ->
+                    playlistDao.updateFavoriteStatus(track.id, true)
                 }
 
                 // Two merges used to double every play count, which then fed
@@ -466,8 +527,7 @@ object BackupManager {
                 // Mood profiles belong to a track, so they merge safely. Writing
                 // them only on REPLACE left every merged track unclassified and
                 // the mood mixes empty.
-                payload.moodProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::moodProfile)
-                    .forEach { moodDao.upsertMoodProfile(it) }
+                moodProfiles.forEach { moodDao.upsertMoodProfile(it) }
                 payload.playlistProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::playlistProfile)
                     .forEach { moodDao.upsertPlaylistProfile(it) }
 
@@ -489,10 +549,20 @@ object BackupManager {
                             createdAt = entry.createdAt.takeIf { it > 0 } ?: System.currentTimeMillis(),
                         ),
                     )
-                    val refs = entry.tracks.orEmpty().filterNotNull().mapNotNull { track ->
-                        val id = PlaylistTrackResolver.resolveTrackId(track.path, track.trackId, idsByPath)
-                            ?: return@mapNotNull null
-                        PlaylistTrackCrossRef(playlistId = targetId, trackId = id, position = track.position)
+                    val rawTracks = entry.tracks.orEmpty().filterNotNull()
+                    val (targets, playlistCounts) = BackupRestorePlanner.resolvePlaylistTracks(
+                        rawTracks, idsByPath, normalize,
+                    )
+                    trackCounts += playlistCounts
+
+                    // A song that is only in a playlist (not a favourite) has no
+                    // library_tracks row on a new phone. Insert one first, or the
+                    // Room relation inner-joins nothing and the playlist opens empty.
+                    if (targets.isNotEmpty()) {
+                        playlistDao.insertLibraryTracks(targets.map { it.track }.distinctBy { it.id })
+                    }
+                    val refs = targets.map { target ->
+                        PlaylistTrackCrossRef(playlistId = targetId, trackId = target.trackId, position = target.position)
                     }
                     if (refs.isNotEmpty()) {
                         if (existing != null) {
@@ -502,7 +572,9 @@ object BackupManager {
                             playlistDao.insertPlaylistTrackCrossRefs(refs)
                         }
                     }
-                    playlistCount++
+                    // A playlist that had tracks in the file but none resolved was
+                    // not really restored, so it is not counted as a success.
+                    if (refs.isNotEmpty() || rawTracks.isEmpty()) playlistCount++
                 }
             }
         } catch (e: BackupLimits.CancelledException) {
@@ -516,17 +588,21 @@ object BackupManager {
 
         var missingFolders = 0
         if (mode == RestoreMode.REPLACE) {
-            applyPrefs(context, PREFS_APP, payload.prefs.orEmpty())
-            applyPrefs(context, PREFS_FOLDERS, payload.folders.orEmpty())
+            // Only allowlisted, non-secret app_prefs go back in: an old backup
+            // can no longer re-inject legacy scrobble keys into app_prefs.
+            applyPrefs(context, PREFS_APP, BackupPrefPolicy.restoreable(payload.prefs.orEmpty()))
+            applyPrefs(context, PREFS_FOLDERS, BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()))
             missingFolders = countUnreadableFolders(context)
         }
 
         return RestoreResult.Success(
             playlists = playlistCount,
-            favorites = payload.tracks.orEmpty().filterNotNull().count { it.isFavorite },
+            favorites = favorites.count { it.isFavorite },
             historyEntries = historyAdded,
             mode = mode,
             missingFolders = missingFolders,
+            resolvedTracks = trackCounts.resolved,
+            skippedTracks = trackCounts.skipped,
         )
     }
 

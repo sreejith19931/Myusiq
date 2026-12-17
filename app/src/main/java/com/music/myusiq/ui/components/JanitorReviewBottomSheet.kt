@@ -90,7 +90,7 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
 
         tvTitle.text = getString(R.string.janitor_sheet_scanning_title)
         tvSub.text = getString(R.string.janitor_sheet_scanning_sub)
-        showShapeLoading(JanitorLoadingType.PULSE, "Preparing library scan...")
+        showShapeLoading(JanitorLoadingType.PULSE, getString(R.string.i18n_janitor_preparing_library_scan))
 
         layoutSelectAll.isVisible = false
         frameContainer.isVisible = false
@@ -163,7 +163,7 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
             if (selectedEdits.isNotEmpty()) {
                 tvTitle.text = getString(R.string.janitor_sheet_applying_title)
                 tvSub.text = getString(R.string.janitor_sheet_applying_sub)
-                showShapeLoading(JanitorLoadingType.WRITING, "Preparing metadata updates...")
+                showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_preparing_updates))
 
                 layoutSelectAll.isVisible = false
                 frameContainer.isVisible = false
@@ -177,7 +177,7 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                 btnCancel.setOnClickListener {
                     isCancelledByUser = true
                     viewModel.cancelBulkUpdate()
-                    Toast.makeText(requireContext(), "Stopped. Updated tracks up to this point.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(requireContext(), R.string.i18n_janitor_stopped_partial, Toast.LENGTH_LONG).show()
                     viewModel.clearJanitorScanState()
                     dismiss()
                 }
@@ -189,9 +189,9 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                         if (total > 0 && current <= total && !isCancelledByUser) {
                             val title = viewModel.bulkUpdateCurrentTitle.value
                             if (current == 0) {
-                                showShapeLoading(JanitorLoadingType.WRITING, "Requesting write permissions...")
+                                showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_requesting_write_permissions))
                             } else {
-                                showLinearLoading(current, total, "Updating $current of $total: $title")
+                                showLinearLoading(current, total, getString(R.string.i18n_janitor_updating_progress, current, total, title))
                             }
                         }
                     }
@@ -202,7 +202,7 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                         if (intent != null && !isCancelledByUser) {
                             tvTitle.text = getString(R.string.janitor_sheet_permission_title)
                             tvSub.text = getString(R.string.janitor_sheet_permission_sub)
-                            showShapeLoading(JanitorLoadingType.WRITING, "Awaiting write permission in system prompt...")
+                            showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_awaiting_write_permission))
                         } else if (!isCancelledByUser && viewModel.isBulkUpdating.value) {
                             tvTitle.text = getString(R.string.janitor_sheet_applying_title)
                             tvSub.text = getString(R.string.janitor_sheet_applying_sub)
@@ -253,13 +253,13 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
         btnBulkSearch.setOnClickListener {
             val unmatched = candidateItems.filter { it.proposedEdit.matchConfidence == 0 || it.proposedEdit.artworkUri == null }
             if (unmatched.isEmpty()) {
-                Toast.makeText(requireContext(), "All tracks already have artwork and metadata assigned!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(requireContext(), R.string.i18n_janitor_all_assigned, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
 
             btnBulkSearch.isEnabled = false
             btnBulkSearch.text = getString(R.string.janitor_sheet_searching)
-            showShapeLoading(JanitorLoadingType.BARS, "Searching online databases for missing artwork & track tags...")
+            showShapeLoading(JanitorLoadingType.BARS, getString(R.string.i18n_janitor_searching_online))
 
             lifecycleScope.launch(Dispatchers.IO) {
                 var foundCount = 0
@@ -293,7 +293,7 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                         btnBulkSearch.text = getString(R.string.janitor_search_all_online)
                         reviewAdapter?.notifyItemRangeChanged(0, reviewAdapter?.itemCount ?: 0)
                         updateApplyButtonText()
-                        Toast.makeText(requireContext(), "Found online matches for $foundCount tracks!", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(requireContext(), getString(R.string.i18n_janitor_found_online_matches, foundCount), Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -594,9 +594,9 @@ class JanitorReviewAdapter(
         layout.addView(btnSearchOnline)
 
         MaterialAlertDialogBuilder(context)
-            .setTitle("Edit Proposed Fix")
+            .setTitle(R.string.i18n_janitor_edit_fix_title)
             .setView(layout)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(R.string.save) { _, _ ->
                 val updatedEdit = item.proposedEdit.copy(
                     title = etTitle.text?.toString()?.trim().orEmpty().ifBlank { item.song.title },
                     artist = etArtist.text?.toString()?.trim().orEmpty().ifBlank { item.song.artist },
@@ -609,7 +609,7 @@ class JanitorReviewAdapter(
                 notifyItemChanged(position)
                 onItemSelectionChanged()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -668,7 +668,7 @@ class JanitorReviewAdapter(
                             dialog?.dismiss()
                         }
                     } else {
-                        Toast.makeText(context, "No online matches found", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, R.string.i18n_janitor_no_online_matches, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
@@ -678,7 +678,7 @@ class JanitorReviewAdapter(
 
         dialog = MaterialAlertDialogBuilder(context)
             .setView(dialogView)
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .create()
 
         dialog.show()

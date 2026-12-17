@@ -16,8 +16,10 @@ import com.music.myusiq.service.PlaybackPersistence
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.PlatformUtils
 import io.mockk.*
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.*
 import org.junit.After
 import org.junit.Before
@@ -77,16 +79,23 @@ class PlaybackViewModelTest {
         every { PlatformUtils.normalizePath(any()) } answers { it.invocation.args[0] as String }
     }
 
+    private val created = mutableListOf<PlaybackViewModel>()
+
     @After
     fun tearDown() {
+        // The view model's init launches coroutines on viewModelScope; cancel
+        // them before the main dispatcher is reset, or they resume after the
+        // test on a missing Main dispatcher and fail the next test class.
+        created.forEach { runCatching { it.viewModelScope.cancel() } }
+        created.clear()
         Dispatchers.resetMain()
         unmockkAll()
     }
 
     @Test
-    fun `setShuffleEnabled updates state flow`() = runTest {
+    fun `setShuffleEnabled updates state flow`() {
         // Given
-        val viewModel = PlaybackViewModel(application)
+        val viewModel = PlaybackViewModel(application).also { created.add(it) }
         val field = PlaybackViewModel::class.java.getDeclaredField("mediaController")
         field.isAccessible = true
         field.set(viewModel, mediaController)
@@ -99,9 +108,9 @@ class PlaybackViewModelTest {
     }
 
     @Test
-    fun `setRepeatState updates state flow`() = runTest {
+    fun `setRepeatState updates state flow`() {
         // Given
-        val viewModel = PlaybackViewModel(application)
+        val viewModel = PlaybackViewModel(application).also { created.add(it) }
         val field = PlaybackViewModel::class.java.getDeclaredField("mediaController")
         field.isAccessible = true
         field.set(viewModel, mediaController)

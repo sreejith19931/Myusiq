@@ -19,6 +19,8 @@ object FileTagEditor {
         val year: String? = null,
         val genre: String? = null,
         val lyrics: String? = null,
+        /** True when the LYRICS field must be empty after the write. */
+        val lyricsEmpty: Boolean = false,
         val artworkExpected: Boolean = false,
     )
 
@@ -326,49 +328,140 @@ object FileTagEditor {
             val have = runCatching { tag.getFirst(key) }.getOrNull().orEmpty().trim()
             return have == want.trim()
         }
+        val lyricsCleared = !expected.lyricsEmpty ||
+            runCatching { tag.getFirst(FieldKey.LYRICS) }.getOrNull().isNullOrBlank()
         same(FieldKey.TITLE, expected.title) &&
             same(FieldKey.ARTIST, expected.artist) &&
             same(FieldKey.ALBUM, expected.album) &&
             same(FieldKey.YEAR, expected.year) &&
             same(FieldKey.GENRE, expected.genre) &&
             same(FieldKey.LYRICS, expected.lyrics) &&
+            lyricsCleared &&
             (!expected.artworkExpected || runCatching { tag.firstArtwork != null }.getOrDefault(false))
     } catch (e: Exception) {
         Log.e("FileTagEditor", "Cannot read back ${file.absolutePath}", e)
         false
     }
 
+    /** Writes (or clears) the LYRICS field in one file. True when the commit returned. */
+    private fun writeLyricsTag(file: File, lyrics: String): Boolean = try {
+        val audioFile = AudioFileIO.read(file)
+        val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
+        if (lyrics.isNotBlank()) {
+            tag.setField(FieldKey.LYRICS, lyrics)
+        } else {
+            tag.deleteField(FieldKey.LYRICS)
+        }
+        audioFile.tag = tag
+        audioFile.commit()
+        true
+    } catch (e: Exception) {
+        Log.e("FileTagEditor", "Error embedding lyrics into ${file.absolutePath}", e)
+        false
+    }
+
     /**
      * Embeds lyrics text directly into the ID3/FLAC tag, through the atomic
-     * writer so a failed edit leaves the audio file as it was.
+     * writer so a failed edit leaves the audio file as it was. Clearing the
+     * lyrics is read back too, so a tag that still holds the old words is
+     * reported as a failure instead of a silent success.
      */
     fun embedLyrics(file: File, lyrics: String): TagWriteOutcome {
         if (!file.exists()) return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.FILE_MISSING)
-        val expected = ExpectedTags(lyrics = lyrics.takeIf { it.isNotBlank() })
+        val expected = ExpectedTags(
+            lyrics = lyrics.takeIf { it.isNotBlank() },
+            lyricsEmpty = lyrics.isBlank(),
+        )
         return AtomicTagWrite.write(
             originalPath = file.absolutePath,
             ops = LocalTagFileOps(),
-            writeTags = { path ->
-                try {
-                    val audioFile = AudioFileIO.read(File(path))
-                    val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
-                    if (lyrics.isNotBlank()) {
-                        tag.setField(FieldKey.LYRICS, lyrics)
-                    } else {
-                        tag.deleteField(FieldKey.LYRICS)
-                    }
-                    audioFile.tag = tag
-                    audioFile.commit()
-                    true
-                } catch (e: Exception) {
-                    Log.e("FileTagEditor", "Error embedding lyrics into $path", e)
-                    false
-                }
-            },
-            readBack = { path ->
-                if (lyrics.isNotBlank()) tagsMatch(File(path), expected) else true
-            },
+            writeTags = { path -> writeLyricsTag(File(path), lyrics) },
+            readBack = { path -> tagsMatch(File(path), expected) },
         )
+    }
+
+    /**
+     * Embeds lyrics with a MediaStore fallback for Android 11+ shared storage,
+     * where a direct write next to the track is blocked. The original bytes
+     * are kept and put back when the new tag does not verify.
+     */
+    fun embedLyrics(context: Context, file: File, lyrics: String): TagWriteOutcome {
+        val local = embedLyrics(file, lyrics)
+        if (local.saved) return local
+        val uri = findAudioUri(context, file.absolutePath) ?: return local
+        return embedLyricsThroughUri(context, uri, file, lyrics)
+    }
+
+    private fun findAudioUri(context: Context, path: String): Uri? = try {
+        context.contentResolver.query(
+            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(android.provider.MediaStore.Audio.Media._ID),
+            "${android.provider.MediaStore.Audio.Media.DATA} = ?",
+            arrayOf(path),
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                android.content.ContentUris.withAppendedId(
+                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                    cursor.getLong(0),
+                )
+            } else null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun embedLyricsThroughUri(
+        context: Context,
+        uri: Uri,
+        file: File,
+        lyrics: String,
+    ): TagWriteOutcome {
+        val ext = file.extension.ifBlank { "mp3" }
+        val stamp = System.currentTimeMillis()
+        val backup = File(context.cacheDir, "lyrics_orig_${stamp}.$ext")
+        val working = File(context.cacheDir, "lyrics_work_${stamp}.$ext")
+        val check = File(context.cacheDir, "lyrics_check_${stamp}.$ext")
+        var keepBackup = false
+        val expected = ExpectedTags(
+            lyrics = lyrics.takeIf { it.isNotBlank() },
+            lyricsEmpty = lyrics.isBlank(),
+        )
+        try {
+            if (!copyUriToFile(context, uri, backup) || backup.length() == 0L) {
+                return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.TEMP_COPY)
+            }
+            if (!backup.copyTo(working, overwrite = true).exists()) {
+                return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.TEMP_COPY)
+            }
+            if (!writeLyricsTag(working, lyrics)) {
+                return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.TAG_WRITE)
+            }
+            if (!tagsMatch(working, expected)) {
+                return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.READ_BACK)
+            }
+            if (!copyFileToUri(context, working, uri)) {
+                if (!restoreOriginal(context, backup, uri)) keepBackup = true
+                return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.SWAP)
+            }
+            if (!copyUriToFile(context, uri, check) ||
+                check.length() != working.length() ||
+                !tagsMatch(check, expected)
+            ) {
+                if (!restoreOriginal(context, backup, uri)) keepBackup = true
+                return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.SWAP)
+            }
+            MediaScannerScans.scan(context, file.absolutePath)
+            return TagWriteOutcome.saved(file.absolutePath)
+        } catch (e: Exception) {
+            Log.e("FileTagEditor", "Lyrics tag write failed for ${file.absolutePath}", e)
+            if (!restoreOriginal(context, backup, uri)) keepBackup = true
+            return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.DISK)
+        } finally {
+            working.delete()
+            check.delete()
+            if (!keepBackup) backup.delete()
+        }
     }
 
     /**

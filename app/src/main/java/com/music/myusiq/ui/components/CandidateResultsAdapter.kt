@@ -33,10 +33,10 @@ class CandidateResultsAdapter(
         val item = candidates[position]
         val context = holder.itemView.context
 
-        holder.tvTitle.text = item.foundTitle ?: "Unknown Title"
-        holder.tvArtist.text = item.foundArtist ?: "Unknown Artist"
+        holder.tvTitle.text = item.foundTitle ?: context.getString(R.string.unknown_title)
+        holder.tvArtist.text = item.foundArtist ?: context.getString(R.string.unknown_artist)
         val pct = (item.matchConfidence * 100).toInt()
-        val infoStr = listOf(item.album, item.year, item.genre, "$pct% match").filterNotNull().filter { it.isNotBlank() }.joinToString(" • ")
+        val infoStr = listOf(item.album, item.year, item.genre, context.getString(R.string.i18n_match_confidence, pct)).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ")
         holder.tvAlbumInfo.text = infoStr
 
         if (item.artworkUrl != null) {

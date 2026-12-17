@@ -352,7 +352,7 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
                     val documentId = DocumentsContract.getTreeDocumentId(uri)
                     documentId.split(":").lastOrNull() ?: documentId
                 } else {
-                    uri.lastPathSegment ?: "Custom Folder"
+                    uri.lastPathSegment ?: getString(R.string.i18n_custom_folder)
                 }
                 // Show a human-readable path under the name instead of the raw
                 // content:// URI the picker returns.
@@ -385,16 +385,23 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
         if (isWhitelistMode) {
             val count = selectedFolders.size
             if (count == 0) {
-                binding.tvLiveTrackSummary.text = "No custom whitelist directories selected."
+                binding.tvLiveTrackSummary.text = getString(R.string.i18n_no_whitelist_dirs)
             } else {
-                binding.tvLiveTrackSummary.text = "$count Whitelisted Custom ${if (count == 1) "Directory" else "Directories"} Active"
+                binding.tvLiveTrackSummary.text = getString(
+                    if (count == 1) R.string.i18n_whitelist_active_one else R.string.i18n_whitelist_active_other,
+                    count,
+                )
             }
         } else {
             val activeFolders = discoveredFoldersList.filter { it.isIncluded }
             val totalTracks = activeFolders.sumOf { it.songCount }
             val folderCount = activeFolders.size
 
-            binding.tvLiveTrackSummary.text = "$totalTracks Tracks Found across $folderCount Selected ${if (folderCount == 1) "Directory" else "Directories"}"
+            binding.tvLiveTrackSummary.text = getString(
+                if (folderCount == 1) R.string.i18n_tracks_found_one else R.string.i18n_tracks_found_other,
+                totalTracks,
+                folderCount,
+            )
         }
     }
 

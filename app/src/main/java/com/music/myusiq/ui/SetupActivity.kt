@@ -58,7 +58,7 @@ class SetupActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
 
-        val sharedPreferences = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val sharedPreferences = com.music.myusiq.utils.MyusiqPrefs.get(this)
         if (savedInstanceState != null) {
             hasPermission = savedInstanceState.getBoolean("hasPermission")
             selectedFolders = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -70,11 +70,11 @@ class SetupActivity : AppCompatActivity() {
             chosenThemeMode = savedInstanceState.getString("chosenThemeMode", "system") ?: "system"
             chosenPalette = savedInstanceState.getString("chosenPalette", "system_colors") ?: "system_colors"
         } else {
-            chosenThemeMode = sharedPreferences.getString("cached_theme_mode", "system") ?: "system"
-            chosenPalette = sharedPreferences.getString("cached_color_style", "system_colors") ?: "system_colors"
+            chosenThemeMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this)
+            chosenPalette = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this)
         }
 
-        val cachedFont = sharedPreferences.getBoolean("cached_use_custom_font", true)
+        val cachedFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this)
 
         themeSettingsManager.applyThemeMode(chosenThemeMode)
         themeSettingsManager.applyColorStyle(this, chosenPalette)
@@ -125,9 +125,8 @@ class SetupActivity : AppCompatActivity() {
 
     /** Fresh install: offer to bring back a previous backup before setup continues. */
     private fun maybeOfferBackupRestore() {
-        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
-        if (prefs.getBoolean("restore_offer_shown", false)) return
-        prefs.edit().putBoolean("restore_offer_shown", true).apply()
+        if (com.music.myusiq.utils.MyusiqPrefs.isRestoreOfferShown(this)) return
+        com.music.myusiq.utils.MyusiqPrefs.setRestoreOfferShown(this)
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(R.string.first_run_restore_title)
             .setMessage(R.string.first_run_restore_message)
@@ -289,9 +288,7 @@ class SetupActivity : AppCompatActivity() {
     fun onThemeChanged(theme: String) {
         if (chosenThemeMode == theme) return
         chosenThemeMode = theme
-        getSharedPreferences("app_prefs", MODE_PRIVATE).edit()
-            .putString("cached_theme_mode", theme)
-            .apply()
+        com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(this, theme)
         lifecycleScope.launch {
             themeSettingsManager.saveThemeMode(theme)
             themeSettingsManager.applyThemeMode(theme)
@@ -301,9 +298,7 @@ class SetupActivity : AppCompatActivity() {
     fun onPaletteChanged(palette: String) {
         if (chosenPalette == palette) return
         chosenPalette = palette
-        getSharedPreferences("app_prefs", MODE_PRIVATE).edit()
-            .putString("cached_color_style", palette)
-            .apply()
+        com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(this, palette)
         lifecycleScope.launch {
             themeSettingsManager.saveColorStyle(palette)
         }
@@ -330,14 +325,11 @@ class SetupActivity : AppCompatActivity() {
             // folders chosen here are visible at once.
             com.music.myusiq.data.platform.AndroidMusicScanner.invalidateCache()
 
-            val cachedFont = getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("cached_use_custom_font", true)
+            val cachedFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this@SetupActivity)
 
-            getSharedPreferences("app_prefs", MODE_PRIVATE).edit().apply {
-                putString("cached_theme_mode", chosenThemeMode)
-                putString("cached_color_style", chosenPalette)
-                putBoolean("cached_use_custom_font", cachedFont)
-                apply()
-            }
+            com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(this@SetupActivity, chosenThemeMode)
+            com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(this@SetupActivity, chosenPalette)
+            com.music.myusiq.utils.MyusiqPrefs.setCachedUseCustomFont(this@SetupActivity, cachedFont)
             
             getSharedPreferences("app_setup_prefs", MODE_PRIVATE).edit().apply {
                 putBoolean("is_setup_complete", true)

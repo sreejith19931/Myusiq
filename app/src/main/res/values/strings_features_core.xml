@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="section_smart_collections">Smart Collections</string>
+    <string name="section_time_machine">Time Machine</string>
+    <string name="collection_never_played">Never Played</string>
+    <string name="collection_unplayed_6_months">Unplayed for 6 Months</string>
+    <string name="collection_recently_added">Recently Added</string>
+    <string name="collection_lossless_only">Lossless Only</string>
+    <string name="collection_favourite_artists">Favourite Artists</string>
+    <string name="collection_top_rated">Top Rated</string>
+    <string name="recap_monthly">Monthly Recap</string>
+    <string name="recap_yearly">Yearly Recap</string>
+    <string name="recap_summary_plays">%1$d plays in this period</string>
+    <string name="recap_summary_time">%1$s listened</string>
+    <string name="recap_summary_days">%1$d active days · best streak %2$d days</string>
+    <string name="recap_top_artists_label">Top artists</string>
+    <string name="recap_top_tracks_label">Top tracks</string>
+    <string name="recap_rediscovered_label">Rediscovered</string>
+    <string name="recap_empty">No plays in this period yet.</string>
+    <string name="recap_play_top">Play top tracks</string>
+    <string name="recap_duration_hm">%1$dh %2$dm</string>
+    <string name="recap_duration_m">%1$dm</string>
+    <string name="recap_duration_s">%1$ds</string>
+    <string name="rating_label">Your rating</string>
+    <string name="rating_set">%1$d stars</string>
+    <string name="rating_star_cd">Rate %1$d stars</string>
+    <string name="bookmark_add">Bookmark this spot</string>
+    <string name="bookmark_jump">Jump to %1$s</string>
+    <string name="bookmark_remove">Remove bookmark</string>
+    <string name="bookmark_added">Bookmark saved</string>
+    <string name="bookmark_section">Bookmarks</string>
+    <string name="series_resume">Resume series at %1$s</string>
+    <string name="series_resume_started">Resuming series</string>
+</resources>

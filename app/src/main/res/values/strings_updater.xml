@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Sideload updater failure reasons (R21 / I13). -->
+    <string name="update_failed_integrity">The downloaded update did not match the release file. Nothing was installed. Open the releases page and download the APK again.</string>
+    <string name="update_failed_source">The update link did not come from GitHub over HTTPS. Nothing was installed.</string>
+    <string name="update_failed_installer">The system installer rejected the update. Open the releases page to download it again.</string>
+    <string name="update_close">Close</string>
+</resources>

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +29,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.AmbientMode
+import androidx.wear.compose.foundation.LocalAmbientModeManager
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListAnchorType
@@ -42,6 +45,7 @@ import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import com.music.myusiq.wear.R
 import com.music.myusiq.wear.controller.WearMediaController
+import com.music.myusiq.wear.surface.WearAmbientStyle
 
 @Composable
 fun WearNowPlayingScreen(
@@ -63,6 +67,20 @@ fun WearNowPlayingScreen(
     val progress = if (durationMs > 0) {
         (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+
+    // Low-power always-on pass: black background, dim grey text, no artwork
+    // decode and no interactive controls, so the display stays low power and
+    // does not burn in.
+    val ambientMode = LocalAmbientModeManager.current?.currentAmbientMode
+    if (ambientMode is AmbientMode.Ambient) {
+        WearAmbientNowPlaying(
+            title = title,
+            artist = if (noPhone) stringResource(R.string.open_phone_hint) else artist,
+            isPlaying = isPlaying,
+            progress = progress,
+        )
+        return
+    }
 
     val playPauseColors = if (accentColor != null) {
         val container = accentColor!!
@@ -275,6 +293,71 @@ fun WearNowPlayingScreen(
                         )
                     }
                 }
+                }
+            }
+        }
+    }
+}
+
+/** Dimmed, static render pass for ambient (always-on) mode. */
+@Composable
+private fun WearAmbientNowPlaying(
+    title: String,
+    artist: String,
+    isPlaying: Boolean,
+    progress: Float,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(WearAmbientStyle.BACKGROUND)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = Color(WearAmbientStyle.TEXT),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = artist,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color(WearAmbientStyle.SECONDARY),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                text = stringResource(
+                    if (isPlaying) R.string.complication_playing else R.string.complication_paused
+                ),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(WearAmbientStyle.SECONDARY),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (WearAmbientStyle.showProgress(true) && progress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 8.dp)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(Color(WearAmbientStyle.PROGRESS))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(2.dp)
+                            .background(Color(WearAmbientStyle.TEXT))
+                    )
                 }
             }
         }

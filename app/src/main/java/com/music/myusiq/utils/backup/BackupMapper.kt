@@ -11,13 +11,14 @@ import com.music.myusiq.domain.models.TrackEntity
 /** Converts database rows to the backup file shape and back. Pure Kotlin. */
 object BackupMapper {
 
-    fun track(entity: TrackEntity) = BackupTrack(
+    fun track(entity: TrackEntity, path: String? = null) = BackupTrack(
         id = entity.id,
         title = entity.title,
         artist = entity.artist,
         isFavorite = entity.isFavorite,
         waveformAmplitudes = entity.waveformAmplitudes,
         energyScore = entity.energyScore,
+        path = path,
     )
 
     /** Null id means the row cannot be restored, so it is dropped. */
@@ -33,12 +34,13 @@ object BackupMapper {
             )
         }
 
-    fun history(entity: SongHistory) = BackupHistory(
+    fun history(entity: SongHistory, path: String? = null) = BackupHistory(
         songId = entity.songId,
         title = entity.title,
         artist = entity.artist,
         durationMs = entity.durationMs,
         timestamp = entity.timestamp,
+        path = path,
     )
 
     fun history(payload: BackupHistory): SongHistory? =
@@ -108,7 +110,7 @@ object BackupMapper {
             )
         }
 
-    fun moodProfile(entity: MoodProfile) = BackupMoodProfile(
+    fun moodProfile(entity: MoodProfile, path: String? = null) = BackupMoodProfile(
         trackId = entity.trackId,
         energyScore = entity.energyScore,
         bpm = entity.bpm,
@@ -120,6 +122,7 @@ object BackupMapper {
         listenFeedback = entity.listenFeedback,
         listenSamples = entity.listenSamples,
         updatedAt = entity.updatedAt,
+        path = path,
     )
 
     fun moodProfile(payload: BackupMoodProfile): MoodProfile? =

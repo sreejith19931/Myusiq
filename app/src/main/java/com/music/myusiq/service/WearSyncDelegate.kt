@@ -2,13 +2,14 @@ package com.music.myusiq.service
 
 import android.content.Context
 import android.media.AudioManager
-import com.music.myusiq.utils.AppLog as Log
+import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import com.music.myusiq.DatabaseProvider
+import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.utils.ArtworkUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,11 @@ import kotlinx.coroutines.withContext
  * and the playlist list to paired wearables, and interprets the commands the
  * wearable app sends back. Playback actions are delegated to [Bridge] so the
  * service keeps its focus/audio-focus rules in one place.
+ *
+ * The phone pushes only when something visible changes, plus a slow position
+ * resync. The watch advances its progress bar from its own clock, so a
+ * per-second full state with queue and artwork was wasted battery and
+ * Bluetooth bandwidth (R16 / I7).
  */
 class WearSyncDelegate(
     private val context: Context,
@@ -32,7 +38,36 @@ class WearSyncDelegate(
         fun next()
         fun prev()
         fun playIndex(index: Int)
+        /** Sleep timer in minutes; 0 cancels it. */
+        fun setSleepTimer(minutes: Int) {}
+        /** End mode: "off", "track" or "queue". */
+        fun setSleepEndMode(mode: String) {}
+        fun cancelSleep() {}
     }
+
+    /** One read of the player, taken on Main. */
+    private data class PlayerState(
+        val isPlaying: Boolean,
+        val title: String,
+        val artist: String,
+        val currentIndex: Int,
+        val queueCount: Int,
+        val positionMs: Long,
+        val durationMs: Long,
+        val queue: WearSyncPolicy.QueueSlice,
+        val trackKey: String,
+        val artworkData: ByteArray?,
+        val artworkUri: Uri?,
+        val songId: Long,
+        val songPath: String,
+    )
+
+    private val lock = Any()
+    private var lastSignature: String? = null
+    private var lastSentAt = 0L
+    private var lastQueueSignature: String? = null
+    private var lastArtworkTrackKey: String? = null
+    private var lastArtworkSentTrackKey: String? = null
 
     fun handleCommand(path: String, payload: ByteArray? = null) {
         scope.launch(Dispatchers.Main) {
@@ -51,93 +86,156 @@ class WearSyncDelegate(
                         String(bytes).toIntOrNull()?.let { bridge.playIndex(it) }
                     }
                 }
-                "/myusiq/request_sync", "/request_sync" -> syncState()
+                "/myusiq/sleep_timer", "/sleep_timer" -> {
+                    payload?.let { bytes ->
+                        String(bytes).trim().toIntOrNull()?.let { bridge.setSleepTimer(it) }
+                    }
+                }
+                "/myusiq/sleep_end", "/sleep_end" -> {
+                    bridge.setSleepEndMode(payload?.let { String(it).trim() } ?: "off")
+                }
+                "/myusiq/sleep_cancel", "/sleep_cancel" -> bridge.cancelSleep()
             }
-            syncState()
+            // A command reply is a direct answer to the watch: send it now.
+            syncState(force = true, urgent = true)
         }
     }
 
-    fun syncState() {
+    /** Reads the current player fields on Main and returns a plain snapshot. */
+    private suspend fun readPlayerState(): PlayerState = withContext(Dispatchers.Main) {
+        val player = bridge.player()
+        val isPlaying = (player.isPlaying || player.playWhenReady) &&
+            player.playbackState != Player.STATE_ENDED &&
+            player.playbackState != Player.STATE_IDLE
+        val currentItem = player.currentMediaItem
+        val metadata = currentItem?.mediaMetadata
+        val title = metadata?.title?.toString() ?: "No Track Playing"
+        val artist = metadata?.artist?.toString() ?: "Myusiq"
+
+        val queueCount = player.mediaItemCount
+        val currentIndex = player.currentMediaItemIndex
+        val positionMs = player.currentPosition
+        val rawDuration = player.duration
+        val durationMs = if (rawDuration == C.TIME_UNSET) 0L else rawDuration.coerceAtLeast(0L)
+
+        val titles = ArrayList<String>()
+        val artists = ArrayList<String>()
+        val capped = minOf(queueCount, WearSyncPolicy.MAX_QUEUE_ITEMS)
+        for (i in 0 until capped) {
+            val item = player.getMediaItemAt(i)
+            titles.add(item.mediaMetadata.title?.toString() ?: "Track $i")
+            artists.add(item.mediaMetadata.artist?.toString() ?: "")
+        }
+        val queue = WearSyncPolicy.QueueSlice(titles, artists)
+
+        val extras = metadata?.extras
+        PlayerState(
+            isPlaying = isPlaying,
+            title = title,
+            artist = artist,
+            currentIndex = currentIndex,
+            queueCount = queueCount,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            queue = queue,
+            trackKey = currentItem?.mediaId ?: "$title|$artist",
+            artworkData = metadata?.artworkData,
+            artworkUri = metadata?.artworkUri,
+            songId = extras?.getLong("id") ?: -1L,
+            songPath = extras?.getString("path") ?: "",
+        )
+    }
+
+    /** Reads artwork bytes only when a track needs its cover sent. */
+    private fun readArtwork(state: PlayerState): ByteArray? {
+        val artworkData = state.artworkData
+        if (artworkData != null && artworkData.isNotEmpty()) return artworkData
+        val artworkUri = state.artworkUri
+        if (artworkUri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(artworkUri)?.use { stream -> stream.readBytes() }
+                if (bytes != null && bytes.isNotEmpty()) return bytes
+            } catch (e: Exception) {
+                Log.e("PlaybackService", "Error reading artwork uri for wear", e)
+            }
+        }
+        if (state.songId != -1L || state.songPath.isNotEmpty()) {
+            val artFile = ArtworkUtils.getArtworkFile(context, state.songId, state.songPath)
+            if (artFile != null && artFile.exists()) {
+                try {
+                    return artFile.readBytes()
+                } catch (e: Exception) {
+                    Log.e("PlaybackService", "Error reading artwork file for wear", e)
+                }
+            }
+        }
+        return null
+    }
+
+    /**
+     * Pushes the state to the watch when it changed, or when the resync
+     * interval has passed. [force] sends now (a watch request or command);
+     * [urgent] marks only those direct replies as urgent.
+     */
+    fun syncState(force: Boolean = false, urgent: Boolean = false) {
         scope.launch(Dispatchers.IO) {
             try {
-                val player = withContext(Dispatchers.Main) { bridge.player() }
-                val isPlaying = withContext(Dispatchers.Main) {
-                    (player.isPlaying || player.playWhenReady) &&
-                        player.playbackState != Player.STATE_ENDED &&
-                        player.playbackState != Player.STATE_IDLE
-                }
-                val currentItem = withContext(Dispatchers.Main) { player.currentMediaItem }
-                val metadata = currentItem?.mediaMetadata
-                val title = metadata?.title?.toString() ?: "No Track Playing"
-                val artist = metadata?.artist?.toString() ?: "Myusiq"
-
-                val queueCount = withContext(Dispatchers.Main) { player.mediaItemCount }
-                val currentIndex = withContext(Dispatchers.Main) { player.currentMediaItemIndex }
-                val positionMs = withContext(Dispatchers.Main) { player.currentPosition }
-                val rawDuration = withContext(Dispatchers.Main) { player.duration }
-                val durationMs = if (rawDuration == C.TIME_UNSET) 0L else rawDuration.coerceAtLeast(0L)
-                val queueTitles = mutableListOf<String>()
-                val queueArtists = mutableListOf<String>()
-                withContext(Dispatchers.Main) {
-                    for (i in 0 until queueCount) {
-                        val item = player.getMediaItemAt(i)
-                        queueTitles.add(item.mediaMetadata.title?.toString() ?: "Track $i")
-                        queueArtists.add(item.mediaMetadata.artist?.toString() ?: "Unknown")
+                val state = readPlayerState()
+                val signature = WearSyncPolicy.stateSignature(
+                    isPlaying = state.isPlaying,
+                    title = state.title,
+                    artist = state.artist,
+                    currentIndex = state.currentIndex,
+                    durationMs = state.durationMs,
+                    queue = state.queue,
+                    queueCount = state.queueCount,
+                )
+                val now = System.currentTimeMillis()
+                synchronized(lock) {
+                    if (!WearSyncPolicy.shouldSend(lastSignature, lastSentAt, now, signature, force = force)) {
+                        return@launch
                     }
-                }
+                    val queueSignature = state.queueCount.toString() + "|" + state.queue.signature()
+                    val sendQueue = lastQueueSignature == null || queueSignature != lastQueueSignature
+                    val trackChanged = state.trackKey != lastArtworkTrackKey
+                    val artworkNotYetSent = lastArtworkSentTrackKey != state.trackKey
 
-                val artworkData = metadata?.artworkData
-                val artworkUri = metadata?.artworkUri
+                    var artBytes: ByteArray? = null
+                    if (trackChanged || artworkNotYetSent) {
+                        artBytes = readArtwork(state)
+                    }
+                    val sendArtwork = trackChanged && artBytes != null &&
+                        WearSyncPolicy.artworkAllowed(artBytes.size)
 
-                var artBytes: ByteArray? = if (artworkData != null && artworkData.isNotEmpty()) {
-                    artworkData
-                } else if (artworkUri != null) {
-                    try {
-                        context.contentResolver.openInputStream(artworkUri)?.use { stream ->
-                            stream.readBytes()
+                    val putDataMapReq = PutDataMapRequest.create("/myusiq/state").apply {
+                        dataMap.putBoolean("isPlaying", state.isPlaying)
+                        dataMap.putString("title", state.title)
+                        dataMap.putString("artist", state.artist)
+                        dataMap.putLong("timestamp", now)
+                        dataMap.putInt("currentIndex", state.currentIndex)
+                        dataMap.putLong("position", state.positionMs)
+                        dataMap.putLong("duration", state.durationMs)
+                        // Queue only when it changed; the watch keeps its last
+                        // queue when these keys are absent.
+                        if (sendQueue) {
+                            dataMap.putStringArrayList("queueTitles", ArrayList(state.queue.titles))
+                            dataMap.putStringArrayList("queueArtists", ArrayList(state.queue.artists))
                         }
-                    } catch (e: Exception) {
-                        Log.e("PlaybackService", "Error reading artwork uri for wear", e)
-                        null
-                    }
-                } else {
-                    null
-                }
-
-                if (artBytes == null && currentItem != null) {
-                    val extras = metadata?.extras
-                    val songId = extras?.getLong("id") ?: -1L
-                    val songPath = extras?.getString("path") ?: ""
-                    if (songId != -1L || songPath.isNotEmpty()) {
-                        val artFile = ArtworkUtils.getArtworkFile(context, songId, songPath)
-                        if (artFile != null && artFile.exists()) {
-                            try {
-                                artBytes = artFile.readBytes()
-                            } catch (e: Exception) {
-                                Log.e("PlaybackService", "Error reading artwork file for wear", e)
-                            }
+                        // Artwork only on track change, and only when it fits.
+                        if (sendArtwork && artBytes != null) {
+                            dataMap.putAsset("artwork", Asset.createFromBytes(artBytes))
                         }
                     }
-                }
+                    val request = putDataMapReq.asPutDataRequest()
+                    if (urgent) request.setUrgent()
+                    Wearable.getDataClient(context).putDataItem(request)
 
-                val putDataMapReq = PutDataMapRequest.create("/myusiq/state").apply {
-                    dataMap.putBoolean("isPlaying", isPlaying)
-                    dataMap.putString("title", title)
-                    dataMap.putString("artist", artist)
-                    dataMap.putLong("timestamp", System.currentTimeMillis())
-                    dataMap.putStringArrayList("queueTitles", ArrayList(queueTitles))
-                    dataMap.putStringArrayList("queueArtists", ArrayList(queueArtists))
-                    // Watch-side progress + active queue highlight (interpolated locally,
-                    // anchored to the watch's own clock at event receipt).
-                    dataMap.putInt("currentIndex", currentIndex)
-                    dataMap.putLong("position", positionMs)
-                    dataMap.putLong("duration", durationMs)
-                    if (artBytes != null && artBytes.isNotEmpty()) {
-                        dataMap.putAsset("artwork", Asset.createFromBytes(artBytes))
-                    }
+                    lastSignature = signature
+                    lastSentAt = now
+                    if (sendQueue) lastQueueSignature = queueSignature
+                    if (trackChanged) lastArtworkTrackKey = state.trackKey
+                    if (sendArtwork) lastArtworkSentTrackKey = state.trackKey
                 }
-                val request = putDataMapReq.asPutDataRequest().setUrgent()
-                Wearable.getDataClient(context).putDataItem(request)
             } catch (e: Exception) {
                 Log.e("PlaybackService", "Error syncing state to wearables", e)
             }
@@ -161,8 +259,7 @@ class WearSyncDelegate(
                     dataMap.putIntegerArrayList("playlistSizes", playlistSizes)
                     dataMap.putLong("timestamp", System.currentTimeMillis())
                 }
-                val request = putDataMapReq.asPutDataRequest().setUrgent()
-                Wearable.getDataClient(context).putDataItem(request)
+                Wearable.getDataClient(context).putDataItem(putDataMapReq.asPutDataRequest())
             } catch (e: Exception) {
                 Log.e("PlaybackService", "Error syncing playlists to wearables", e)
             }

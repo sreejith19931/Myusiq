@@ -8,22 +8,30 @@ object BackupMessages {
 
     fun of(context: Context, result: BackupManager.RestoreResult): String = when (result) {
         is BackupManager.RestoreResult.Success -> {
-            val base = context.getString(
+            var message = context.getString(
                 R.string.restore_successful_count,
                 result.playlists,
                 result.favorites,
                 result.historyEntries,
             )
+            if (result.resolvedTracks > 0 || result.skippedTracks > 0) {
+                // Say how many track rows were resolved for this phone and how
+                // many could not be found, so a partial restore is never silent.
+                message += " " + context.getString(
+                    R.string.restore_tracks_summary,
+                    result.resolvedTracks,
+                    result.skippedTracks,
+                )
+            }
             if (result.missingFolders > 0) {
                 // The data is back, but its folders are not: an empty library
                 // without this line looks like a failed restore.
-                base + " " + context.resources.getQuantityString(
-                    R.plurals.restore_folders_missing,
-                    result.missingFolders,
+                message + " " + context.getString(
+                    R.string.restore_folders_missing,
                     result.missingFolders,
                 )
             } else {
-                base
+                message
             }
         }
         BackupManager.RestoreResult.PasswordRequired -> context.getString(R.string.restore_password_required)

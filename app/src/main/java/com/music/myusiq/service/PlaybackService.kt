@@ -167,6 +167,16 @@ class PlaybackService : MediaLibraryService() {
                     exoPlayer.play()
                 }
             }
+            override fun setSleepTimer(minutes: Int) {
+                if (minutes <= 0) cancelServiceSleepTimer() else startServiceSleepTimer(minutes)
+            }
+            override fun setSleepEndMode(mode: String) {
+                applySleepEndMode(SleepTimerPolicy.parseEndMode(mode))
+            }
+            override fun cancelSleep() {
+                cancelServiceSleepTimer()
+                applySleepEndMode(SleepEndMode.OFF)
+            }
         })
     }
     
@@ -176,6 +186,11 @@ class PlaybackService : MediaLibraryService() {
     private var lastHistoryPrune = 0L
     
     var stopAfterCurrentTrack: Boolean = false
+    /** Sleep timer v2 end mode (off / end of track / end of queue or album). */
+    private var sleepEndMode: SleepEndMode = SleepEndMode.OFF
+    /** Set when the pre-stop fade has started; the next auto transition stops. */
+    private var sleepStopAtNextTransition = false
+    private var serviceSleepJob: Job? = null
     private var isFadingForSleep = false
     private var isFadingForStopAfterTrack = false
     // Set while the gapless-fallback tail pre-fade is running (see the
@@ -256,8 +271,12 @@ class PlaybackService : MediaLibraryService() {
                 hasAudioFocus = false
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                duckingFactor = 0.2f
-                updateAllPlayersVolume()
+                // Respect the "Audio ducking" switch: when it is off the music
+                // keeps its full volume while a notification sound plays.
+                if (MyusiqPrefs.isDuckingEnabled(this@PlaybackService)) {
+                    duckingFactor = 0.2f
+                    updateAllPlayersVolume()
+                }
             }
         }
     }
@@ -401,7 +420,8 @@ class PlaybackService : MediaLibraryService() {
         // Keep monitoring when fade-in is on even with crossfade off: the
         // gapless fallback still needs the tail pre-fade so the next item
         // never starts at full volume.
-        if (!crossfadeEnabled && !MyusiqPrefs.isFadeInEnabled(this) && !stopAfterCurrentTrack) {
+        if (!crossfadeEnabled && !MyusiqPrefs.isFadeInEnabled(this) && !stopAfterCurrentTrack &&
+            sleepEndMode == SleepEndMode.OFF) {
             volumeAnimatorA?.cancel()
             volumeAnimatorB?.cancel()
             if (!isFadingForSleep && !isFadingForStopAfterTrack) {
@@ -425,10 +445,25 @@ class PlaybackService : MediaLibraryService() {
                         val remaining = duration - current.currentPosition
                         Log.d("PlaybackService", "Crossfade Monitor: pos=${current.currentPosition}, dur=$duration, remaining=$remaining, threshold=$crossfadeDurationMs, hasNext=${current.hasNextMediaItem()}")
                         
-                        if (stopAfterCurrentTrack) {
-                            if ((remaining <= 8000L) && (!isFadingForStopAfterTrack) && (!isFadingForSleep)) {
+                        val endMode = when {
+                            sleepEndMode != SleepEndMode.OFF -> sleepEndMode
+                            stopAfterCurrentTrack -> SleepEndMode.TRACK
+                            else -> SleepEndMode.OFF
+                        }
+                        val stopHere = endMode == SleepEndMode.TRACK ||
+                            SleepTimerPolicy.stopsAtEndOfQueue(endMode, current.hasNextMediaItem())
+                        if (stopHere) {
+                            if (!isFadingForStopAfterTrack && !isFadingForSleep &&
+                                SleepTimerPolicy.shouldStartFade(
+                                    endMode,
+                                    remaining,
+                                    current.hasNextMediaItem(),
+                                    crossfadeAnimator?.isRunning == true,
+                                )
+                            ) {
                                 isFadingForStopAfterTrack = true
-                                fadeOut(current, remaining.coerceAtLeast(1000L))
+                                sleepStopAtNextTransition = true
+                                fadeOut(current, SleepTimerPolicy.fadeDurationMs(remaining))
                             }
                             delay(500.milliseconds)
                             continue
@@ -965,10 +1000,13 @@ class PlaybackService : MediaLibraryService() {
                                     }
                                     parentId.startsWith("PLAYLIST_", ignoreCase = true) -> {
                                         val id = parentId.substring("PLAYLIST_".length).toLongOrNull() ?: -1L
-                                        val playlistWithTracks = musicRepository.getPlaylistWithTracks(id).firstOrNull()
-                                        playlistWithTracks?.tracks?.mapNotNull { track ->
+                                        // The relation has no ORDER BY, so it comes back in
+                                        // insertion order. Use the ordered query so the
+                                        // order the user dragged is the order that plays.
+                                        val ordered = musicRepository.getOrderedPlaylistTracks(id).firstOrNull() ?: emptyList()
+                                        ordered.mapNotNull { track ->
                                             allSongs.find { it.id.toString() == track.id }?.toMediaItem(parentId = parentId)
-                                        } ?: emptyList()
+                                        }
                                     }
                                     parentId.startsWith("SMART_", ignoreCase = true) -> {
                                         val id = parentId.substring("SMART_".length).toLongOrNull() ?: -1L
@@ -1189,8 +1227,11 @@ class PlaybackService : MediaLibraryService() {
                                 id.startsWith("PLAYLIST_", ignoreCase = true) || parentId?.startsWith("PLAYLIST_", ignoreCase = true) == true -> {
                                     val pId = if (id.startsWith("PLAYLIST_", ignoreCase = true)) id else parentId!!
                                     val playlistId = pId.substring("PLAYLIST_".length).toLongOrNull() ?: -1L
-                                    val playlistWithTracks = musicRepository.getPlaylistWithTracks(playlistId).firstOrNull()
-                                    playlistWithTracks?.tracks?.forEach { track ->
+                                    // Keep the user's manual order when a playlist is
+                                    // started from a media id, not the relation's
+                                    // insertion order.
+                                    val ordered = musicRepository.getOrderedPlaylistTracks(playlistId).firstOrNull() ?: emptyList()
+                                    ordered.forEach { track ->
                                         allSongs.find { it.id.toString() == track.id }?.let {
                                             resolvedItems.add(it.toMediaItem(parentId = pId))
                                         }
@@ -1313,7 +1354,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-                val availableSessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
+                val builder = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_GET_LIBRARY_ROOT)
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN)
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_GET_ITEM)
@@ -1321,16 +1362,27 @@ class PlaybackService : MediaLibraryService() {
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_UNSUBSCRIBE)
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_SEARCH)
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_GET_SEARCH_RESULT)
-                    .add(SessionCommand("ACTION_TOGGLE_FAVORITE", Bundle.EMPTY))
-                    .add(SessionCommand("ACTION_TOGGLE_SHUFFLE", Bundle.EMPTY))
-                    .add(SessionCommand("ACTION_TOGGLE_REPEAT", Bundle.EMPTY))
-                    .add(SessionCommand("ACTION_CYCLE_EQ", Bundle.EMPTY))
-                    .add(SessionCommand("GET_AUDIO_SESSION_ID", Bundle.EMPTY))
-                    .add(SessionCommand("SET_REVERB", Bundle.EMPTY))
-                    .add(SessionCommand("SET_STOP_AFTER_CURRENT", Bundle.EMPTY))
-                    .add(SessionCommand("SET_METADATA_UPDATING", Bundle.EMPTY))
-                    .add(SessionCommand("REFRESH_CURRENT_METADATA", Bundle.EMPTY))
-                    .build()
+                // Only the app itself and trusted system controllers (Android
+                // Auto, the media notification, Bluetooth) can send the app's
+                // private commands. Any other installed app gets the standard
+                // player commands only.
+                if (isTrustedController(controller)) {
+                    builder
+                        .add(SessionCommand("ACTION_TOGGLE_FAVORITE", Bundle.EMPTY))
+                        .add(SessionCommand("ACTION_TOGGLE_SHUFFLE", Bundle.EMPTY))
+                        .add(SessionCommand("ACTION_TOGGLE_REPEAT", Bundle.EMPTY))
+                        .add(SessionCommand("ACTION_CYCLE_EQ", Bundle.EMPTY))
+                        .add(SessionCommand("GET_AUDIO_SESSION_ID", Bundle.EMPTY))
+                        .add(SessionCommand("SET_REVERB", Bundle.EMPTY))
+                        .add(SessionCommand("SET_STOP_AFTER_CURRENT", Bundle.EMPTY))
+                        .add(SessionCommand("SET_SLEEP_END_MODE", Bundle.EMPTY))
+                        .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
+                        .add(SessionCommand("START_SLEEP_FADE", Bundle.EMPTY))
+                        .add(SessionCommand("CANCEL_SLEEP_FADE", Bundle.EMPTY))
+                        .add(SessionCommand("SET_METADATA_UPDATING", Bundle.EMPTY))
+                        .add(SessionCommand("REFRESH_CURRENT_METADATA", Bundle.EMPTY))
+                }
+                val availableSessionCommands = builder.build()
                 
                 val availablePlayerCommands = MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS.buildUpon()
                     .add(Player.COMMAND_PLAY_PAUSE)
@@ -1411,15 +1463,30 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onCustomCommand(session: MediaSession, controller: MediaSession.ControllerInfo, customCommand: SessionCommand, args: Bundle): ListenableFuture<SessionResult> {
+                if (!isTrustedController(controller)) {
+                    Log.w("PlaybackService", "Rejected custom command ${customCommand.customAction} from ${controller.packageName}")
+                    return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                }
                 when (customCommand.customAction) {
                     "ACTION_TOGGLE_FAVORITE" -> {
                         serviceScope.launch(Dispatchers.IO) {
-                            val currentItem = withContext(Dispatchers.Main) { exoPlayer.currentMediaItem }
-                            val trackId = currentItem?.mediaId
+                            val item = withContext(Dispatchers.Main) { exoPlayer.currentMediaItem }
+                            val trackId = item?.mediaId
                             if (trackId != null) {
-                                val isFav = musicRepository.isTrackFavorite(trackId)
+                                val title = item.mediaMetadata.title?.toString().orEmpty()
+                                val artist = item.mediaMetadata.artist?.toString().orEmpty()
+                                // A scanned song often has no library_tracks row yet.
+                                // An UPDATE alone hits zero rows, so the heart looked
+                                // like it worked but Favourites never changed. Upsert
+                                // the row first, like the player screen does.
+                                val existing = musicRepository.getTrackByIdSync(trackId)
+                                val isFav = existing?.isFavorite ?: musicRepository.isTrackFavorite(trackId)
                                 val nextFav = !isFav
-                                musicRepository.updateFavoriteStatus(trackId, nextFav)
+                                if (existing == null) {
+                                    musicRepository.upsertTrack(TrackEntity(trackId, title, artist, nextFav))
+                                } else {
+                                    musicRepository.updateFavoriteStatus(trackId, nextFav)
+                                }
 
                                 val playlists = musicRepository.getPlaylistsWithTracks().firstOrNull() ?: emptyList()
                                 val favPlaylist = playlists.find { it.playlist.name == "Favorites" }
@@ -1491,14 +1558,16 @@ class PlaybackService : MediaLibraryService() {
                     }
                     "SET_STOP_AFTER_CURRENT" -> {
                         val enabled = args.getBoolean("ENABLED", false)
-                        if (stopAfterCurrentTrack && !enabled) {
-                            cancelStopAfterTrackFade()
-                        }
-                        stopAfterCurrentTrack = enabled
-                        if (stopAfterCurrentTrack) {
-                            isFadingForStopAfterTrack = false
-                            startPlaybackMonitoring()
-                        }
+                        applySleepEndMode(if (enabled) SleepEndMode.TRACK else SleepEndMode.OFF)
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    "SET_SLEEP_END_MODE" -> {
+                        applySleepEndMode(SleepTimerPolicy.parseEndMode(args.getString("MODE")))
+                        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                    }
+                    "SET_SLEEP_TIMER" -> {
+                        val minutes = args.getInt("MINUTES", 0)
+                        if (minutes <= 0) cancelServiceSleepTimer() else startServiceSleepTimer(minutes)
                         return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                     }
                     "START_SLEEP_FADE" -> {
@@ -1622,8 +1691,15 @@ class PlaybackService : MediaLibraryService() {
                 isFadingForStopAfterTrack = false
                 isFadingOutForGapless = false
                 
-                if (stopAfterCurrentTrack && reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
-                    stopAfterCurrentTrack = false; player.pause()
+                if ((stopAfterCurrentTrack || sleepStopAtNextTransition) &&
+                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
+                ) {
+                    stopAfterCurrentTrack = false
+                    sleepStopAtNextTransition = false
+                    sleepEndMode = SleepEndMode.OFF
+                    player.pause()
+                    if (player === playerA) volumeAnimatorA?.cancel() else volumeAnimatorB?.cancel()
+                    player.volume = 1.0f * duckingFactor * replayGainOf(player)
                 }
                 
                 val fadeInEnabled = MyusiqPrefs.isFadeInEnabled(applicationContext)
@@ -1701,6 +1777,17 @@ class PlaybackService : MediaLibraryService() {
             
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (exoPlayer !== player) return
+                if (playbackState == Player.STATE_ENDED &&
+                    (sleepEndMode != SleepEndMode.OFF || sleepStopAtNextTransition)
+                ) {
+                    // The queue ended (or the sleep timer stopped on the last item).
+                    sleepStopAtNextTransition = false
+                    stopAfterCurrentTrack = false
+                    sleepEndMode = SleepEndMode.OFF
+                    player.pause()
+                    if (player === playerA) volumeAnimatorA?.cancel() else volumeAnimatorB?.cancel()
+                    player.volume = 1.0f * duckingFactor * replayGainOf(player)
+                }
                 if (playbackState == Player.STATE_READY) {
                     consecutiveErrorCount = 0
                     // A restored track can report 0:00 before the buffer is
@@ -1977,6 +2064,17 @@ class PlaybackService : MediaLibraryService() {
         val action = intent?.action
         Log.d("PlaybackService", "onStartCommand: action=$action")
 
+        // Explicit control actions belong to this app's widgets and watch
+        // listener. The service is exported for media buttons, so another app
+        // could send the same action without the install token.
+        if (com.music.myusiq.utils.InternalIntentGuard.isControlAction(action) &&
+            !com.music.myusiq.utils.InternalIntentGuard.isAuthorized(this, intent)
+        ) {
+            Log.w("PlaybackService", "Ignoring unauthorized action: $action")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
         if (action == ACTION_WEAR_COMMAND) {
             val path = intent.getStringExtra(EXTRA_WEAR_COMMAND_PATH)
             val payload = intent.getByteArrayExtra(EXTRA_WEAR_COMMAND_PAYLOAD)
@@ -1995,6 +2093,11 @@ class PlaybackService : MediaLibraryService() {
         // placeholder is REPLACED by the real media notification instead of lingering forever as a
         // stale "Syncing..." entry next to it.
         if (action == "TOGGLE_PLAY_PAUSE" || action == "NEXT" || action == "PREV" || action == "UPDATE_WIDGET" || action == "SHUFFLE" || action == "REPEAT" || action == ACTION_WEAR_COMMAND) {
+            // The channel is normally made by the notification provider, but a
+            // cold start from a widget or the watch reaches startForeground()
+            // before that provider ever runs. Android rejects a foreground
+            // notification on a missing channel, so make it here first.
+            MediaCardNotificationProvider.ensureChannel(this)
             val currentItem = try { exoPlayer.currentMediaItem } catch (_: Exception) { null }
             val notification = NotificationCompat.Builder(this, MediaCardNotificationProvider.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_music_note_2)
@@ -2091,6 +2194,48 @@ class PlaybackService : MediaLibraryService() {
         isFadingForSleep = false
         if (playerA === exoPlayer) volumeAnimatorA?.cancel() else volumeAnimatorB?.cancel()
         exoPlayer.volume = 1.0f * duckingFactor * replayGainOf(exoPlayer)
+    }
+
+    /** Applies one of the sleep timer end modes and arms the fade monitor. */
+    private fun applySleepEndMode(mode: SleepEndMode) {
+        sleepEndMode = mode
+        stopAfterCurrentTrack = mode == SleepEndMode.TRACK
+        sleepStopAtNextTransition = false
+        if (mode == SleepEndMode.OFF) {
+            cancelStopAfterTrackFade()
+        } else {
+            isFadingForStopAfterTrack = false
+            startPlaybackMonitoring()
+        }
+    }
+
+    /**
+     * Countdown sleep timer owned by the service, so a timer set from the Wear
+     * app keeps running when the phone screen is closed. The in-app timer in
+     * the view model uses the same fade command.
+     */
+    private fun startServiceSleepTimer(minutes: Int) {
+        serviceSleepJob?.cancel()
+        serviceSleepJob = serviceScope.launch {
+            var seconds = minutes.coerceIn(1, 600) * 60
+            var faded = false
+            while (seconds > 0) {
+                if (seconds == 60 && !faded) {
+                    faded = true
+                    startSleepFade()
+                }
+                delay(1000)
+                seconds--
+            }
+            cancelSleepFade()
+            if (exoPlayer.isPlaying) exoPlayer.pause()
+        }
+    }
+
+    private fun cancelServiceSleepTimer() {
+        serviceSleepJob?.cancel()
+        serviceSleepJob = null
+        cancelSleepFade()
     }
 
     private fun refreshCurrentMediaItemMetadata() {
@@ -2269,59 +2414,42 @@ class PlaybackService : MediaLibraryService() {
         } else null
     }
 
-    private fun savePlaybackState() {
-        serviceScope.launch(Dispatchers.Main) {
-            val song = exoPlayer.currentMediaItem
-            val pos = exoPlayer.currentPosition
-            val queueCount = exoPlayer.mediaItemCount
-            val queuePaths = mutableListOf<String>()
-            for (i in 0 until queueCount) {
-                val item = exoPlayer.getMediaItemAt(i)
-                val path = item.mediaMetadata.extras?.getString("path")
-                    ?: item.requestMetadata.mediaUri?.path
-                    ?: item.localConfiguration?.uri?.path
-                if (!path.isNullOrBlank()) {
-                    queuePaths.add(path)
-                }
-            }
+    /** A plain copy of the player state, read on Main before anything is cancelled. */
+    private data class PlaybackSnapshot(
+        val currentPath: String,
+        val positionMs: Long,
+        val queuePaths: List<String>,
+    )
 
-            val currentPath = song?.mediaMetadata?.extras?.getString("path")
-                ?: song?.requestMetadata?.mediaUri?.path
-                ?: song?.localConfiguration?.uri?.path
-
-            withContext(Dispatchers.IO) {
-                if (!currentPath.isNullOrBlank()) {
-                    persistence.saveLastSongPath(currentPath)
-                    persistence.saveLastPosition(pos)
-                }
-                if (queuePaths.isNotEmpty()) {
-                    persistence.saveCurrentQueue(queuePaths)
-                }
-            }
-        }
-    }
-
-    /** Same data as savePlaybackState(), awaited, for onDestroy(). */
-    private suspend fun savePlaybackStateNow() {
-        val item = withContext(Dispatchers.Main) { exoPlayer.currentMediaItem }
-        val pos = withContext(Dispatchers.Main) { exoPlayer.currentPosition.toLong() }
-        val count = withContext(Dispatchers.Main) { exoPlayer.mediaItemCount }
+    /** Reads the player on the calling (Main) thread; touches no coroutine. */
+    private fun capturePlaybackSnapshot(): PlaybackSnapshot? {
+        val item = exoPlayer.currentMediaItem ?: return null
+        val currentPath = item.mediaMetadata.extras?.getString("path")
+            ?: item.requestMetadata.mediaUri?.path
+            ?: item.localConfiguration?.uri?.path
+        if (currentPath.isNullOrBlank()) return null
+        val count = exoPlayer.mediaItemCount
         val paths = mutableListOf<String>()
         for (i in 0 until count) {
-            val mediaItem = withContext(Dispatchers.Main) { exoPlayer.getMediaItemAt(i) }
+            val mediaItem = exoPlayer.getMediaItemAt(i)
             val path = mediaItem.mediaMetadata.extras?.getString("path")
                 ?: mediaItem.requestMetadata.mediaUri?.path
                 ?: mediaItem.localConfiguration?.uri?.path
             if (!path.isNullOrBlank()) paths.add(path)
         }
-        val currentPath = item?.mediaMetadata?.extras?.getString("path")
-            ?: item?.requestMetadata?.mediaUri?.path
-            ?: item?.localConfiguration?.uri?.path
-        if (currentPath.isNullOrBlank()) return
-        withContext(Dispatchers.IO) {
-            persistence.saveLastSongPath(currentPath)
-            persistence.saveLastPosition(pos)
-            if (paths.isNotEmpty()) persistence.saveCurrentQueue(paths)
+        return PlaybackSnapshot(currentPath, exoPlayer.currentPosition.toLong(), paths)
+    }
+
+    private suspend fun savePlaybackSnapshot(snapshot: PlaybackSnapshot) {
+        persistence.saveLastSongPath(snapshot.currentPath)
+        persistence.saveLastPosition(snapshot.positionMs)
+        if (snapshot.queuePaths.isNotEmpty()) persistence.saveCurrentQueue(snapshot.queuePaths)
+    }
+
+    private fun savePlaybackState() {
+        serviceScope.launch(Dispatchers.Main) {
+            val snapshot = capturePlaybackSnapshot() ?: return@launch
+            withContext(Dispatchers.IO) { savePlaybackSnapshot(snapshot) }
         }
     }
 
@@ -2345,11 +2473,17 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         if (activeInstance?.get() === this) activeInstance = null
-        // Save the place before the scope dies, then give focus back.
-        try {
-            kotlinx.coroutines.runBlocking { withTimeoutOrNull(2_000) { savePlaybackStateNow() } }
-        } catch (e: Exception) {
-            Log.w("PlaybackService", "Could not save the position on destroy", e)
+        // onDestroy runs on Main. Read the player fields right here (one short
+        // main-thread read), then write to DataStore on IO in a detached
+        // coroutine. The old runBlocking blocked Main while its nested
+        // Dispatchers.Main calls could never run, so the 2 s timeout always
+        // expired and the place was lost.
+        val snapshot = runCatching { capturePlaybackSnapshot() }.getOrNull()
+        if (snapshot != null) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                runCatching { savePlaybackSnapshot(snapshot) }
+                    .onFailure { Log.w("PlaybackService", "Could not save the position on destroy", it) }
+            }
         }
         abandonAudioFocus()
         positionSaveJob?.cancel()
@@ -2374,6 +2508,10 @@ class PlaybackService : MediaLibraryService() {
         }
         super.onDestroy()
     }
+
+    /** The app itself, or a system controller such as Android Auto or the media button handler. */
+    private fun isTrustedController(controller: MediaSession.ControllerInfo): Boolean =
+        controller.packageName == packageName || controller.isTrusted
 
     fun handleWearCommand(path: String, payload: ByteArray? = null) {
         wearSync.handleCommand(path, payload)

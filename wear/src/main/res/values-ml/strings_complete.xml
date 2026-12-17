@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Myusiq</string>
+    <string name="tile_label">Myusiq</string>
+    <string name="tile_play">പ്ലേ ചെയ്യുക</string>
+    <string name="tile_pause">പോസ് ചെയ്യുക</string>
+    <string name="complication_label">Myusiq ഇപ്പോൾ പ്ലേ ചെയ്യുന്നത്</string>
+    <string name="complication_playing">പ്ലേ ചെയ്യുന്നു</string>
+    <string name="complication_paused">പോസ് ചെയ്തു</string>
+    <string name="update_verify_failed">അപ്ഡേറ്റ് ഫയൽ അതിന്റെ സുരക്ഷാ പരിശോധനയിൽ വിജയിച്ചില്ല.</string>
+</resources>

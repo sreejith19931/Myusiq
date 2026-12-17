@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- F2: scheduled local encrypted backup -->
+    <string name="feature_scheduled_backup_title">Scheduled encrypted backup</string>
+    <string name="feature_scheduled_backup_desc">Write an encrypted backup to a folder you pick</string>
+    <string name="feature_scheduled_backup_off">Off</string>
+    <string name="feature_scheduled_backup_on">Every %1$d days · keep %2$d backups</string>
+    <string name="feature_scheduled_backup_last_ok">Last run: %1$s · %2$s</string>
+    <string name="feature_scheduled_backup_last_fail">Last run failed: %1$s · %2$s</string>
+    <string name="feature_scheduled_backup_never">No backup has run yet</string>
+    <string name="feature_scheduled_backup_password">Backup password</string>
+    <string name="feature_scheduled_backup_interval">Interval in days (1-90)</string>
+    <string name="feature_scheduled_backup_retention">Backups to keep (1-50)</string>
+    <string name="feature_scheduled_backup_save">Save</string>
+    <string name="feature_scheduled_backup_off_button">Turn off</string>
+    <string name="feature_scheduled_backup_missing_password">Set a password for the encrypted backup</string>
+    <string name="feature_scheduled_backup_invalid">Enter a whole number: days 1-90, keep 1-50</string>
+    <string name="feature_scheduled_backup_saved">Scheduled backup saved</string>
+    <string name="feature_scheduled_backup_folder_failed">Could not get write access to that folder</string>
+    <string name="feature_scheduled_backup_folder">Folder: %1$s</string>
+
+    <!-- F3: batch rename from tags -->
+    <string name="feature_batch_rename_title">Batch rename files</string>
+    <string name="feature_batch_rename_desc">Rename track files from their tags with a preview and undo</string>
+    <string name="feature_batch_rename_header">Batch rename</string>
+    <string name="feature_batch_rename_summary">%1$d files will be renamed. Review the list before you continue.</string>
+    <string name="feature_batch_rename_none">Every file name already matches its tags.</string>
+    <string name="feature_batch_rename_apply">Rename %1$d files</string>
+    <string name="feature_batch_rename_undo">Undo last rename (%1$d)</string>
+    <string name="feature_batch_rename_done">Renamed %1$d files</string>
+    <string name="feature_batch_rename_partial">Renamed %1$d files; %2$d failed</string>
+    <string name="feature_batch_rename_undo_done">Undid %1$d renames</string>
+    <string name="feature_batch_rename_undo_none">Nothing to undo</string>
+    <string name="feature_batch_rename_close">Close</string>
+</resources>

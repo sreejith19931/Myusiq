@@ -27,15 +27,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    lint {
-        // Translations (hi/ta/ml) are added incrementally; the ~110 hardcoded
-        // layout strings still awaiting round 2 are tracked as i18n debt, so
-        // MissingTranslation must not fail the build until they land.
-        // Re-enabling this needs every new English string translated into hi,
-        // ta and ml first (about 40 strings in this tree). Until then the check
-        // stays off, and the scanned rules still fail the build on an error.
-        disable += "MissingTranslation"
-    }
 
     signingConfigs {
         val keystorePropertiesFile = rootProject.file("keystore.properties")
@@ -186,10 +177,10 @@ dependencies {
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.play.services.wearable)
     implementation(libs.play.app.update)
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    implementation(libs.androidx.work.runtime.ktx)
     // Applies app/src/main/baseline-prof.txt on first run after an install.
     implementation(libs.androidx.profileinstaller)
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation(libs.androidx.documentfile)
     ksp(libs.androidx.room.compiler)
 }
 

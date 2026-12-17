@@ -2,4 +2,6 @@
 <!-- Keep scrobble credentials out of legacy Auto Backup on Android 11 and below. -->
 <full-backup-content>
     <exclude domain="sharedpref" path="scrobble_prefs.xml" />
+    <!-- The scheduled backup password stays on this device only. -->
+    <exclude domain="sharedpref" path="scheduled_backup_prefs.xml" />
 </full-backup-content>

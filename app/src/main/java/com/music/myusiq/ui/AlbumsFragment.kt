@@ -143,12 +143,12 @@ class AlbumsFragment : Fragment(), BackPressHandler {
             PageGuideManager.showGuideIfNeeded(
                 ctx,
                 pageKey = "albums",
-                pageTitle = "Albums Page Guide",
+                pageTitle = ctx.getString(R.string.i18n_guide_albums_title),
                 headerIconRes = R.drawable.ic_album,
                 features = listOf(
-                    GuideFeatureItem(R.drawable.ic_grid_view, "Grid & List Toggle", "Tap the top layout icon to toggle between visual grid cards and detailed album list mode."),
-                    GuideFeatureItem(R.drawable.ic_palette, "Adaptive Album Colors", "Tap any album card to open its tracks with dynamic palette background colors."),
-                    GuideFeatureItem(R.drawable.ic_sort, "Album Sorting", "Sort albums alphabetically, by artist, track count, or recently added.")
+                    GuideFeatureItem(R.drawable.ic_grid_view, ctx.getString(R.string.i18n_guide_albums_f1_title), ctx.getString(R.string.i18n_guide_albums_f1_body)),
+                    GuideFeatureItem(R.drawable.ic_palette, ctx.getString(R.string.i18n_guide_albums_f2_title), ctx.getString(R.string.i18n_guide_albums_f2_body)),
+                    GuideFeatureItem(R.drawable.ic_sort, ctx.getString(R.string.i18n_guide_albums_f3_title), ctx.getString(R.string.i18n_guide_albums_f3_body))
                 )
             )
         }

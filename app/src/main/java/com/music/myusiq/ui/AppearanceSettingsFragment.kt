@@ -133,8 +133,8 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             }
 
             // FFT
-            val sharedPreferences = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-            switchFftVisualizer.isChecked = sharedPreferences.getBoolean("fft_visualizer_enabled", false)
+            switchFftVisualizer.isChecked =
+                com.music.myusiq.utils.MyusiqPrefs.isFftVisualizerEnabled(requireContext())
 
             isInitialSetup = false
         }
@@ -179,9 +179,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         switchColorPalette.setOnCheckedChangeListener { _, isChecked ->
             if (isInitialSetup) return@setOnCheckedChangeListener
             val newStyle = if (isChecked) "palette_midnight" else "system_colors"
-            requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-                .putString("cached_color_style", newStyle)
-                .apply()
+            com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), newStyle)
             viewLifecycleOwner.lifecycleScope.launch {
                 if (isChecked) {
                     themeManager.saveColorStyle("palette_midnight")
@@ -198,9 +196,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 viewLifecycleOwner.lifecycleScope.launch {
                     val current = themeManager.colorStyleFlow.first()
                     if (current != styleKey) {
-                        requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-                            .putString("cached_color_style", styleKey)
-                            .apply()
+                        com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), styleKey)
                         themeManager.saveColorStyle(styleKey)
                         themeManager.saveUseAlbumArtTheming(false)
                         activity?.recreate()
@@ -213,9 +209,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             if (isInitialSetup) return@setOnCheckedChangeListener
             viewLifecycleOwner.lifecycleScope.launch {
                 if (isChecked) {
-                    requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-                        .putString("cached_color_style", "system_colors")
-                        .apply()
+                    com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), "system_colors")
                     themeManager.saveColorStyle("system_colors")
                     themeManager.saveUseAlbumArtTheming(true)
                     activity?.recreate()
@@ -252,9 +246,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
 
         switchAppTypography.setOnCheckedChangeListener { _, isChecked ->
             if (isInitialSetup) return@setOnCheckedChangeListener
-            requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE).edit()
-                .putBoolean("cached_use_custom_font", isChecked)
-                .apply()
+            com.music.myusiq.utils.MyusiqPrefs.setCachedUseCustomFont(requireContext(), isChecked)
             viewLifecycleOwner.lifecycleScope.launch {
                 themeManager.saveUseCustomFont(isChecked)
                 activity?.recreate()
@@ -263,10 +255,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
     }
 
     private fun updateFftVisualizerPref(enabled: Boolean) {
-        val sharedPreferences = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        sharedPreferences.edit {
-            putBoolean("fft_visualizer_enabled", enabled)
-        }
+        com.music.myusiq.utils.MyusiqPrefs.setFftVisualizerEnabled(requireContext(), enabled)
     }
 
     /** One colour of the theme that is applied now, so a palette keeps its own border. */

@@ -59,6 +59,15 @@ object ScrobbleManager {
         return sp
     }
 
+    /**
+     * Moves legacy scrobble keys out of app_prefs at app start, so a backup
+     * exported before the first playback or settings visit never sees them.
+     */
+    fun migrateLegacySecretsNow(context: Context) {
+        val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        migrateLegacySecrets(context, sp)
+    }
+
     /** One-time move of scrobble keys out of the backed-up app_prefs file. */
     private fun migrateLegacySecrets(context: Context, target: android.content.SharedPreferences) {
         val legacy = context.applicationContext.getSharedPreferences(LEGACY_PREFS_NAME, Context.MODE_PRIVATE)

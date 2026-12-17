@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <plurals name="restore_folders_missing">
-        <item quantity="one">%1$d restored folder could not be read on this device. Pick that folder again to scan it.</item>
-        <item quantity="other">%1$d restored folders could not be read on this device. Pick those folders again to scan them.</item>
-    </plurals>
+    <string name="restore_tracks_summary">Tracks restored: %1$d. Tracks skipped: %2$d.</string>
+    <string name="backup_password_title">Backup password</string>
+    <string name="backup_password_message">Set a password to encrypt the backup. Leave it empty to write a plain JSON backup. A plain backup is not protected: anyone who has the file can read your playlists, history and settings.</string>
+    <string name="backup_password_hint">Password (optional)</string>
+    <string name="backup_export_button">Export</string>
+    <string name="restore_password_title">Backup password</string>
+    <string name="restore_password_message">This backup is encrypted. Type its password to open it.</string>
+    <string name="backup_plain_sensitive_note">Plain backup: not encrypted. Keep the file private.</string>
 </resources>

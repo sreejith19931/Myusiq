@@ -138,6 +138,7 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
         }
 
         binding.btnOpenSettings.setOnClickListener { openAppSettings() }
+        binding.btnWhyPermissions.setOnClickListener { showPermissionReasons() }
 
         binding.btnGrantPermission.setOnClickListener {
             val ungranted = getAllPermissions().filter { perm ->
@@ -186,6 +187,28 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
 
     private fun checkCorePermissions(): Boolean {
         return checkStoragePermission() && checkNotificationPermission()
+    }
+
+    /**
+     * Short plain-English reasons for every permission the app asks for.
+     * No new permission is requested here; this only explains the existing
+     * ones, including the microphone (visualizer only) and WRITE_SETTINGS
+     * (ringtone only), which are not part of the setup cards.
+     */
+    private fun showPermissionReasons() {
+        val message = listOf(
+            getString(R.string.perm_media_title) + ": " + getString(R.string.a11y_perm_media_reason),
+            getString(R.string.perm_notif_title) + ": " + getString(R.string.a11y_perm_notif_reason),
+            getString(R.string.perm_bt_title) + ": " + getString(R.string.a11y_perm_bt_reason),
+            getString(R.string.a11y_perm_mic_title) + ": " + getString(R.string.a11y_perm_mic_reason),
+            getString(R.string.a11y_perm_write_settings_title) + ": " + getString(R.string.a11y_perm_write_settings_reason),
+            getString(R.string.a11y_perm_other_note),
+        ).joinToString("\n\n")
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+            .setTitle(R.string.a11y_permission_reasons_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.got_it, null)
+            .show()
     }
 
     private fun refreshAndNotify() {

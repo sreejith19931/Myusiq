@@ -197,12 +197,12 @@ class TracksFragment : Fragment(), BackPressHandler {
             PageGuideManager.showGuideIfNeeded(
                 ctx,
                 pageKey = "tracks",
-                pageTitle = "Tracks Page Guide",
+                pageTitle = ctx.getString(R.string.i18n_guide_tracks_title),
                 headerIconRes = R.drawable.ic_tracks,
                 features = listOf(
-                    GuideFeatureItem(R.drawable.ic_fast_forward, "A-Z FastScroller", "Drag the vertical thumb handle on the right edge to jump alphabetically through tracks."),
-                    GuideFeatureItem(R.drawable.ic_edit, "Batch Selection Mode", "Long-press any track to enter multi-select mode for editing, deleting, or adding multiple songs to playlists."),
-                    GuideFeatureItem(R.drawable.ic_shuffle, "Shuffle All FAB", "Tap the floating shuffle button to start a random mix of all local tracks instantly.")
+                    GuideFeatureItem(R.drawable.ic_fast_forward, ctx.getString(R.string.i18n_guide_tracks_f1_title), ctx.getString(R.string.i18n_guide_tracks_f1_body)),
+                    GuideFeatureItem(R.drawable.ic_edit, ctx.getString(R.string.i18n_guide_tracks_f2_title), ctx.getString(R.string.i18n_guide_tracks_f2_body)),
+                    GuideFeatureItem(R.drawable.ic_shuffle, ctx.getString(R.string.i18n_guide_tracks_f3_title), ctx.getString(R.string.i18n_guide_tracks_f3_body))
                 )
             )
         }
@@ -250,7 +250,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(getString(R.string.tracks_batch_edit, selectedSongs.value.size))
             .setView(dialogView)
-            .setPositiveButton("Save") { _, _ ->
+            .setPositiveButton(R.string.save) { _, _ ->
                 val artist = etArtist.text?.toString().orEmpty()
                 val album = etAlbum.text?.toString().orEmpty()
                 val genre = etGenre.text?.toString().orEmpty()
@@ -271,7 +271,7 @@ class TracksFragment : Fragment(), BackPressHandler {
                 viewModel.requestBulkMetadataUpdate(requireContext(), updates)
                 toggleSelectionMode()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
@@ -302,7 +302,7 @@ class TracksFragment : Fragment(), BackPressHandler {
                     }
                     toggleSelectionMode()
                 }
-                .setNegativeButton("Cancel", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show()
         }
     }
@@ -312,8 +312,8 @@ class TracksFragment : Fragment(), BackPressHandler {
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.tracks_delete_title)
             .setMessage(getString(R.string.tracks_delete_message, count))
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Delete") { _, _ ->
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.delete) { _, _ ->
                 val songsToDelete = viewModel.songsLibrary.value.filter { selectedSongs.value.contains(it.id) }
                 viewModel.deleteTracksFromStorage(requireContext(), songsToDelete)
                 isSelectionMode = false

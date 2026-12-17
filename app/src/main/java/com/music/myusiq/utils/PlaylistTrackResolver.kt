@@ -4,7 +4,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
 import com.music.myusiq.utils.AppLog as Log
-import kotlin.math.abs
 
 /**
  * Turns a track path into the id this device uses for it, and back.
@@ -27,7 +26,7 @@ object PlaylistTrackResolver {
     private const val CHUNK = 500
 
     /** Path the scanner would give this song when MediaStore does not know it. */
-    fun hashedIdFor(path: String): String = abs(normalised(path).hashCode().toLong()).toString()
+    fun hashedIdFor(path: String): String = PathNormalizer.canonicalId(normalised(path)).toString()
 
     /**
      * The storage-normalised path. Falls back to the raw path when the platform

@@ -6,6 +6,7 @@ import android.util.AttributeSet
 import android.view.View
 import androidx.core.graphics.ColorUtils
 import com.google.android.material.color.MaterialColors
+import com.music.myusiq.R
 import com.music.myusiq.utils.ThemeUtils
 import kotlin.math.hypot
 import kotlin.math.max
@@ -60,6 +61,8 @@ class EqualizerSpectrumView @JvmOverloads constructor(
 
     init {
         resolveColors()
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        contentDescription = context.getString(R.string.a11y_eq_spectrum_on)
         setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
@@ -103,6 +106,9 @@ class EqualizerSpectrumView @JvmOverloads constructor(
     fun setEqEnabled(enabled: Boolean) {
         this.isEqEnabled = enabled
         alpha = if (enabled) 1.0f else 0.4f
+        contentDescription = context.getString(
+            if (enabled) R.string.a11y_eq_spectrum_on else R.string.a11y_eq_spectrum_off,
+        )
         invalidate()
     }
 

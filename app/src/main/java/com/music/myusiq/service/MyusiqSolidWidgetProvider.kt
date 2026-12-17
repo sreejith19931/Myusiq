@@ -3,34 +3,21 @@ package com.music.myusiq.service
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
-import android.content.ComponentName
-import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Bundle
-import android.provider.MediaStore
-import com.music.myusiq.utils.AppLog as Log
 import android.util.SizeF
 import android.widget.RemoteViews
-import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.resource.bitmap.RoundedCorners
-import com.bumptech.glide.request.target.CustomTarget
-import com.bumptech.glide.request.transition.Transition
-import com.music.myusiq.ui.MainActivity
 import com.music.myusiq.R
 import com.music.myusiq.domain.models.Song
-import java.io.File
+import com.music.myusiq.utils.AppLog as Log
+import com.music.myusiq.utils.InternalIntentGuard
 
 open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
 
     /** 2×2 registered variant — same rendering pipeline, compact square default. */
     class MyusiqSolidWidgetProvider2x2 : MyusiqSolidWidgetProvider()
-
 
     private fun startServiceSafely(context: Context, intent: Intent) {
         try {
@@ -41,36 +28,47 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        val intent = Intent(context, PlaybackService::class.java).apply {
-            action = "UPDATE_WIDGET"
-        }
-        startServiceSafely(context, intent)
+        refreshAllWidgets(context)
+        startServiceSafely(context, InternalIntentGuard.serviceIntent(context, "UPDATE_WIDGET"))
     }
 
     override fun onAppWidgetOptionsChanged(context: Context?, appWidgetManager: AppWidgetManager?, appWidgetId: Int, newOptions: Bundle?) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        val intent = Intent(context ?: return, PlaybackService::class.java).apply {
-            action = "UPDATE_WIDGET"
-        }
-        startServiceSafely(context, intent)
+        val ctx = context ?: return
+        refreshAllWidgets(ctx)
+        startServiceSafely(ctx, InternalIntentGuard.serviceIntent(ctx, "UPDATE_WIDGET"))
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
-        Log.d("MusicWidgetSolid", "onReceive: action=$action")
+        // Widget buttons use PendingIntent.getForegroundService with the signed
+        // service intent. This exported receiver only handles system widget
+        // broadcasts (APPWIDGET_UPDATE etc.), so it does not forward control
+        // actions from other apps to the service.
+        Log.d("MusicWidgetSolid", "onReceive: action=${intent.action}")
         super.onReceive(context, intent)
-        if ((action == "TOGGLE_PLAY_PAUSE") || (action == "NEXT") || (action == "PREV") || (action == "UPDATE_WIDGET")) {
-            val serviceIntent = Intent(context, PlaybackService::class.java).apply {
-                this.action = action
-            }
-            startServiceSafely(context, serviceIntent)
-        }
     }
 
     companion object {
-        fun updateAppWidget(context: Context, appWidgetManager: AppWidgetManager, appWidgetId: Int, song: Song? = null, isPlaying: Boolean = false, currentPos: Long = 0, shuffleOn: Boolean = false) {
-            val standardViews = RemoteViews(context.packageName, R.layout.layout_widget_solid)
-            val expandedViews = RemoteViews(context.packageName, R.layout.layout_widget_solid_expanded)
+        private const val TAG = "MusicWidgetSolid"
+
+        fun updateAppWidget(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            song: Song? = null,
+            isPlaying: Boolean = false,
+            currentPos: Long = 0,
+            shuffleOn: Boolean = false,
+        ) {
+            val palette = WidgetRendering.paletteFor(context)
+            val standardViews = RemoteViews(
+                context.packageName,
+                if (palette.isNight) R.layout.layout_widget_solid else R.layout.layout_widget_solid_light,
+            )
+            val expandedViews = RemoteViews(
+                context.packageName,
+                if (palette.isNight) R.layout.layout_widget_solid_expanded else R.layout.layout_widget_solid_expanded_light,
+            )
 
             val views = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 RemoteViews(
@@ -86,145 +84,145 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
                 if (minHeight >= 80) expandedViews else standardViews
             }
 
-            // Setup common intents
-            setupIntents(context, standardViews, shuffleOn)
-            setupIntents(context, expandedViews, shuffleOn)
+            setupIntents(context, standardViews)
+            setupIntents(context, expandedViews)
 
             if (song != null) {
-                updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, shuffleOn)
-                updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, shuffleOn)
-                
-                // Update text immediately
+                updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, palette, shuffleOn)
+                updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, palette, shuffleOn)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
-
-                loadAlbumArt(context, appWidgetId, standardViews, expandedViews, song)
+                loadAlbumArt(context, appWidgetManager, appWidgetId, standardViews, expandedViews, song, isPlaying, currentPos, shuffleOn, palette)
             } else {
-                updateViewsEmpty(context, standardViews)
-                updateViewsEmpty(context, expandedViews)
+                updateViewsEmpty(context, standardViews, palette, shuffleOn)
+                updateViewsEmpty(context, expandedViews, palette, shuffleOn)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
             }
         }
 
-        private fun setupIntents(context: Context, views: RemoteViews, shuffleOn: Boolean = false) {
-            val shuffleIntent = Intent(context, PlaybackService::class.java).apply { action = "SHUFFLE" }
-            views.setOnClickPendingIntent(R.id.widgetBtnShuffle, PendingIntent.getForegroundService(context, 203, shuffleIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-            val playIntent = Intent(context, PlaybackService::class.java).apply { action = "TOGGLE_PLAY_PAUSE" }
-            views.setOnClickPendingIntent(R.id.widgetBtnPlayPause, PendingIntent.getForegroundService(context, 200, playIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-
-            val nextIntent = Intent(context, PlaybackService::class.java).apply { action = "NEXT" }
-            views.setOnClickPendingIntent(R.id.widgetBtnNext, PendingIntent.getForegroundService(context, 201, nextIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-
-            val prevIntent = Intent(context, PlaybackService::class.java).apply { action = "PREV" }
-            views.setOnClickPendingIntent(R.id.widgetBtnPrev, PendingIntent.getForegroundService(context, 202, prevIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
-
-            // Active shuffle gets a highlighted tint; inactive keeps the plain icon
-            views.setInt(R.id.widgetBtnShuffle, "setColorFilter", if (shuffleOn) 0xFFD08770.toInt() else 0xFFFFFFFF.toInt())
-
-            val appIntent = Intent(context, MainActivity::class.java)
-            views.setOnClickPendingIntent(R.id.widgetRoot, PendingIntent.getActivity(context, 23, appIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+        private fun setupIntents(context: Context, views: RemoteViews) {
+            val shuffleIntent = InternalIntentGuard.serviceIntent(context, "SHUFFLE")
+            views.setOnClickPendingIntent(
+                R.id.widgetBtnShuffle,
+                PendingIntent.getForegroundService(
+                    context, 203, shuffleIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val playIntent = InternalIntentGuard.serviceIntent(context, "TOGGLE_PLAY_PAUSE")
+            views.setOnClickPendingIntent(
+                R.id.widgetBtnPlayPause,
+                PendingIntent.getForegroundService(
+                    context, 200, playIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val nextIntent = InternalIntentGuard.serviceIntent(context, "NEXT")
+            views.setOnClickPendingIntent(
+                R.id.widgetBtnNext,
+                PendingIntent.getForegroundService(
+                    context, 201, nextIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val prevIntent = InternalIntentGuard.serviceIntent(context, "PREV")
+            views.setOnClickPendingIntent(
+                R.id.widgetBtnPrev,
+                PendingIntent.getForegroundService(
+                    context, 202, prevIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            val appIntent = Intent(context, com.music.myusiq.ui.MainActivity::class.java)
+            views.setOnClickPendingIntent(
+                R.id.widgetRoot,
+                PendingIntent.getActivity(
+                    context, 23, appIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
         }
 
-        private fun updateViewsWithSong(context: Context, views: RemoteViews, song: Song, isPlaying: Boolean, currentPos: Long, shuffleOn: Boolean = false) {
+        private fun updateViewsWithSong(
+            context: Context,
+            views: RemoteViews,
+            song: Song,
+            isPlaying: Boolean,
+            currentPos: Long,
+            palette: WidgetPalette,
+            shuffleOn: Boolean = false,
+        ) {
             views.setTextViewText(R.id.widgetTitle, song.title)
             views.setTextViewText(R.id.widgetArtist, song.artist)
             views.setImageViewResource(R.id.widgetBtnPlayPause, if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
-            
-            // Apply tint to buttons for RemoteViews compatibility
-            val tintColor = ContextCompat.getColor(context, R.color.widget_solid_icon_tint)
-            views.setInt(R.id.widgetBtnPlayPause, "setColorFilter", tintColor)
-            views.setInt(R.id.widgetBtnNext, "setColorFilter", tintColor)
-            views.setInt(R.id.widgetBtnPrev, "setColorFilter", tintColor)
-            
-            views.setProgressBar(R.id.widgetProgressBar, song.duration, currentPos.toInt(), false)
+            views.setProgressBar(R.id.widgetProgressBar, song.duration.coerceAtLeast(1), currentPos.toInt(), false)
+            WidgetRendering.applyTheme(views, palette, isGlass = false, shuffleOn = shuffleOn)
         }
 
-        private fun updateViewsEmpty(context: Context, views: RemoteViews) {
-            views.setTextViewText(R.id.widgetTitle, "No song playing")
+        private fun updateViewsEmpty(
+            context: Context,
+            views: RemoteViews,
+            palette: WidgetPalette,
+            shuffleOn: Boolean,
+        ) {
+            views.setTextViewText(R.id.widgetTitle, context.getString(R.string.widget_no_song_playing))
             views.setTextViewText(R.id.widgetArtist, "")
             views.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
+            views.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
             views.setImageViewResource(R.id.widgetBtnPlayPause, R.drawable.ic_play)
-            
-            // Apply tint to buttons
-            val tintColor = ContextCompat.getColor(context, R.color.widget_solid_icon_tint)
-            views.setInt(R.id.widgetBtnPlayPause, "setColorFilter", tintColor)
-            views.setInt(R.id.widgetBtnNext, "setColorFilter", tintColor)
-            views.setInt(R.id.widgetBtnPrev, "setColorFilter", tintColor)
-            
             views.setProgressBar(R.id.widgetProgressBar, 100, 0, false)
+            WidgetRendering.applyTheme(views, palette, isGlass = false, shuffleOn = shuffleOn)
         }
 
-        private fun loadAlbumArt(context: Context, appWidgetId: Int, standardViews: RemoteViews, expandedViews: RemoteViews, song: Song) {
-            val trackUri = ContentUris.withAppendedId(
-                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                song.id
-            )
-            val sArtworkUri = "content://media/external/audio/albumart".toUri()
-            val albumArtUri = ContentUris.withAppendedId(sArtworkUri, song.albumId)
-
-            val target = object : CustomTarget<Bitmap>() {
-                override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                    updateWidget(resource)
+        private fun loadAlbumArt(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            standardViews: RemoteViews,
+            expandedViews: RemoteViews,
+            song: Song,
+            isPlaying: Boolean,
+            currentPos: Long,
+            shuffleOn: Boolean,
+            palette: WidgetPalette,
+        ) {
+            WidgetRendering.loadAlbumArt(context, song) { bitmap ->
+                if (bitmap != null) {
+                    standardViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
+                    expandedViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
+                } else {
+                    standardViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
+                    expandedViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
+                    standardViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
+                    expandedViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
                 }
+                updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, palette, shuffleOn)
+                updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, palette, shuffleOn)
 
-                override fun onLoadCleared(placeholder: Drawable?) {
-                    // Optionally handle clear
+                val combinedViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    RemoteViews(
+                        mapOf(
+                            SizeF(100f, 60f) to standardViews,
+                            SizeF(250f, 80f) to expandedViews,
+                            SizeF(250f, 200f) to expandedViews,
+                        ),
+                    )
+                } else {
+                    val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+                    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                    if (minHeight >= 80) expandedViews else standardViews
                 }
-
-                override fun onLoadFailed(errorDrawable: Drawable?) {
-                    // Fallback to placeholder if everything fails
-                    updateWidget(null)
-                }
-
-                private fun updateWidget(bitmap: Bitmap?) {
-                    if (bitmap != null) {
-                        standardViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
-                        expandedViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
-                    } else {
-                        standardViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
-                        expandedViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
-                    }
-                    
-                    val combinedViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        RemoteViews(
-                            mapOf(
-                                SizeF(100f, 60f) to standardViews,
-                                SizeF(250f, 80f) to expandedViews,
-                                SizeF(250f, 200f) to expandedViews,
-                            )
-                        )
-                    } else {
-                        val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(appWidgetId)
-                        val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                        if (minHeight >= 80) expandedViews else standardViews
-                    }
-                    AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, combinedViews)
-                }
+                appWidgetManager.updateAppWidget(appWidgetId, combinedViews)
             }
-
-            Glide.with(context.applicationContext)
-                .asBitmap()
-                .load(trackUri)
-                .transform(RoundedCorners(24))
-                .placeholder(R.drawable.ic_music_note_2)
-                .error(
-                    Glide.with(context.applicationContext)
-                        .asBitmap()
-                        .load(File(song.path))
-                        .transform(RoundedCorners(24))
-                        .error(
-                            Glide.with(context.applicationContext)
-                                .asBitmap()
-                                .load(albumArtUri)
-                                .transform(RoundedCorners(24))
-                                .error(R.drawable.ic_music_note_2)
-                        )
-                )
-                .into(target)
         }
 
-        fun updateAllWidgets(context: Context, song: Song?, isPlaying: Boolean, currentPos: Long = 0, shuffleOn: Boolean = false) {
-            // Cover the base provider AND the 2×2 variant by scanning installed
-            // providers of this package routed by class name.
+        fun updateAllWidgets(
+            context: Context,
+            song: Song?,
+            isPlaying: Boolean,
+            currentPos: Long = 0,
+            shuffleOn: Boolean = false,
+        ) {
+            WidgetRendering.saveState(context, song, isPlaying, currentPos, shuffleOn)
             val appWidgetManager = AppWidgetManager.getInstance(context)
             for (info in appWidgetManager.getInstalledProviders()) {
                 if (info.provider.packageName != context.packageName) continue
@@ -233,6 +231,18 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
                     updateAppWidget(context, appWidgetManager, id, song, isPlaying, currentPos, shuffleOn)
                 }
             }
+        }
+
+        /** Repaints every solid widget with the cached state and the active theme. */
+        fun refreshAllWidgets(context: Context) {
+            val snapshot = WidgetRendering.loadState(context)
+            updateAllWidgets(
+                context.applicationContext,
+                WidgetRendering.snapshotToSong(snapshot),
+                snapshot?.isPlaying ?: false,
+                snapshot?.currentPos ?: 0L,
+                snapshot?.shuffleOn ?: false,
+            )
         }
     }
 }

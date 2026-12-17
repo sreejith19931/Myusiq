@@ -69,8 +69,12 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
 
     /** Keeps the spoken position in step with playback and with a drag. */
     private fun refreshAccessibilityState() {
-        val label = accessibilityLabel()
-        if (label.isNotEmpty()) setSpokenState(label)
+        val fallback = context.getString(R.string.a11y_seek_bar)
+        val label = SeekAccessibility.labelOrFallback(accessibilityLabel(), fallback)
+        if (contentDescription != label && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+            contentDescription = label
+        }
+        setSpokenState(label)
     }
 
     @Suppress("NewApi")
@@ -159,6 +163,9 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
         thumbPaint.color = thumbColor()
         isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        // Material asks for a 48 dp touch target for every control.
+        minimumHeight = (48f * context.resources.displayMetrics.density).toInt()
+        contentDescription = context.getString(R.string.a11y_seek_bar)
         
         // Disable hardware acceleration artifacts
         setLayerType(LAYER_TYPE_SOFTWARE, null)
@@ -187,13 +194,14 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
             100f,
             progress * 100f,
         )
-        val label = accessibilityLabel()
-        if (label.isNotEmpty()) {
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                info.stateDescription = label
-            } else {
-                info.contentDescription = label
-            }
+        val label = SeekAccessibility.labelOrFallback(
+            accessibilityLabel(),
+            context.getString(R.string.a11y_seek_bar),
+        )
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            info.stateDescription = label
+        } else {
+            info.contentDescription = label
         }
         if (isEnabled) {
             info.isScrollable = true

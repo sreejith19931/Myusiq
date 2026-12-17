@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lyric_editor_import">Import LRC</string>
+    <string name="lyric_editor_share">Share LRC</string>
+    <string name="lyric_editor_import_failed">Could not read that lyric file.</string>
+    <string name="lyric_editor_import_done">Lyrics loaded from the file.</string>
+    <string name="lyric_editor_share_title">Save LRC file</string>
+    <string name="lyric_editor_share_failed">Could not save the lyric file.</string>
+    <string name="lyric_editor_share_done">LRC file saved.</string>
+    <string name="lyric_editor_cursor_line">Line %1$d: %2$s</string>
+    <string name="lyrics_global_offset_title">Global lyric offset</string>
+    <string name="lyrics_global_offset_desc">Applies to every song on top of the in-player offset.</string>
+    <string name="lyrics_global_offset_value">%1$s</string>
+    <string name="lyrics_global_offset_minus">Earlier</string>
+    <string name="lyrics_global_offset_plus">Later</string>
+    <string name="lyrics_global_offset_reset">Reset</string>
+    <string name="sleep_after_queue">After this queue / album</string>
+    <string name="focus_session_title">Focus session</string>
+    <string name="focus_session_25_5">Focus 25 / 5 min</string>
+    <string name="focus_session_45_15">Focus 45 / 15 min</string>
+    <string name="focus_session_50_10">Focus 50 / 10 min</string>
+    <string name="focus_session_choose_playlist">Choose a playlist</string>
+    <string name="focus_session_work">Focus %1$d/%2$d</string>
+    <string name="focus_session_break">Break %1$d/%2$d</string>
+    <string name="focus_session_time_left">%1$s remaining</string>
+    <string name="focus_session_stop">Stop focus session</string>
+    <string name="focus_session_no_playlists">No playlists found. Create a playlist first.</string>
+    <string name="focus_session_playlist_empty">That playlist has no playable tracks.</string>
+</resources>

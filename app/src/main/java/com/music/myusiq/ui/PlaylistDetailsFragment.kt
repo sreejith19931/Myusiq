@@ -47,6 +47,7 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
     private var playlistName: String = ""
     private var moodKey: String? = null
     private var customSmartId: Long = -1L
+    private var presetKey: String? = null
     private var moodFullSongs: List<Song> = emptyList()
     private var moodShowingAll = false
 
@@ -65,6 +66,7 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
         playlistName = arguments?.getString("playlistName") ?: ""
         moodKey = arguments?.getString("moodKey")
         customSmartId = arguments?.getLong("customSmartId", -1L) ?: -1L
+        presetKey = arguments?.getString("presetKey")
 
         val ivHeaderArt = view.findViewById<ImageView>(R.id.ivHeaderArt)
         ivHeaderArt.visibility = View.VISIBLE
@@ -241,6 +243,25 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
                                 // Mood Engine playlists (Energize, Relax, Party, Focus, Romance, Drive):
                                 // engine-ranked tracks, refined by learned playlist profiles
                                 moodKey != null -> viewModel.getMoodMix(moodKey, Int.MAX_VALUE)
+                                presetKey != null -> {
+                                    val appContext = requireContext().applicationContext
+                                    val dao = com.music.myusiq.DatabaseProvider.getDatabase(appContext).songHistoryDao()
+                                    val counts = dao.getAllPlayCounts().associate { it.songId to it.playCount }
+                                    val lastPlayed = dao.getLastPlayedTimestamps().associate { it.songId to it.lastPlayed }
+                                    val ratings = com.music.myusiq.utils.rating.TrackRatingStore.allRatings(appContext)
+                                    val preset = com.music.myusiq.domain.usecase.CollectionPreset.fromKey(presetKey)
+                                        ?: com.music.myusiq.domain.usecase.CollectionPreset.NEVER_PLAYED
+                                    com.music.myusiq.domain.usecase.SmartCollectionPresets.evaluate(
+                                        preset = preset,
+                                        library = viewModel.originalTrackList,
+                                        playCounts = counts,
+                                        lastPlayed = lastPlayed,
+                                        ratings = ratings,
+                                        normalize = { path ->
+                                            runCatching { PlatformUtils.normalizePath(path) }.getOrDefault(path)
+                                        },
+                                    )
+                                }
                                 customSmartId != -1L -> viewModel.evaluateCustomSmartPlaylist(customSmartId)
                                 // Compared against the resource text, not an
                                 // English literal: the page now works in every

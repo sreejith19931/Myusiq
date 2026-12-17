@@ -145,6 +145,7 @@ class PlaybackPersistence(private val context: Context) {
         val KEY_LAST_POSITION = longPreferencesKey("last_position_v4")
         val KEY_SAVED_QUEUE_PATHS = stringPreferencesKey("saved_queue_paths_v4")
         val KEY_RESUME_POSITIONS = stringPreferencesKey("resume_positions_v1")
+        val KEY_BOOKMARKS = stringPreferencesKey("track_bookmarks_v1")
     }
 
     suspend fun saveLastSongPath(songPath: String) {
@@ -220,6 +221,46 @@ class PlaybackPersistence(private val context: Context) {
                 preferences[KEY_RESUME_POSITIONS] = ResumeCodec.encode(current)
             }
         }
+    }
+
+    // ---------------------------------------------------- track bookmarks
+
+    /** Every saved bookmark, keyed by normalised path. */
+    suspend fun getBookmarks(): Map<String, List<TrackBookmark>> {
+        val prefs = context.playbackDataStore.data.firstOrNull() ?: return emptyMap()
+        return BookmarkCodec.decode(prefs[KEY_BOOKMARKS].orEmpty())
+    }
+
+    suspend fun bookmarksFor(songPath: String): List<TrackBookmark> {
+        val normalized = PlatformUtils.normalizePath(songPath)
+        return getBookmarks()[normalized].orEmpty()
+    }
+
+    suspend fun addBookmark(songPath: String, positionMs: Long): List<TrackBookmark> {
+        if (positionMs <= 0L) return emptyList()
+        val normalized = PlatformUtils.normalizePath(songPath)
+        var updated: List<TrackBookmark> = emptyList()
+        context.playbackDataStore.edit { preferences ->
+            val current = BookmarkCodec.decode(preferences[KEY_BOOKMARKS].orEmpty()).toMutableMap()
+            val list = BookmarkCodec.add(current[normalized].orEmpty(), positionMs)
+            current[normalized] = list
+            updated = list
+            preferences[KEY_BOOKMARKS] = BookmarkCodec.encode(current)
+        }
+        return updated
+    }
+
+    suspend fun removeBookmark(songPath: String, positionMs: Long): List<TrackBookmark> {
+        val normalized = PlatformUtils.normalizePath(songPath)
+        var updated: List<TrackBookmark> = emptyList()
+        context.playbackDataStore.edit { preferences ->
+            val current = BookmarkCodec.decode(preferences[KEY_BOOKMARKS].orEmpty()).toMutableMap()
+            val list = BookmarkCodec.remove(current[normalized].orEmpty(), positionMs)
+            if (list.isEmpty()) current.remove(normalized) else current[normalized] = list
+            updated = list
+            preferences[KEY_BOOKMARKS] = BookmarkCodec.encode(current)
+        }
+        return updated
     }
 
 }

@@ -779,8 +779,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
         val ctx = context
         if (ctx != null) {
-            val sharedPrefs = ctx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-            val showBadge = sharedPrefs.getBoolean("show_audio_quality_badge", true)
+            val showBadge = com.music.myusiq.utils.MyusiqPrefs.showAudioQualityBadge(ctx)
             val badgeView = view?.findViewById<View>(R.id.tvAudioQualityBadge)
             val badgeText = view?.findViewById<TextView>(R.id.tvAudioQualityText)
             if (showBadge) {
@@ -999,7 +998,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        startActivity(Intent.createChooser(intent, "Share Lyric Poster"))
+                        startActivity(Intent.createChooser(intent, getString(R.string.i18n_share_lyric_poster)))
                         dialog.dismiss()
                     }
                 } catch (e: Exception) {
@@ -1436,7 +1435,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
 
         val tvSub = TextView(ctx).apply {
-            text = "Found lyrics for \"${result.suggestedTitle ?: song.title}\" by ${result.suggestedArtist ?: song.artist}"
+            text = ctx.getString(R.string.i18n_found_lyrics_for, result.suggestedTitle ?: song.title, result.suggestedArtist ?: song.artist)
             setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodyMedium)
             setTextColor(ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant))
             setPadding(0, 0, 0, (12 * ctx.resources.displayMetrics.density).toInt())
@@ -1594,7 +1593,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             return
         }
         
-        val adjustedPos = pos.toLong() + lyricOffsetMs
+        val adjustedPos = pos.toLong() + effectiveLyricOffsetMs()
         var newIndex = -1
         
         // Find the active line for LRC
@@ -1857,8 +1856,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private fun updateOffsetUI() {
-        val seconds = lyricOffsetMs / 1000f
+        val seconds = effectiveLyricOffsetMs() / 1000f
         tvLyricsOffset.text = if (seconds > 0) "+%.1fs".format(seconds) else "%.1fs".format(seconds)
+    }
+
+    /** Global offset from Lyrics settings, on top of the in-player per-song offset. */
+    private fun effectiveLyricOffsetMs(): Long {
+        val global = context?.let {
+            com.music.myusiq.utils.MyusiqPrefs.globalLyricOffsetMs(it)
+        } ?: 0L
+        return lyricOffsetMs + global
     }
 
     private fun showLyricsEditorDialog() {
@@ -2147,7 +2154,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 tvLine.setActive(isActive, isLyricFocusBlurCached)
                 
                 if (isActive && lyric.durationMs > 0) {
-                    val adjusted = viewModel.currentPosition.value + lyricOffsetMs
+                    val adjusted = viewModel.currentPosition.value + effectiveLyricOffsetMs()
                     // Enhanced LRC carries the start of every word, so the
                     // reveal can follow the voice instead of a flat sweep.
                     val wordFraction = wordProgress(lyric, adjusted)
@@ -2165,7 +2172,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 val nextIndex = activeLyricIndex + 1
                 if (position == nextIndex && nextIndex < currentLyrics.size) {
                     val nextLyric = currentLyrics[nextIndex]
-                    val adjustedPos = viewModel.currentPosition.value + lyricOffsetMs
+                    val adjustedPos = viewModel.currentPosition.value + effectiveLyricOffsetMs()
                     val timeToNext = nextLyric.timeMs - adjustedPos
                     
                     if (nextLyric.preGapMs > 3000) {
@@ -2177,7 +2184,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 } else if (activeLyricIndex == -1 && position == 0 && currentLyrics.isNotEmpty()) {
                     // Handle intro gap for the very first line
                     val firstLyric = currentLyrics[0]
-                    val timeToFirst = firstLyric.timeMs - (viewModel.currentPosition.value + lyricOffsetMs)
+                                            val timeToFirst = firstLyric.timeMs - (viewModel.currentPosition.value + effectiveLyricOffsetMs())
                     if (firstLyric.preGapMs > 2000) {
                         layoutCountdown.visibility = View.VISIBLE
                         updateCountdown(timeToFirst, color)
@@ -2189,10 +2196,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 }
 
                 itemView.setOnClickListener {
-                    val prefs = itemView.context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                    val isTapToSeekEnabled = prefs.getBoolean("tap_lyric_to_seek_enabled", true)
+                    val isTapToSeekEnabled =
+                        com.music.myusiq.utils.MyusiqPrefs.isTapLyricToSeekEnabled(itemView.context)
                     if (isTapToSeekEnabled && lyric.timeMs >= 0) {
-                        val targetMs = (lyric.timeMs - lyricOffsetMs).coerceAtLeast(0L)
+                        val targetMs = (lyric.timeMs - effectiveLyricOffsetMs()).coerceAtLeast(0L)
                         viewModel.seekTo(targetMs.toInt())
                         itemView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
                     } else {

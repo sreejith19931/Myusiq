@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lyric editor: honest save results (R7/I9) -->
+    <string name="lyric_editor_saved_full">Lyrics saved, including the sidecar file and audio tag.</string>
+    <string name="lyric_editor_saved_library_only">Lyrics saved in the app library. This Android version blocks writing the sidecar file and audio tag; playback still shows the lyrics.</string>
+    <string name="lyric_editor_saved_partial">Lyrics saved in the app library, but the sidecar file or audio tag could not be written.</string>
+    <string name="lyric_editor_save_failed">Lyrics could not be saved.</string>
+    <string name="lyric_editor_empty">Song path or lyrics are empty.</string>
+
+    <!-- Duplicate cleanup: report failed files (R12/R23) -->
+    <string name="janitor_deleted_files_failed">Deleted %1$d files. %2$d files could not be deleted: %3$s</string>
+</resources>

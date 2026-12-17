@@ -17,11 +17,14 @@ class WearableDataListenerService : WearableListenerService() {
         if (activeService != null) {
             activeService.handleWearCommand(path, payload)
         } else {
-            val intent = Intent(this, PlaybackService::class.java).apply {
-                action = PlaybackService.ACTION_WEAR_COMMAND
-                putExtra(PlaybackService.EXTRA_WEAR_COMMAND_PATH, path)
-                putExtra(PlaybackService.EXTRA_WEAR_COMMAND_PAYLOAD, payload)
-            }
+            val intent = com.music.myusiq.utils.InternalIntentGuard.sign(
+                this,
+                Intent(this, PlaybackService::class.java).apply {
+                    action = PlaybackService.ACTION_WEAR_COMMAND
+                    putExtra(PlaybackService.EXTRA_WEAR_COMMAND_PATH, path)
+                    putExtra(PlaybackService.EXTRA_WEAR_COMMAND_PAYLOAD, payload)
+                },
+            )
             try {
                 ContextCompat.startForegroundService(this, intent)
             } catch (e: Exception) {

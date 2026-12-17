@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.compose.ui.res.stringResource
 import com.music.myusiq.wear.R
+import com.music.myusiq.wear.service.WearApkVerifier
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedButton
@@ -34,13 +35,15 @@ class WearUpdatePromptActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         val apkPath = intent.getStringExtra("apk_path") ?: ""
+        val expectedSize = intent.getLongExtra("apk_size", -1L)
+        val expectedSha256 = intent.getStringExtra("apk_sha256")
 
         setContent {
             MaterialTheme {
                 WearUpdatePromptScreen(
                     onConfirmInstall = {
                         if (apkPath.isNotBlank()) {
-                            promptInstallApk(File(apkPath))
+                            promptInstallApk(File(apkPath), expectedSize, expectedSha256)
                         } else {
                             Toast.makeText(this, getString(R.string.update_file_missing), Toast.LENGTH_SHORT).show()
                         }
@@ -52,10 +55,18 @@ class WearUpdatePromptActivity : ComponentActivity() {
         }
     }
 
-    private fun promptInstallApk(file: File) {
+    private fun promptInstallApk(file: File, expectedSize: Long, expectedSha256: String?) {
         try {
             if (!file.exists()) {
                 Toast.makeText(this, getString(R.string.update_file_missing), Toast.LENGTH_SHORT).show()
+                return
+            }
+
+            // Check the file again right before install: the cache copy could
+            // have changed since the notification was posted.
+            val actualHash = WearApkVerifier.sha256Hex(file)
+            if (!WearApkVerifier.verify(expectedSize, expectedSha256, file.length(), actualHash)) {
+                Toast.makeText(this, getString(R.string.update_verify_failed), Toast.LENGTH_LONG).show()
                 return
             }
 
