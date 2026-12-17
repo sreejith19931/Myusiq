@@ -11,7 +11,10 @@ import org.junit.Test
 class ScanWalkPolicyTest {
 
     private val storage = "/storage/emulated/0"
-    private fun forwardSlashes(path: String) = path.replace('\\', '/')
+    private fun forwardSlashes(path: String): String {
+        val slashed = path.replace('\\', '/')
+        return if (slashed.length >= 2 && slashed[1] == ':' && slashed[0].isLetter()) slashed.substring(2) else slashed
+    }
     private fun norm(path: String) = PathNormalizer.normalize(forwardSlashes(path), storage).lowercase().trimEnd('/')
 
     @Test
