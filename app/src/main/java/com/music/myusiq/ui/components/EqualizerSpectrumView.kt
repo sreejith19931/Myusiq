@@ -1,6 +1,7 @@
 package com.music.myusiq.ui.components
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.*
 import android.util.AttributeSet
 import android.view.View
@@ -60,10 +61,22 @@ class EqualizerSpectrumView @JvmOverloads constructor(
     private var onSurfaceVariantColor: Int = Color.GRAY
 
     init {
-        resolveColors()
+        refreshThemeColors()
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = context.getString(R.string.a11y_eq_spectrum_on)
         setLayerType(LAYER_TYPE_SOFTWARE, null)
+    }
+
+    /** Re-reads the paints from the live theme after a light/dark change. */
+    fun refreshThemeColors() {
+        resolveColors()
+        updateShader(width, height)
+        invalidate()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
     }
 
     private fun resolveColors() {

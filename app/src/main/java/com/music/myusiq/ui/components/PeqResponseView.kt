@@ -51,13 +51,24 @@ class PeqResponseView @JvmOverloads constructor(
     private val refFs = 48000.0
 
     init {
+        refreshThemeColors()
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        updateAccessibilityLabel()
+    }
+
+    /** Re-reads the paints from the live theme after a light/dark change. */
+    fun refreshThemeColors() {
         val primary = ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
         val outline = ThemeUtils.getThemeColor(context, com.google.android.material.R.attr.colorOutlineVariant)
         curvePaint.color = primary
         fillPaint.color = Color.argb(40, Color.red(primary), Color.green(primary), Color.blue(primary))
         gridPaint.color = outline
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
-        updateAccessibilityLabel()
+        invalidate()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
     }
 
     /** Spoken summary of the drawn curve, so TalkBack does not read an empty view. */

@@ -63,6 +63,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.navigationrail.NavigationRailView
 import com.google.android.material.progressindicator.CircularProgressIndicator
@@ -182,8 +183,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         // The Activity is not recreated for uiMode, so the new night colours are
         // applied here and only the visible page is built again.
         ThemeApplier.applyPaletteNow(this, style, font)
-        ThemeApplier.refreshVisibleScreen(this, recreateOnFailure = false)
         applyThemeChrome()
+        ThemeApplier.refreshVisibleScreen(this, recreateOnFailure = false)
         viewModel.notifySettingsChanged()
     }
 
@@ -461,6 +462,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val themeSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
         val pageColor = themeSurface
         val themePrimary = ThemeUtils.getThemeColor(this, androidx.appcompat.R.attr.colorPrimary)
+        val themeOnPrimary = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorOnPrimary)
+        val themeSecondaryContainer = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSecondaryContainer)
+        val themeOnSecondaryContainer = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorOnSecondaryContainer)
+        val themeOnSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorOnSurface)
+        val themeOnSurfaceVariant = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
+        val themeOutlineVariant = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorOutlineVariant)
+        val themeSurfaceContainerLow = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurfaceContainerLow)
         val adaptiveColor = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
 
         miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
@@ -476,15 +484,45 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked)),
             intArrayOf(themePrimary, ColorUtils.setAlphaComponent(themePrimary, 160))
         )
+        bottomNavigationView.setBackgroundColor(themeSurface)
         bottomNavigationView.backgroundTintList = ColorStateList.valueOf(themeSurface)
         bottomNavigationView.itemIconTintList = iconColorStateList
         bottomNavigationView.itemTextColor = iconColorStateList
+        bottomNavigationView.itemActiveIndicatorColor = ColorStateList.valueOf(themeSecondaryContainer)
+        navigationRail?.setBackgroundColor(themeSurface)
         navigationRail?.backgroundTintList = ColorStateList.valueOf(themeSurface)
         navigationRail?.itemIconTintList = iconColorStateList
         navigationRail?.itemTextColor = iconColorStateList
+        navigationRail?.itemActiveIndicatorColor = ColorStateList.valueOf(themeSecondaryContainer)
         val activeIndicatorDrawable = createNavItemLineIndicator(themePrimary)
         bottomNavigationView.itemBackground = activeIndicatorDrawable
         navigationRail?.itemBackground = activeIndicatorDrawable
+
+        // The exit banner and replay banner are inflated with the Activity, so
+        // they are not rebuilt with a page. Repaint them from the live theme.
+        if (::layoutExitConfirm.isInitialized) {
+            (layoutExitConfirm as? MaterialCardView)?.setCardBackgroundColor(themePrimary)
+            layoutExitConfirm.findViewById<TextView>(R.id.tvExitMessage)?.setTextColor(themeOnPrimary)
+            layoutExitConfirm.findViewById<MaterialButton>(R.id.btnDismissExit)
+                ?.setIconTint(ColorStateList.valueOf(themeOnPrimary))
+        }
+        findViewById<MaterialCardView>(R.id.replayBanner)?.let { card ->
+            card.setCardBackgroundColor(themeSurfaceContainerLow)
+            card.strokeColor = themeOutlineVariant
+        }
+        findViewById<ImageView>(R.id.ivReplayIcon)?.imageTintList = ColorStateList.valueOf(themePrimary)
+        findViewById<TextView>(R.id.tvReplayTitle)?.setTextColor(themeOnSurface)
+        findViewById<TextView>(R.id.tvReplaySubtitle)?.setTextColor(themeOnSurfaceVariant)
+        findViewById<MaterialButton>(R.id.btnPlayReplay)?.let { button ->
+            button.backgroundTintList = ColorStateList.valueOf(themeSecondaryContainer)
+            button.setTextColor(themeOnSecondaryContainer)
+            button.setIconTint(ColorStateList.valueOf(themeOnSecondaryContainer))
+        }
+        findViewById<MaterialButton>(R.id.btnDismissReplay)?.let { button ->
+            button.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            button.setTextColor(themePrimary)
+            button.setIconTint(ColorStateList.valueOf(themePrimary))
+        }
     }
 
     override fun onStart() {

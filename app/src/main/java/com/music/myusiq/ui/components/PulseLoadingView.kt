@@ -2,6 +2,7 @@ package com.music.myusiq.ui.components
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
@@ -26,12 +27,23 @@ class PulseLoadingView @JvmOverloads constructor(
     private var animator: ValueAnimator? = null
 
     init {
+        refreshThemeColors()
+        startAnimation()
+    }
+
+    /** Re-reads the paint from the live theme after a light/dark change. */
+    fun refreshThemeColors() {
         paint.color = try {
             ThemeUtils.getThemeColor(context, R.attr.colorPrimaryContainer)
         } catch (_: Exception) {
             0xFF2196F3.toInt()
         }
-        startAnimation()
+        invalidate()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
     }
 
     private fun startAnimation() {

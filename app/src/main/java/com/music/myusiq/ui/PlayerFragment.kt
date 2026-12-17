@@ -1366,6 +1366,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
+    /** Repaints the player from the live theme without rebuilding its view. */
+    fun refreshTheme() {
+        if (view == null || !isAdded) return
+        syncControlTints()
+    }
+
     private fun syncControlTints() {
         // A theme or palette change moves the card tone and the lyric colours too.
         applyLyricsStageColors()
@@ -1381,6 +1387,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val themeIcon = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant)
             val themeBadgeBackground = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh)
             val themeBadgeText = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurface)
+            val themeSecondaryContainer = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorSecondaryContainer)
+            val themeOnSecondaryContainer = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSecondaryContainer)
 
             // The blurred cover is controlled by its own switch. Adaptive
             // colours only change the button, lyric and accent tints.
@@ -1498,6 +1506,34 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             waveformSeekBar.setColors(accent, ColorUtils.setAlphaComponent(accent, 60))
             buttons.badge(cardQualityBadge, tvQualityText)
+
+            // Static views take their colours from XML at inflation time. The
+            // player view is kept across a theme change, so repaint them here.
+            view?.findViewById<MaterialCardView>(R.id.layoutSuggestionBanner)?.let { card ->
+                card.setCardBackgroundColor(themeBadgeBackground)
+                card.strokeColor = colorPrimary
+            }
+            view?.findViewById<TextView>(R.id.tvSuggestionText)?.setTextColor(themeBadgeText)
+            view?.findViewById<TextView>(R.id.tvSuggestionSubtext)?.setTextColor(themeIcon)
+            view?.findViewById<MaterialButton>(R.id.btnSuggestionDismiss)?.let { button ->
+                button.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                button.setTextColor(colorPrimary)
+                button.setIconTint(ColorStateList.valueOf(colorPrimary))
+            }
+            view?.findViewById<MaterialButton>(R.id.btnSuggestionApply)?.let { button ->
+                button.backgroundTintList = ColorStateList.valueOf(themeSecondaryContainer)
+                button.setTextColor(themeOnSecondaryContainer)
+                button.setIconTint(ColorStateList.valueOf(themeOnSecondaryContainer))
+            }
+            (view?.findViewById<View>(R.id.layoutSliderExpandable) as? MaterialCardView)
+                ?.setCardBackgroundColor(themeBadgeBackground)
+            view?.findViewById<ImageView>(R.id.ivAudioQualityIcon)?.imageTintList =
+                ColorStateList.valueOf(colorPrimary)
+            view?.findViewById<TextView>(R.id.tvSleepTimerStatus)?.setTextColor(colorPrimary)
+            view?.findViewById<TextView>(R.id.tvLyricsError)?.setTextColor(themeIcon)
+            view?.findViewById<TextView>(R.id.tvLyricsLoading)?.setTextColor(themeIcon)
+            view?.findViewById<com.music.myusiq.ui.components.WritingLoadingView>(R.id.writingLoadingView)
+                ?.refreshThemeColors()
 
             // The lyrics sweep takes the same cover colour, and clears at once
             // when the adaptive colours are switched off.

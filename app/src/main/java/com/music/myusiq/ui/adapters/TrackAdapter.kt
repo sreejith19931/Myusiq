@@ -199,11 +199,18 @@ class TrackAdapter(
         private val bar2: View = view.findViewById(R.id.bar2)
         private val bar3: View = view.findViewById(R.id.bar3)
         
-        private val colorPrimary = ThemeUtils.getThemeColor(view.context, android.R.attr.colorPrimary)
-        private val colorOnSurface = ThemeUtils.getThemeColor(view.context, android.R.attr.textColorPrimary)
-        private val colorOnSurfaceVariant = ThemeUtils.getThemeColor(view.context, android.R.attr.textColorSecondary)
-        private val colorSecondaryContainer = ThemeUtils.getThemeColor(view.context, com.google.android.material.R.attr.colorSecondaryContainer)
-        private val colorOnSecondaryContainer = ThemeUtils.getThemeColor(view.context, com.google.android.material.R.attr.colorOnSecondaryContainer)
+        // Read the live theme on every use: a row holder outlives a theme
+        // change, so cached colours would keep the old light/dark palette.
+        private val colorPrimary: Int
+            get() = ThemeUtils.getThemeColor(itemView.context, android.R.attr.colorPrimary)
+        private val colorOnSurface: Int
+            get() = ThemeUtils.getThemeColor(itemView.context, android.R.attr.textColorPrimary)
+        private val colorOnSurfaceVariant: Int
+            get() = ThemeUtils.getThemeColor(itemView.context, android.R.attr.textColorSecondary)
+        private val colorSecondaryContainer: Int
+            get() = ThemeUtils.getThemeColor(itemView.context, com.google.android.material.R.attr.colorSecondaryContainer)
+        private val colorOnSecondaryContainer: Int
+            get() = ThemeUtils.getThemeColor(itemView.context, com.google.android.material.R.attr.colorOnSecondaryContainer)
 
         private val animators = mutableListOf<ObjectAnimator>()
 

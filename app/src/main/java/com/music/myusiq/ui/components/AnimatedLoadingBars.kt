@@ -2,6 +2,7 @@ package com.music.myusiq.ui.components
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.util.AttributeSet
@@ -25,12 +26,23 @@ class AnimatedLoadingBars @JvmOverloads constructor(
     private val barCount = 3
 
     init {
+        refreshThemeColors()
+        setupAnimators()
+    }
+
+    /** Re-reads the paint from the live theme after a light/dark change. */
+    fun refreshThemeColors() {
         paint.color = try {
             ThemeUtils.getThemeColor(context, R.attr.colorPrimaryContainer)
         } catch (_: Exception) {
             0xFF2196F3.toInt()
         }
-        setupAnimators()
+        invalidate()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshThemeColors()
     }
 
     private fun setupAnimators() {

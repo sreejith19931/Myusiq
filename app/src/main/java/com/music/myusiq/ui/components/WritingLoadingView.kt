@@ -35,11 +35,16 @@ class WritingLoadingView @JvmOverloads constructor(
     private val paperRect = RectF()
 
     init {
+        refreshThemeColors()
+        startAnimation()
+    }
+
+    /** Re-reads the paints from the live theme after a light/dark change. */
+    fun refreshThemeColors() {
         paperPaint.color = try { MaterialColors.getColor(context, R.attr.colorSurfaceVariant, 0) } catch (_: Exception) { 0xFFE0E0E0.toInt() }
         linePaint.color = try { MaterialColors.getColor(context, R.attr.colorOnSurfaceVariant, 0) } catch (_: Exception) { 0xFF757575.toInt() }
         penPaint.color = try { MaterialColors.getColor(context, R.attr.colorPrimaryContainer, 0) } catch (_: Exception) { 0xFF2196F3.toInt() }
-        
-        startAnimation()
+        invalidate()
     }
 
     private fun startAnimation() {

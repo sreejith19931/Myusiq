@@ -280,6 +280,7 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
         this.playedColor = played
         this.unplayedColor = unplayed
         playedPaint.color = played
+        thumbPaint.color = thumbColor()
         thumbPaint.clearShadowLayer()
         backgroundTrackPaint.color = unplayed
         updatePaints()

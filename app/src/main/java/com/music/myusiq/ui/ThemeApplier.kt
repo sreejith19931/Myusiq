@@ -8,7 +8,11 @@ import android.widget.ScrollView
 import androidx.core.view.WindowCompat
 import androidx.core.widget.NestedScrollView
 import androidx.fragment.app.DialogFragment
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.color.DynamicColors
 import com.music.myusiq.R
 import com.music.myusiq.utils.PlayerButtonColors
@@ -19,10 +23,12 @@ import com.music.myusiq.utils.ThemeUtils
  *
  * The Activity keeps its fragments, its view model and the player sheet. The
  * new palette goes on the Activity theme, the window and the system bars are
- * repainted, and only the visible page is built again so its widgets take the
- * new colours. An open dialog is left alone.
+ * repainted, and every page with a view is built again so its widgets take the
+ * new colours. Hidden pages in the back stack are built again too, so Back
+ * never shows the old theme. The player keeps its view and repaints its own
+ * controls, and open dialog fragments are built again.
  *
- * If the page cannot be rebuilt in place, the Activity is rebuilt as before:
+ * If a page cannot be rebuilt in place, the Activity is rebuilt as before:
  * a wrong screen is worse than a short rebuild.
  */
 object ThemeApplier {
@@ -51,24 +57,27 @@ object ThemeApplier {
     }
 
     /**
-     * Builds the visible page again so its widgets resolve the new colours.
-     * The scroll position is put back. Dialog fragments are skipped, so an
-     * open dialog survives the change.
+     * Builds every page with a view again so its widgets resolve the new
+     * colours. Hidden pages in the back stack are included: Settings keeps its
+     * hub hidden behind a subpage, and Back must show it in the new theme.
+     * The scroll position is put back. The player repaints its own controls,
+     * and open dialog fragments are built again.
+     *
+     * True when a page was rebuilt in place; false when there was none.
      */
-    /** True when a page was rebuilt in place; false when there was none. */
     fun refreshVisibleScreen(activity: FragmentActivity, recreateOnFailure: Boolean = true): Boolean {
         // Tabs live directly in the activity's FragmentManager. Looking inside
         // navHostFragment's childFragmentManager found nothing, so System
         // theme changes never repainted the visible page.
         val fragmentManager = activity.supportFragmentManager
         val targets = fragmentManager.fragments.filter { fragment ->
-            fragment.view != null && fragment !is DialogFragment &&
-                fragment !is PlayerFragment && fragment.isVisible
+            fragment.view != null && !fragment.isRemoving && !fragment.isDetached &&
+                fragment !is DialogFragment && fragment !is PlayerFragment
         }
-        if (targets.isEmpty()) return false
         var refreshed = false
+        var failed = false
         for (target in targets) {
-            val scrollY = findScroller(target.view)?.second ?: 0
+            val snapshot = captureScroll(target.view)
             try {
                 fragmentManager.beginTransaction()
                     .detach(target)
@@ -76,26 +85,109 @@ object ThemeApplier {
                     .commitNowAllowingStateLoss()
                 refreshed = true
             } catch (_: Exception) {
-                if (recreateOnFailure) activity.recreate()
-                return false
+                failed = true
+                continue
             }
-            target.view?.post {
-                val scroller = findScroller(target.view)?.first ?: return@post
-                when (scroller) {
-                    is ScrollView -> scroller.scrollTo(0, scrollY)
-                    is NestedScrollView -> scroller.scrollTo(0, scrollY)
+            restoreScroll(target, snapshot)
+        }
+        // The player keeps its view and playback state; it repaints its own
+        // controls and static views from the live theme.
+        fragmentManager.fragments.filterIsInstance<PlayerFragment>().forEach { player ->
+            if (player.view != null) {
+                player.refreshTheme()
+                refreshed = true
+            }
+        }
+        // Dialogs and bottom sheets are separate windows, so they are built
+        // again too. Their state lives in the fragment, not in the view.
+        if (refreshDialogs(fragmentManager)) refreshed = true
+        if (failed && recreateOnFailure) {
+            activity.recreate()
+            return false
+        }
+        return refreshed
+    }
+
+    /** Rebuilds open dialog fragments, including dialogs owned by a page. */
+    private fun refreshDialogs(rootManager: FragmentManager): Boolean {
+        var refreshed = false
+        val pending = ArrayDeque<FragmentManager>()
+        pending.add(rootManager)
+        val visited = HashSet<Fragment>()
+        while (pending.isNotEmpty()) {
+            val manager = pending.removeFirst()
+            for (fragment in manager.fragments) {
+                if (!visited.add(fragment)) continue
+                if (fragment is DialogFragment && !fragment.isRemoving &&
+                    (fragment.view != null || fragment.dialog?.isShowing == true)
+                ) {
+                    try {
+                        manager.beginTransaction()
+                            .detach(fragment)
+                            .attach(fragment)
+                            .commitNowAllowingStateLoss()
+                        refreshed = true
+                    } catch (_: Exception) {
+                        // A dialog that is already closing is left alone.
+                    }
                 }
+                val child = fragment.childFragmentManager
+                if (child.fragments.isNotEmpty()) pending.add(child)
             }
         }
         return refreshed
     }
 
+    private data class ScrollSnapshot(
+        val scrollY: Int = 0,
+        val firstPosition: Int = RecyclerView.NO_POSITION,
+        val offset: Int = 0,
+    )
+
     /** The first vertical scroller of a page, with its current position. */
-    private fun findScroller(root: View?): Pair<View, Int>? {
+    private fun captureScroll(root: View?): ScrollSnapshot {
+        if (root == null) return ScrollSnapshot()
+        if (root is ScrollView) return ScrollSnapshot(scrollY = root.scrollY)
+        if (root is NestedScrollView) return ScrollSnapshot(scrollY = root.scrollY)
+        if (root is RecyclerView) {
+            val layoutManager = root.layoutManager as? LinearLayoutManager
+            val position = layoutManager?.findFirstVisibleItemPosition() ?: RecyclerView.NO_POSITION
+            val child = if (position != RecyclerView.NO_POSITION) {
+                layoutManager?.findViewByPosition(position)
+            } else {
+                null
+            }
+            return ScrollSnapshot(firstPosition = position, offset = child?.top ?: 0)
+        }
+        if (root is ViewGroup) {
+            for (index in 0 until root.childCount) {
+                val found = captureScroll(root.getChildAt(index))
+                if (found != ScrollSnapshot()) return found
+            }
+        }
+        return ScrollSnapshot()
+    }
+
+    private fun restoreScroll(target: Fragment, snapshot: ScrollSnapshot) {
+        if (snapshot == ScrollSnapshot()) return
+        target.view?.post {
+            val root = target.view ?: return@post
+            val scroller = findScroller(root) ?: return@post
+            when (scroller) {
+                is ScrollView -> scroller.scrollTo(0, snapshot.scrollY)
+                is NestedScrollView -> scroller.scrollTo(0, snapshot.scrollY)
+                is RecyclerView -> if (snapshot.firstPosition != RecyclerView.NO_POSITION) {
+                    (scroller.layoutManager as? LinearLayoutManager)
+                        ?.scrollToPositionWithOffset(snapshot.firstPosition, snapshot.offset)
+                }
+            }
+        }
+    }
+
+    /** The first vertical scroller of a page. */
+    private fun findScroller(root: View?): View? {
         if (root == null) return null
-        if (root is ScrollView) return root to root.scrollY
-        if (root is NestedScrollView) return root to root.scrollY
-        if (root is androidx.recyclerview.widget.RecyclerView) return root to 0
+        if (root is ScrollView || root is NestedScrollView || root is RecyclerView) return root
         if (root is ViewGroup) {
             for (index in 0 until root.childCount) {
                 val found = findScroller(root.getChildAt(index))
