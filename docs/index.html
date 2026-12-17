@@ -213,14 +213,23 @@
           <div class="big-num">0 trackers</div>
           <p>No ads, no account, no analytics. Works fully offline.</p>
         </div>
-        <div class="card">
+        <div class="card sound-card">
           <div class="lbl mono">SOUND</div>
           <h3>10-band + parametric EQ</h3>
           <div class="eqbars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         </div>
-        <div class="card fmt">
-          <div class="lbl mono">FORMATS</div>
-          <div class="chips"><span>FLAC</span><span>ALAC</span><span>DSD</span><span>OPUS</span><span>MP3</span><span>AAC</span></div>
+        <div class="card fmt" data-tabs="formats">
+          <div class="fmt-head">
+            <div class="lbl mono">FORMATS</div>
+            <div class="mini-tabs" role="tablist" aria-label="Format groups">
+              <button class="mini-tab" type="button" role="tab" id="fmt-tab-lossless" aria-controls="fmt-panel-lossless" aria-selected="true">Lossless</button>
+              <button class="mini-tab" type="button" role="tab" id="fmt-tab-everyday" aria-controls="fmt-panel-everyday" aria-selected="false" tabindex="-1">Everyday</button>
+            </div>
+          </div>
+          <div class="fmt-panels">
+            <div class="chips fmt-panel" id="fmt-panel-lossless" role="tabpanel" aria-labelledby="fmt-tab-lossless"><span>FLAC</span><span>ALAC</span><span>DSD</span></div>
+            <div class="chips fmt-panel" id="fmt-panel-everyday" role="tabpanel" aria-labelledby="fmt-tab-everyday"><span>OPUS</span><span>MP3</span><span>AAC</span></div>
+          </div>
         </div>
       </div>
     </section>
@@ -240,37 +249,56 @@
           <h2>Six things Myusiq does well.</h2>
           <p class="section-lead">A local player with the tools you would otherwise need several apps for. Everything works on the files already on your phone.</p>
         </div>
-        <div class="feature-grid">
-          <article class="card feature-card">
-            <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"></path></svg></span><span class="lbl mono">SOUND</span></div>
-            <h3>10-band and parametric EQ</h3>
-            <p>31 Hz–16 kHz EQ, 16-band parametric EQ with AutoEQ import, bass boost, 3D virtualizer and reverb.</p>
-          </article>
-          <article class="card feature-card">
-            <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"></path><path d="M18 15v6M15 18h6"></path></svg></span><span class="lbl mono">LYRICS</span></div>
-            <h3>Synced lyrics and karaoke</h3>
-            <p>Karaoke sweep, a tap-to-sync editor, timings saved in the file's tags and offline reading.</p>
-          </article>
-          <article class="card feature-card">
-            <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"></path><path d="M8 9h8M8 13h5"></path><path d="M16 16l2 2 4-4"></path></svg></span><span class="lbl mono">LIBRARY JANITOR</span></div>
-            <h3>Clean tags, art and duplicates</h3>
-            <p>Find duplicates, missing art and messy tags. Preview every change, with undo. Auto-Improve Metadata runs on Wi-Fi and charging.</p>
-          </article>
-          <article class="card feature-card">
-            <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2-6 4 12 3-8 2 2h4"></path></svg></span><span class="lbl mono">SMART LISTENING</span></div>
-            <h3>Mood mixes and Auto-DJ</h3>
-            <p>Mood mixes for Energize, Relax, Party, Focus, Romance and Drive, plus Mood Auto-DJ and custom smart playlists.</p>
-          </article>
-          <article class="card feature-card">
-            <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"></rect><path d="M11 18h2"></path><path d="M2 9a10 10 0 0 1 2-3M22 9a10 10 0 0 0-2-3"></path></svg></span><span class="lbl mono">EVERYWHERE</span></div>
-            <h3>Driving Mode, Cast, Wear OS and widgets</h3>
-            <p>Driving Mode, Cast to Chromecast or Nest, Wear OS controls and home-screen widgets.</p>
-          </article>
-          <article class="card feature-card">
-            <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg></span><span class="lbl mono">PORTABLE</span></div>
-            <h3>Private, portable, yours</h3>
-            <p>Backup and restore, M3U playlists, waveform trimmer, ReplayGain, speed and pitch, and optional ListenBrainz or Last.fm scrobbling.</p>
-          </article>
+        <div class="feature-tabs" data-tabs="features">
+          <div class="tabs" role="tablist" aria-label="Feature topics">
+            <button class="tab" type="button" role="tab" id="feature-tab-sound" aria-controls="feature-panel-sound" aria-selected="true">Sound</button>
+            <button class="tab" type="button" role="tab" id="feature-tab-library" aria-controls="feature-panel-library" aria-selected="false" tabindex="-1">Library</button>
+            <button class="tab" type="button" role="tab" id="feature-tab-everywhere" aria-controls="feature-panel-everywhere" aria-selected="false" tabindex="-1">Everywhere</button>
+          </div>
+          <div class="feature-panels">
+            <div class="feature-panel" id="feature-panel-sound" role="tabpanel" aria-labelledby="feature-tab-sound">
+              <div class="feature-grid">
+                <article class="card feature-card">
+                  <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"></path></svg></span><span class="lbl mono">SOUND</span></div>
+                  <h3>10-band and parametric EQ</h3>
+                  <p>31 Hz–16 kHz EQ, 16-band parametric EQ with AutoEQ import, bass boost, 3D virtualizer and reverb.</p>
+                </article>
+                <article class="card feature-card">
+                  <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"></path><path d="M18 15v6M15 18h6"></path></svg></span><span class="lbl mono">LYRICS</span></div>
+                  <h3>Synced lyrics and karaoke</h3>
+                  <p>Karaoke sweep, a tap-to-sync editor, timings saved in the file's tags and offline reading.</p>
+                </article>
+              </div>
+            </div>
+            <div class="feature-panel" id="feature-panel-library" role="tabpanel" aria-labelledby="feature-tab-library">
+              <div class="feature-grid">
+                <article class="card feature-card">
+                  <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z"></path><path d="M8 9h8M8 13h5"></path><path d="M16 16l2 2 4-4"></path></svg></span><span class="lbl mono">LIBRARY JANITOR</span></div>
+                  <h3>Clean tags, art and duplicates</h3>
+                  <p>Find duplicates, missing art and messy tags. Preview every change, with undo. Auto-Improve Metadata runs on Wi-Fi and charging.</p>
+                </article>
+                <article class="card feature-card">
+                  <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2-6 4 12 3-8 2 2h4"></path></svg></span><span class="lbl mono">SMART LISTENING</span></div>
+                  <h3>Mood mixes and Auto-DJ</h3>
+                  <p>Mood mixes for Energize, Relax, Party, Focus, Romance and Drive, plus Mood Auto-DJ and custom smart playlists.</p>
+                </article>
+              </div>
+            </div>
+            <div class="feature-panel" id="feature-panel-everywhere" role="tabpanel" aria-labelledby="feature-tab-everywhere">
+              <div class="feature-grid">
+                <article class="card feature-card">
+                  <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"></rect><path d="M11 18h2"></path><path d="M2 9a10 10 0 0 1 2-3M22 9a10 10 0 0 0-2-3"></path></svg></span><span class="lbl mono">EVERYWHERE</span></div>
+                  <h3>Driving Mode, Cast, Wear OS and widgets</h3>
+                  <p>Driving Mode, Cast to Chromecast or Nest, Wear OS controls and home-screen widgets.</p>
+                </article>
+                <article class="card feature-card">
+                  <div class="feature-top"><span class="feature-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"></path><path d="M9 12l2 2 4-4"></path></svg></span><span class="lbl mono">PORTABLE</span></div>
+                  <h3>Private, portable, yours</h3>
+                  <p>Backup and restore, M3U playlists, waveform trimmer, ReplayGain, speed and pitch, and optional ListenBrainz or Last.fm scrobbling.</p>
+                </article>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -365,7 +393,10 @@
             <p class="dl-meta"><span data-release="apk-size">12.8 MB</span> · <time data-release-datetime="date-iso" datetime="2026-12-12"><span data-release="date">Dec 12, 2026</span></time> · MIT licence · <span data-release="releases-count">28</span> releases</p>
             <a class="fill big dl-btn" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download Myusiq <span data-release="version-plain">1.9.1</span> APK (<span data-release="apk-size">12.8 MB</span>)</a>
             <p class="dl-file">File: <code data-release="apk-name">Myusiq-v1.9.1.apk</code></p>
-            <div class="hash-row"><span class="hash-lbl mono">PHONE APK SHA-256</span><code class="hash" data-release="sha256">94032b846a849603609461f499732dc3756af3c215b43dfceb12fa0e3b35fd8c</code></div>
+            <div class="hash-row">
+              <div class="hash-head"><span class="hash-lbl mono">PHONE APK SHA-256</span><button class="copy-btn" type="button" data-copy-target="apk-sha" data-copy-name="Phone APK SHA-256" aria-label="Copy phone APK SHA-256"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg><span class="copy-text">Copy</span></button></div>
+              <code class="hash" id="apk-sha" data-release="sha256">94032b846a849603609461f499732dc3756af3c215b43dfceb12fa0e3b35fd8c</code>
+            </div>
             <div class="install-block">
               <div class="lbl mono">INSTALL IN THREE STEPS</div>
               <ol class="install-steps">
@@ -382,7 +413,10 @@
               <h3>Myusiq for Wear OS</h3>
               <p class="dl-meta">Wear OS 2.0+ · <span data-release="wear-size">7.1 MB</span> · v<span data-release="version-plain">1.9.1</span></p>
               <a class="ghost dl-btn-sm" data-release-href="wear-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk">Download Wear OS APK (<span data-release="wear-size">7.1 MB</span>)</a>
-              <div class="hash-row"><span class="hash-lbl mono">WEAR APK SHA-256</span><code class="hash" data-release="wear-sha256">36ff79e01133fbc3bab1c6eb54bea987af2ab07bcc59c634373c2df1b21a5150</code></div>
+              <div class="hash-row">
+                <div class="hash-head"><span class="hash-lbl mono">WEAR APK SHA-256</span><button class="copy-btn" type="button" data-copy-target="wear-sha" data-copy-name="Wear OS APK SHA-256" aria-label="Copy Wear OS APK SHA-256"><svg class="icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"></path></svg><span class="copy-text">Copy</span></button></div>
+                <code class="hash" id="wear-sha" data-release="wear-sha256">36ff79e01133fbc3bab1c6eb54bea987af2ab07bcc59c634373c2df1b21a5150</code>
+              </div>
             </article>
             <article class="card dl-card whats-new">
               <div class="lbl mono">WHAT'S NEW</div>
@@ -423,35 +457,35 @@ The GitHub APK can now update itself, and the interface is available in English,
           <p class="section-lead">Eight short answers. The <a href="privacy.html">privacy policy</a> has the full permission and network list.</p>
         </div>
         <div class="faq-grid">
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>Does Myusiq need an internet connection?</summary>
             <div class="faq-answer"><p>No for playback, your library, saved lyrics, the equalizer and the visualizer. Network use is limited to opt-in scrobbling, lyrics search, metadata lookups, automatic mood genre lookups on Wi-Fi and the update check in the GitHub APK. The app has no ads, no analytics and no account.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>What does Myusiq not do?</summary>
             <div class="faq-answer"><p>It does not stream, download or sync music to a cloud. It is Android only; there is no iPhone, web or desktop player. It shows no ads and uses no analytics or tracking SDKs. The record-audio permission is only for the visualizer; no audio is recorded or stored.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>How do I install the APK?</summary>
             <div class="faq-answer"><p>Download the phone APK, open it, and allow <strong>Install unknown apps</strong> for the browser or file manager when Android asks. The APK is signed and built from public source by GitHub Actions. Check the SHA-256 above first if you want to verify it.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>How do updates work?</summary>
             <div class="faq-answer"><p>The GitHub APK checks GitHub at most once a day per version and when you tap Check for updates. It downloads a newer release in the background and hands it to Android's installer, which checks the signature. Updates install over the old version and keep your library. The Play build is in closed testing and uses Google Play updates. For a new phone, export a backup in Settings and restore it there.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>What do the Wear OS app, Cast and widgets do?</summary>
             <div class="faq-answer"><p>The Wear OS app shows Now Playing and the current queue, with artwork, volume and playback controls. It does not browse or sync playlists. Cast sends the current queue to a Chromecast, Nest speaker or Cast-enabled TV and brings it back when the session ends. Home-screen widgets control playback and shuffle; Driving Mode has large controls and half-screen tap zones.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>How does scrobbling work?</summary>
             <div class="faq-answer"><p>Connect ListenBrainz with a user token, or Last.fm with your own API key and shared secret. Now-playing updates are sent when a track starts, and a listen is submitted after half the track or four minutes, so skips are not scrobbled. Credentials stay on the device and are excluded from Android cloud backups and device transfers.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>Which languages are supported?</summary>
             <div class="faq-answer"><p>English, <span lang="hi">हिन्दी</span>, <span lang="ta">தமிழ்</span> and <span lang="ml">മലയാളം</span>. Choose one in Settings → Backup &amp; Maintenance, or follow the system language on Android 13+. One button string falls back to English in 1.9.1.</p></div>
           </details>
-          <details class="faq-item">
+          <details class="faq-item" name="faq">
             <summary>Where is my data, and how do I move it?</summary>
             <div class="faq-answer"><p>Your library, playlists, favourites, play history, mood profiles, equalizer presets, lyrics, widgets and settings stay on your device. Export a backup in Settings → Backup &amp; Maintenance to move them to a new phone; restore can replace or merge with the current data. Playlists also export and import as M3U files.</p></div>
           </details>
@@ -489,14 +523,21 @@ The GitHub APK can now update itself, and the interface is available in English,
     </div>
   </footer>
 
+  <span id="copy-status" class="visually-hidden" role="status" aria-live="polite"></span>
+
   <dialog class="lightbox" aria-labelledby="lightbox-caption">
     <div class="lightbox-inner">
       <div class="lightbox-bar">
-        <span class="lightbox-label mono">SCREENSHOT</span>
+        <span class="lightbox-label mono">SCREENSHOT <span class="lightbox-count" aria-hidden="true">1 / 7</span></span>
         <button class="lightbox-close" type="button" aria-label="Close screenshot">×</button>
       </div>
-      <img id="lightbox-img" src="images/webp/screenshot_player.webp" alt="" width="720" height="1600">
-      <p class="lightbox-caption" id="lightbox-caption"></p>
+      <div class="lightbox-stage">
+        <button class="lightbox-nav prev" type="button" aria-label="Previous screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"></path></svg></button>
+        <img id="lightbox-img" src="images/webp/screenshot_player.webp" alt="" width="720" height="1600" draggable="false">
+        <button class="lightbox-nav next" type="button" aria-label="Next screenshot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"></path></svg></button>
+      </div>
+      <p class="lightbox-caption" id="lightbox-caption" aria-live="polite"></p>
+      <p class="lightbox-hint mono" aria-hidden="true">SWIPE OR USE ARROW KEYS</p>
     </div>
   </dialog>
 </body>
