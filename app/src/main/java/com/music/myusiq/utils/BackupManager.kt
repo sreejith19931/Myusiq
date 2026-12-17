@@ -737,6 +737,22 @@ object BackupManager {
             applyPrefs(context, PREFS_APP, BackupPrefPolicy.restoreable(payload.prefs.orEmpty()))
             applyPrefs(context, PREFS_FOLDERS, BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()))
             applyPrefs(context, PREFS_EQ, payload.eqPrefs.orEmpty(), replace = true)
+            // The theme and typography live in DataStore, but a backup carries
+            // their synchronous app_prefs cache. Copy the restored values into
+            // DataStore so the next start does not overwrite them with old ones.
+            runCatching {
+                val prefs = MyusiqPrefs.get(context)
+                val themeManager = com.music.myusiq.ui.ThemeSettingsManager(context.applicationContext)
+                if (prefs.contains(MyusiqPrefs.KEY_CACHED_THEME_MODE)) {
+                    themeManager.saveThemeMode(MyusiqPrefs.cachedThemeMode(context))
+                }
+                if (prefs.contains(MyusiqPrefs.KEY_CACHED_COLOR_STYLE)) {
+                    themeManager.saveColorStyle(MyusiqPrefs.cachedColorStyle(context))
+                }
+                if (prefs.contains(MyusiqPrefs.KEY_CACHED_USE_CUSTOM_FONT)) {
+                    themeManager.saveUseCustomFont(MyusiqPrefs.cachedUseCustomFont(context))
+                }
+            }
             // Let the running audio processors use the restored values now,
             // instead of waiting for the next app start.
             runCatching { com.music.myusiq.audio.ParametricEqStore.load(context.applicationContext) }

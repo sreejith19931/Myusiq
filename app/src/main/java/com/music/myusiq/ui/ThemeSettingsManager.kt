@@ -24,14 +24,23 @@ class ThemeSettingsManager(private val context: Context) {
         val USE_SINGLE_LINE_LYRICS_KEY = booleanPreferencesKey("use_single_line_lyrics")
         val USE_CUSTOM_FONT_KEY = booleanPreferencesKey("use_custom_font")
         val USE_LYRIC_FOCUS_BLUR_KEY = booleanPreferencesKey("use_lyric_focus_blur")
+
+        fun normalizeColorStyle(style: String?): String = when (style) {
+            "palette_red", "palette_orange", "palette_yellow", "palette_green",
+            "palette_blue", "palette_indigo", "palette_violet", "palette_midnight",
+            "palette_slate", "palette_forest", "palette_charcoal", "palette_royal",
+            "system_colors",
+            -> style ?: "system_colors"
+            else -> "system_colors"
+        }
     }
 
     val themeModeFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[THEME_MODE_KEY] ?: "system"
+        prefs[THEME_MODE_KEY]?.takeIf { it.isNotBlank() } ?: "system"
     }
 
     val colorStyleFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[COLOR_STYLE_KEY] ?: "system_colors"
+        prefs[COLOR_STYLE_KEY]?.takeIf { it.isNotBlank() } ?: "system_colors"
     }
 
     val useAlbumArtThemingFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -59,16 +68,18 @@ class ThemeSettingsManager(private val context: Context) {
     }
 
     suspend fun saveThemeMode(mode: String) {
-        context.dataStore.edit { prefs -> prefs[THEME_MODE_KEY] = mode }
+        // Write the cache first so the next Activity start reads the saved
+        // mode synchronously on its first frame.
         com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(context, mode)
+        context.dataStore.edit { prefs -> prefs[THEME_MODE_KEY] = mode }
         // Home-screen widgets live in the launcher process, so they only
         // change when this app repaints them.
         refreshWidgets()
     }
 
     suspend fun saveColorStyle(style: String) {
-        context.dataStore.edit { prefs -> prefs[COLOR_STYLE_KEY] = style }
         com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(context, style)
+        context.dataStore.edit { prefs -> prefs[COLOR_STYLE_KEY] = style }
         refreshWidgets()
     }
 
@@ -102,6 +113,9 @@ class ThemeSettingsManager(private val context: Context) {
     }
 
     suspend fun saveUseCustomFont(enabled: Boolean) {
+        // Write the cache first so the next Activity start reads the saved
+        // typography synchronously on its first frame.
+        com.music.myusiq.utils.MyusiqPrefs.setCachedUseCustomFont(context, enabled)
         context.dataStore.edit { prefs -> prefs[USE_CUSTOM_FONT_KEY] = enabled }
     }
 
@@ -119,7 +133,7 @@ class ThemeSettingsManager(private val context: Context) {
     fun applyColorStyle(activity: Activity, style: String) {
         if (activity.isFinishing || activity.isDestroyed) return
 
-        when (style) {
+        when (normalizeColorStyle(style)) {
             "palette_red"    -> activity.setTheme(R.style.Theme_Palette_Red)
             "palette_orange" -> activity.setTheme(R.style.Theme_Palette_Orange)
             "palette_yellow" -> activity.setTheme(R.style.Theme_Palette_Yellow)

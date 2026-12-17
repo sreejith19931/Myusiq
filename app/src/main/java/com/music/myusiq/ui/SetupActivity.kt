@@ -365,12 +365,17 @@ class SetupActivity : AppCompatActivity() {
                     return@launch
                 }
                 if (result is BackupManager.RestoreResult.Success) {
-                    // Setup keeps the restored theme and palette instead of the
-                    // values read before the restore.
+                    // Setup keeps the restored theme, palette and typography
+                    // instead of the values read before the restore.
                     chosenThemeMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this@SetupActivity, chosenThemeMode)
                     chosenPalette = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this@SetupActivity, chosenPalette)
+                    val restoredFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this@SetupActivity)
                     themeSettingsManager.applyThemeMode(chosenThemeMode)
                     themeSettingsManager.applyColorStyle(this@SetupActivity, chosenPalette)
+                    if (chosenPalette == "system_colors") {
+                        runCatching { DynamicColors.applyToActivityIfAvailable(this@SetupActivity) }
+                    }
+                    themeSettingsManager.applyTypography(this@SetupActivity, restoredFont)
                 }
                 Toast.makeText(this@SetupActivity, BackupMessages.of(this@SetupActivity, result), Toast.LENGTH_LONG).show()
             }
@@ -418,10 +423,12 @@ class SetupActivity : AppCompatActivity() {
 
     private fun finishSetup() {
         binding.btnNext.isEnabled = false
+        val cachedFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this@SetupActivity)
         lifecycleScope.launch {
             try {
                 themeSettingsManager.saveThemeMode(chosenThemeMode)
                 themeSettingsManager.saveColorStyle(chosenPalette)
+                themeSettingsManager.saveUseCustomFont(cachedFont)
                 themeSettingsManager.applyThemeMode(chosenThemeMode)
             } catch (_: Exception) {
                 // Ignore
@@ -435,8 +442,6 @@ class SetupActivity : AppCompatActivity() {
             // The library is scanned right after setup; drop the cache so the
             // folders chosen here are visible at once.
             com.music.myusiq.data.platform.AndroidMusicScanner.invalidateCache()
-
-            val cachedFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this@SetupActivity)
 
             com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(this@SetupActivity, chosenThemeMode)
             com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(this@SetupActivity, chosenPalette)

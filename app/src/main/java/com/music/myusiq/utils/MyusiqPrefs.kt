@@ -314,20 +314,24 @@ object MyusiqPrefs {
     fun setAutoplaySongRadioEnabled(context: Context, enabled: Boolean) =
         putBool(context, KEY_AUTOPLAY_SONG_RADIO, enabled)
 
-    fun cachedThemeMode(context: Context, def: String = "system"): String =
-        string(get(context), KEY_CACHED_THEME_MODE, def)
+    fun cachedThemeMode(context: Context, def: String = "system"): String {
+        val fallback = def.ifBlank { "system" }
+        return string(get(context), KEY_CACHED_THEME_MODE, fallback).ifBlank { fallback }
+    }
 
     fun setCachedThemeMode(context: Context, mode: String) =
         putString(context, KEY_CACHED_THEME_MODE, mode)
 
-    fun cachedColorStyle(context: Context, def: String = ""): String =
-        string(get(context), KEY_CACHED_COLOR_STYLE, def)
+    fun cachedColorStyle(context: Context, def: String = "system_colors"): String {
+        val fallback = def.ifBlank { "system_colors" }
+        return string(get(context), KEY_CACHED_COLOR_STYLE, fallback).ifBlank { fallback }
+    }
 
     fun setCachedColorStyle(context: Context, style: String) =
         putString(context, KEY_CACHED_COLOR_STYLE, style)
 
     fun cachedUseCustomFont(context: Context): Boolean =
-        bool(get(context), KEY_CACHED_USE_CUSTOM_FONT, false)
+        bool(get(context), KEY_CACHED_USE_CUSTOM_FONT, true)
 
     fun setCachedUseCustomFont(context: Context, enabled: Boolean) =
         putBool(context, KEY_CACHED_USE_CUSTOM_FONT, enabled)

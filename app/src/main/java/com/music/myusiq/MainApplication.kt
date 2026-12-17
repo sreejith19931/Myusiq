@@ -9,6 +9,7 @@ import com.music.myusiq.ui.ThemeSettingsManager
 import com.music.myusiq.utils.AppLog
 import com.music.myusiq.utils.CrashLog
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.combine
 
 class MainApplication : Application() {
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -45,10 +46,18 @@ class MainApplication : Application() {
         val cachedMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this)
         themeSettingsManager.applyThemeMode(cachedMode)
 
-        // Asynchronously observe future theme preference updates
+        // Asynchronously observe future theme preference updates and keep the
+        // synchronous SharedPreferences cache in step with the saved values.
         applicationScope.launch {
-            themeSettingsManager.themeModeFlow.collect { mode ->
+            combine(
+                themeSettingsManager.themeModeFlow,
+                themeSettingsManager.colorStyleFlow,
+                themeSettingsManager.useCustomFontFlow,
+            ) { mode, style, font -> Triple(mode, style, font) }.collect { (mode, style, font) ->
                 themeSettingsManager.applyThemeMode(mode)
+                com.music.myusiq.utils.MyusiqPrefs.setCachedThemeMode(this@MainApplication, mode)
+                com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(this@MainApplication, style)
+                com.music.myusiq.utils.MyusiqPrefs.setCachedUseCustomFont(this@MainApplication, font)
             }
         }
 

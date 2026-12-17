@@ -31,10 +31,14 @@ object ThemeApplier {
     fun applyPaletteNow(activity: Activity, styleKey: String, useCustomFont: Boolean) {
         if (activity.isFinishing || activity.isDestroyed) return
         val manager = ThemeSettingsManager(activity)
-        manager.applyColorStyle(activity, styleKey, useCustomFont)
-        if (styleKey == "system_colors") {
+        val style = ThemeSettingsManager.normalizeColorStyle(styleKey)
+        manager.applyColorStyle(activity, style)
+        if (style == "system_colors") {
             runCatching { DynamicColors.applyToActivityIfAvailable(activity) }
         }
+        // Apply the typography overlay after Dynamic Colors so the colour
+        // overlay cannot drop the custom font.
+        manager.applyTypography(activity, useCustomFont)
 
         val background = ThemeUtils.getThemeColor(activity, android.R.attr.colorBackground)
         activity.window?.setBackgroundDrawable(ColorDrawable(background))
