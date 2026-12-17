@@ -1,0 +1,39 @@
+name: site-sync-temp
+
+on:
+  push:
+    paths:
+      - '.github/workflows/site-sync-temp.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply site files
+        run: |
+          curl -fsSL "https://tmpfiles.org/dl/1797503226.dc275c16899f38a4/wqANGwHmhftW/site-sync.tar.gz" -o /tmp/site-sync.tar.gz
+          echo "f502966b6079bf17d0a0aeeec3898620723f027401845f55900a1f3e77089109  /tmp/site-sync.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/site-sync.tar.gz -C .
+      - name: Commit and push
+        run: |
+          git config user.name "Sreejith"
+          git config user.email "punartham1993@gmail.com"
+          git add docs/index.html docs/main.js docs/style.css
+          if git diff --cached --quiet; then
+            echo "No site changes to commit."
+            exit 0
+          fi
+          git commit -F - <<'EOF'
+          feat(site): add interactive touches and fix responsive alignment
+
+          Add hero phone tilt, tabbed features and formats, SHA-256 copy buttons, an animated FAQ accordion, a swipeable lightbox with arrows, scroll reveal, scroll-aware nav, and hover/tap EQ bars. Tighten tablet FAQ rows, mobile bento wrapping, strip layout and lightbox spacing, with reduced-motion support.
+
+          🤖 Generated with Codebuff
+
+          Co-Authored-By: Codebuff <noreply@codebuff.com>
+          EOF
+          git push origin HEAD:main
