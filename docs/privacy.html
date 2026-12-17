@@ -12,8 +12,8 @@
   <link rel="icon" type="image/png" sizes="16x16" href="images/favicon-16.png">
   <link rel="apple-touch-icon" sizes="180x180" href="images/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F5F3FF">
-  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#FAF6EF">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0B0917">
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="style.css">
   <script src="main.js" defer></script>
@@ -34,40 +34,31 @@
   <meta name="twitter:image" content="https://myusiq.vercel.app/images/og_banner.png">
   <meta name="twitter:image:alt" content="Myusiq — Your music, in a player that feels like yours.">
 </head>
-<body>
+<body class="subpage">
   <a class="skip-link" href="#main">Skip to content</a>
 
+  <div class="top-bg" aria-hidden="true"><span class="glow g1"></span><span class="glow g2"></span><span class="glow g3"></span></div>
+
   <header class="site-header">
-    <div class="container nav">
-      <a class="brand" href="./" aria-label="Myusiq home">
-        <img src="images/app_logo.svg" alt="" width="36" height="36">
-        <span>Myusiq</span>
-      </a>
-      <nav class="nav-links" aria-label="Page sections">
-        <a href="./#features">Features</a>
-        <a href="./#screenshots">Screenshots</a>
-        <a href="changelog.html">Changelog</a>
-        <a href="./#faq">FAQ</a>
-        <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
-      </nav>
-      <div class="nav-actions">
-        <button class="theme-toggle" type="button" aria-label="Switch to dark theme" aria-pressed="false">
-          <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
-        </button>
-        <a class="btn btn-primary btn-sm nav-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
-        <details class="mobile-menu">
-          <summary class="menu-toggle"><span class="visually-hidden">Menu</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></summary>
-          <nav class="mobile-menu-panel" aria-label="Mobile navigation">
-            <a href="./#features">Features</a>
-            <a href="./#screenshots">Screenshots</a>
-            <a href="changelog.html">Changelog</a>
-            <a href="./#faq">FAQ</a>
-            <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
-            <a class="btn btn-primary btn-sm" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download APK</a>
-          </nav>
-        </details>
-      </div>
+    <a class="brand" href="./" aria-label="Myusiq home">
+      <img src="images/apple-touch-icon.png" alt="" width="36" height="36">
+      <span>Myusiq</span>
+    </a>
+    <nav class="nav-links" aria-label="Page sections">
+      <a href="./#player">Player</a>
+      <a href="./#features">Features</a>
+      <a href="./#screenshots">Screenshots</a>
+      <a href="./#privacy" aria-current="page">Privacy</a>
+      <a href="changelog.html">Changelog</a>
+      <a href="./#faq">FAQ</a>
+    </nav>
+    <div class="hdr-actions">
+      <button class="theme-toggle" type="button" aria-label="Switch to light theme" aria-pressed="false" title="Switch to light theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"></path></svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+      </button>
+      <a class="ghost hdr-ghost" href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+      <a class="fill hdr-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download <span data-release="version-plain">1.9.1</span></a>
     </div>
   </header>
 
@@ -125,28 +116,30 @@
   </main>
 
   <footer class="site-footer">
-    <div class="container">
-      <div class="footer-grid">
-        <div>
-          <a class="footer-brand" href="./">
-            <img src="images/app_logo.svg" alt="" width="32" height="32">
-            <span>Myusiq</span>
-          </a>
-          <p class="footer-desc">A free, offline music player for Android. No ads, no account, no tracking.</p>
-        </div>
-        <nav class="footer-links" aria-label="Footer">
-          <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Issues</a>
-          <a href="changelog.html">Changelog</a>
-          <a href="privacy.html">Privacy</a>
-          <a href="report.html">Report a bug</a>
-          <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Telegram</a>
-        </nav>
+    <div class="wrap footer-grid">
+      <div class="footer-about">
+        <a class="footer-brand" href="./">
+          <img src="images/apple-touch-icon.png" alt="" width="32" height="32">
+          <span>Myusiq</span>
+        </a>
+        <p class="footer-desc">A free, offline music player for Android. No ads, no account, no tracking.</p>
       </div>
-      <div class="footer-bottom">
-        <span>Built by Sreejith · MIT licence</span>
-        <span>© 2026 Myusiq Project</span>
-      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="./#player">Player</a>
+        <a href="./#features">Features</a>
+        <a href="./#screenshots">Screenshots</a>
+        <a href="./#privacy">Privacy</a>
+        <a href="changelog.html">Changelog</a>
+        <a href="./#faq">FAQ</a>
+        <a href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/sreejith19931/Myusiq/issues" target="_blank" rel="noopener">Issues</a>
+        <a href="report.html">Report a bug</a>
+        <a href="https://t.me/+j2pPQYhxkz1mN2Yy" target="_blank" rel="noopener">Telegram</a>
+      </nav>
+    </div>
+    <div class="wrap footer-bottom">
+      <span>Built by Sreejith · MIT licence</span>
+      <span>© 2026 Myusiq Project</span>
     </div>
   </footer>
 </body>

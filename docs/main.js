@@ -32,10 +32,12 @@
       }
     }
     if (toggle) {
-      toggle.setAttribute('aria-label', theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+      var label = theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
+      toggle.setAttribute('aria-label', label);
+      toggle.setAttribute('title', label);
       toggle.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
     }
-    var color = theme === 'dark' ? '#0F172A' : '#F5F3FF';
+    var color = theme === 'dark' ? '#0B0917' : '#FAF6EF';
     var metas = document.querySelectorAll('meta[name="theme-color"]');
     for (var i = 0; i < metas.length; i += 1) {
       metas[i].setAttribute('content', color);
