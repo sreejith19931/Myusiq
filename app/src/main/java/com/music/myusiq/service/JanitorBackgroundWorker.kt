@@ -53,6 +53,7 @@ class JanitorBackgroundWorker(
                     albumId = raw.albumId,
                     album = raw.album,
                     genre = raw.genre,
+                    year = raw.year,
                     dateAdded = raw.dateAdded,
                     size = raw.size
                 )

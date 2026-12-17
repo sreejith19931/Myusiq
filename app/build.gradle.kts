@@ -121,9 +121,10 @@ android {
 }
 // A release task without a real key stops here, at configuration time, with a
 // message that names what is missing.
-val releaseRequested = gradle.startParameter.taskNames.any {
-    it.contains("Release", ignoreCase = true) || it.contains("Beta", ignoreCase = true)
-}
+val releaseRequested = !project.hasProperty("ciDebugSigning") &&
+    gradle.startParameter.taskNames.any {
+        it.contains("Release", ignoreCase = true) || it.contains("Beta", ignoreCase = true)
+    }
 if (releaseRequested) {
     releaseSigningProblem?.let { problem ->
         throw GradleException(

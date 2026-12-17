@@ -115,16 +115,17 @@ class MatchSearchUseCase {
             val item = SuggestedMetadataItem(
                 matchId = "match-${index + 1}-${meta.foundTitle?.hashCode() ?: song.id}",
                 originalSong = song,
-                suggestedTitle = meta.foundTitle ?: cleanTitle,
-                suggestedArtist = meta.foundArtist ?: cleanArtist,
-                suggestedAlbum = meta.album ?: song.album,
+                suggestedTitle = meta.foundTitle?.takeIf { it.isNotBlank() } ?: cleanTitle,
+                suggestedArtist = meta.foundArtist?.takeIf { it.isNotBlank() } ?: cleanArtist,
+                suggestedAlbum = meta.album?.takeIf { it.isNotBlank() && !ArtworkUtils.isGenericAlbum(it) }
+                    ?: song.album.takeIf { !ArtworkUtils.isGenericAlbum(it) }.orEmpty(),
                 // A cloud year such as "1999-05-01" becomes "1999", and a genre
                 // or year the file already had is never replaced by a worse one.
                 suggestedYear = YearParser.parse(meta.year)?.toString()
                     ?: YearParser.parse(suggestedYear)?.toString(),
                 suggestedGenre = GenreNormalizer.normalize(meta.genre)
                     ?: GenreNormalizer.normalize(suggestedGenre),
-                suggestedArtUri = meta.artworkUrl,
+                suggestedArtUri = meta.artworkUrl?.takeIf { it.isNotBlank() },
                 confidenceScore = finalScore
             )
             emit(item)

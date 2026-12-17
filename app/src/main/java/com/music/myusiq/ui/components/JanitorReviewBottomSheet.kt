@@ -31,7 +31,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.music.myusiq.R
 import com.music.myusiq.domain.models.JanitorUpdateItem
+import com.music.myusiq.domain.usecase.MetadataEditMerger
+import com.music.myusiq.domain.usecase.MetadataFixPlanner
+import com.music.myusiq.domain.usecase.MetadataSource
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
+import com.music.myusiq.utils.ArtworkUtils
+import com.music.myusiq.utils.GenreNormalizer
+import com.music.myusiq.utils.YearParser
 import com.music.myusiq.utils.CloudMetadata
 import com.music.myusiq.utils.applyAppTypographyToChildren
 import com.music.myusiq.utils.CloudMetadataResolver
@@ -268,19 +274,12 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                     val query = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim().ifBlank { File(item.song.path).nameWithoutExtension }
                     val results = CloudMetadataResolver.searchMultiple(query, item.song.title, item.song.artist)
                     if (results.isNotEmpty()) {
-                        val top = results.first()
+                        val top = CloudMetadataResolver.enrich(results.first(), item.song.title, item.song.artist)
                         val uri = top.artworkUrl?.let { viewModel.downloadImageToCache(ctx, it) }
-                        val confidencePct = (top.matchConfidence * 100).toInt()
-
-                        item.proposedEdit = item.proposedEdit.copy(
-                            title = top.foundTitle ?: item.proposedEdit.title,
-                            artist = top.foundArtist ?: item.proposedEdit.artist,
-                            album = top.album ?: item.proposedEdit.album,
-                            year = top.year ?: item.proposedEdit.year,
-                            genre = top.genre ?: item.proposedEdit.genre,
-                            artworkUri = uri ?: item.proposedEdit.artworkUri,
-                            matchConfidence = confidencePct
-                        )
+                        val updated = MetadataEditMerger.applyOnline(item.proposedEdit, top, uri)
+                        item.proposedEdit = updated
+                        item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
+                        item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
                         item.isSelected = true
                         foundCount++
                     }
@@ -464,8 +463,15 @@ class JanitorReviewAdapter(
         ).joinToString(" • ")
         holder.tvCurrentYearGenre.text = currentYrGenre.ifBlank { "—" }
 
-        if (item.currentArtworkUri != null) {
-            Glide.with(context).load(item.currentArtworkUri).placeholder(R.drawable.ic_music_note_2).error(R.drawable.ic_music_note_2).into(holder.ivCurrentArt)
+        val currentArtUri = item.currentArtworkUri ?: if (item.hasArtwork) {
+            ArtworkUtils.getArtworkFile(context, item.song.id, item.song.path, item.song.album)
+                ?.takeIf { it.exists() && it.length() > 0 }
+                ?.let { android.net.Uri.fromFile(it) }
+        } else {
+            null
+        }
+        if (currentArtUri != null) {
+            Glide.with(context).load(currentArtUri).placeholder(R.drawable.ic_music_note_2).error(R.drawable.ic_music_note_2).into(holder.ivCurrentArt)
         } else {
             Glide.with(context).load(R.drawable.ic_music_note_2).into(holder.ivCurrentArt)
         }
@@ -511,17 +517,12 @@ class JanitorReviewAdapter(
                 if (activity != null) {
                     activity.lifecycleScope.launch {
                         val vm = ViewModelProvider(activity)[PlaybackViewModel::class.java]
-                        val uri = candidate.artworkUrl?.let { vm.downloadImageToCache(context, it) }
-                        val confidencePct = (candidate.matchConfidence * 100).toInt()
-                        item.proposedEdit = item.proposedEdit.copy(
-                            title = candidate.foundTitle ?: item.proposedEdit.title,
-                            artist = candidate.foundArtist ?: item.proposedEdit.artist,
-                            album = candidate.album ?: item.proposedEdit.album,
-                            year = candidate.year ?: item.proposedEdit.year,
-                            genre = candidate.genre ?: item.proposedEdit.genre,
-                            artworkUri = uri ?: item.proposedEdit.artworkUri,
-                            matchConfidence = confidencePct
-                        )
+                        val enriched = CloudMetadataResolver.enrich(candidate, item.song.title, item.song.artist)
+                        val uri = enriched.artworkUrl?.let { vm.downloadImageToCache(context, it) }
+                        val updated = MetadataEditMerger.applyOnline(item.proposedEdit, enriched, uri)
+                        item.proposedEdit = updated
+                        item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
+                        item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
                         item.isSelected = true
                         notifyItemChanged(position)
                         onItemSelectionChanged()
@@ -569,11 +570,11 @@ class JanitorReviewAdapter(
             setIconResource(R.drawable.ic_search)
             setOnClickListener {
                 showManualSearchDialog(context, item, position) { candidate ->
-                    etTitle.setText(candidate.foundTitle ?: item.proposedEdit.title)
-                    etArtist.setText(candidate.foundArtist ?: item.proposedEdit.artist)
-                    etAlbum.setText(candidate.album ?: item.proposedEdit.album)
-                    etYear.setText(candidate.year ?: item.proposedEdit.year)
-                    etGenre.setText(candidate.genre ?: item.proposedEdit.genre)
+                    etTitle.setText(candidate.foundTitle?.takeIf { it.isNotBlank() } ?: item.proposedEdit.title)
+                    etArtist.setText(candidate.foundArtist?.takeIf { it.isNotBlank() } ?: item.proposedEdit.artist)
+                    etAlbum.setText(candidate.album?.takeIf { it.isNotBlank() && !ArtworkUtils.isGenericAlbum(it) } ?: item.proposedEdit.album)
+                    etYear.setText(YearParser.parse(candidate.year)?.toString() ?: item.proposedEdit.year)
+                    etGenre.setText(GenreNormalizer.normalize(candidate.genre) ?: item.proposedEdit.genre)
 
                     candidate.artworkUrl?.let { url ->
                         val activity = context as? FragmentActivity
@@ -605,6 +606,8 @@ class JanitorReviewAdapter(
                     genre = etGenre.text?.toString()?.trim().orEmpty()
                 )
                 items[position].proposedEdit = updatedEdit
+                items[position].fixPlan = MetadataFixPlanner.planForEdit(item.song, updatedEdit, item.hasArtwork)
+                items[position].genreGuessed = items[position].fixPlan?.genre?.source == MetadataSource.ONLINE
                 items[position].isSelected = true
                 notifyItemChanged(position)
                 onItemSelectionChanged()

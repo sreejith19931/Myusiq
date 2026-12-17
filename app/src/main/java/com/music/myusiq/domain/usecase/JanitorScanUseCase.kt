@@ -157,7 +157,14 @@ class JanitorScanUseCase(
                             // session, and the file is still healthy? Skip the
                             // network round-trip and proposal entirely.
                             val preArt = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
-                            val hasArtNow = preArt != null && preArt.exists() && preArt.length() > 0
+                            val hasOwnArtNow = preArt != null && preArt.exists() && preArt.length() > 0
+                            val albumKey = song.album.trim().lowercase()
+                            val currentArtUri: Uri? = if (hasOwnArtNow) {
+                                Uri.fromFile(preArt)
+                            } else {
+                                albumArtworkMap[albumKey]
+                            }
+                            val hasArtNow = hasOwnArtNow || currentArtUri != null
                             if (isTrackProcessed(song) && !isMessyOrUnknownTrack(song) && hasArtNow) {
                                 return@withPermit
                             }
@@ -194,8 +201,8 @@ class JanitorScanUseCase(
                                 // 3. Find matches using sanitized metadata and song context
                                 val matchesFlow = matchSearchUseCase.findMatches(
                                     sanitizedSong,
-                                    song.year,
-                                    song.genre,
+                                    localText.year ?: song.year,
+                                    localText.genre ?: song.genre,
                                     context
                                 )
 
@@ -204,7 +211,7 @@ class JanitorScanUseCase(
                                     matchesFlow.collect { suggestions.add(it) }
                                 } catch (_: Exception) {}
 
-                                val bestMatch: SuggestedMetadataItem? = suggestions.maxByOrNull { it.confidenceScore }
+                                val bestMatch: SuggestedMetadataItem? = MetadataMatchMerger.pickBest(suggestions)
                                 val isHighConfidence = bestMatch != null && bestMatch.confidenceScore >= 0.85f
                                 matchDismissed = bestMatch != null && dismissed.contains(dismissKey(song.id.toString(), bestMatch))
 
@@ -225,9 +232,7 @@ class JanitorScanUseCase(
                                             try { Uri.parse(bestMatch.suggestedArtUri) } catch (_: Exception) { null }
                                         }
                                     } else {
-                                        val albumKey = song.album.trim().lowercase()
-                                        val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
-                                        artFile?.let { Uri.fromFile(it) } ?: albumArtworkMap[albumKey]
+                                        currentArtUri
                                     }
 
                                     // One pass over every field: the file's own tags
@@ -277,7 +282,7 @@ class JanitorScanUseCase(
                                     val item = JanitorUpdateItem(
                                         songId = song.id.toString(),
                                         song = song,
-                                        currentArtworkUri = null,
+                                        currentArtworkUri = currentArtUri,
                                         itemType = itemType,
                                         rawMetadata = mapOf(
                                             "title" to pendingEdit.title,
@@ -405,8 +410,10 @@ class JanitorScanUseCase(
         val fallbackMeta = CloudMetadataResolver.extractOfflineFallbackMetadata(song.path, song.title, song.artist, song.album)
         val albumKey = song.album.trim().lowercase()
         val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
-        val hasOwnArtwork = artFile != null && artFile.exists() && artFile.length() > 0
-        val artworkUri = artFile?.let { Uri.fromFile(it) } ?: albumArtworkMap[albumKey]
+        val ownArt = artFile != null && artFile.exists() && artFile.length() > 0
+        val ownArtUri = if (ownArt) artFile?.let { Uri.fromFile(it) } else null
+        val artworkUri = ownArtUri ?: albumArtworkMap[albumKey]
+        val hasOwnArtwork = artworkUri != null
 
         val fallbackYear = YearParser.parse(fallbackMeta.year)?.toString()
         val fallbackGenre = GenreNormalizer.normalize(fallbackMeta.genre)
@@ -426,7 +433,7 @@ class JanitorScanUseCase(
                 fileNameArtist = fallbackMeta.foundArtist,
                 folderAlbum = fallbackMeta.album,
                 folderYear = YearParser.fromPath(song.path)?.toString(),
-                hasArtwork = artworkUri != null,
+                hasArtwork = hasOwnArtwork,
             )
         )
         val pendingEdit = PendingTrackEdit(
@@ -443,7 +450,7 @@ class JanitorScanUseCase(
         val item = JanitorUpdateItem(
             songId = song.id.toString(),
             song = song,
-            currentArtworkUri = null,
+            currentArtworkUri = artworkUri,
             itemType = JanitorItemType.SUGGESTION,
             rawMetadata = mapOf(
                 "title" to pendingEdit.title,

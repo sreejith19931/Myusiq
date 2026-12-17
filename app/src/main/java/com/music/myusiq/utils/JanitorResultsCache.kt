@@ -96,7 +96,13 @@ object JanitorResultsCache {
                 matchConfidence = e.optInt("confidence", 0)
             )
             val itemType = try { JanitorItemType.valueOf(e.optString("itemType", "SUGGESTION")) } catch (_: Exception) { JanitorItemType.SUGGESTION }
-            val hasArtwork = e.optBoolean("hasArtwork", false)
+            val artUri = runCatching {
+                com.music.myusiq.utils.ArtworkUtils
+                    .getArtworkFile(context, song.id, song.path, song.album)
+                    ?.takeIf { it.exists() && it.length() > 0 }
+                    ?.let { android.net.Uri.fromFile(it) }
+            }.getOrNull()
+            val hasArtwork = e.optBoolean("hasArtwork", false) || artUri != null
             // A cache written before the plan was kept has no plan: build one
             // from the edit, so the review sheet still says what will change.
             val plan = runCatching { planFromJson(e.optJSONObject("plan")) }.getOrNull()
@@ -104,16 +110,7 @@ object JanitorResultsCache {
             JanitorUpdateItem(
                 songId = song.id.toString(),
                 song = song,
-                currentArtworkUri = if (hasArtwork) {
-                    runCatching {
-                        com.music.myusiq.utils.ArtworkUtils
-                            .getArtworkFile(context, song.id, song.path, song.album)
-                            ?.takeIf { it.exists() && it.length() > 0 }
-                            ?.let { android.net.Uri.fromFile(it) }
-                    }.getOrNull()
-                } else {
-                    null
-                },
+                currentArtworkUri = artUri,
                 itemType = itemType,
                 rawMetadata = mapOf("title" to edit.title, "artist" to edit.artist, "album" to edit.album),
                 proposedEdit = edit,

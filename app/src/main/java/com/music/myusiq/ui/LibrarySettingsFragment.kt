@@ -57,7 +57,7 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
                 val hasFileExt = Regex("(?i)\\.(mp3|m4a|flac|wav|aac|ogg|wma)$").containsMatchIn(song.title)
                 val isGenericTitle = Regex("(?i)^(track|audio|sound|recording)[_\\s\\-]*\\d*$").matches(song.title) || song.title.isBlank()
                 val hasClutter = com.music.myusiq.utils.YouTubeTitleCleaner.cleanTitle(song.title) != song.title
-                val missingArt = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path) == null
+                val missingArt = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album) == null
 
                 isUnknownArtist || hasFileExt || isGenericTitle || hasClutter || missingArt
             }

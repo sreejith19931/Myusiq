@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import com.music.myusiq.utils.AppLog as Log
+import org.jaudiotagger.audio.AudioFileIO
 import java.io.File
 
 object ArtworkUtils {
@@ -202,45 +203,94 @@ object ArtworkUtils {
             } catch (_: Exception) {}
         }
 
-        // 3. Extract embedded picture directly from physical audio file if cache was cleared
-        if (normPath.isNotBlank()) {
-            val audioFile = File(normPath)
-            if (audioFile.exists() && audioFile.length() > 0) {
+        // 3. Extract the embedded cover. Try the MediaStore content URI
+        // first (works with scoped storage even when the raw path is not
+        // readable), then the path or SAF URI, then the tag reader.
+        if (normPath.isNotBlank() || songId > 0) {
+            val picture = readEmbeddedArtworkBytes(context, songId, normPath)
+            if (picture != null && picture.isNotEmpty()) {
                 try {
-                    val retriever = MediaMetadataRetriever()
-                    retriever.setDataSource(normPath)
-                    val picture = retriever.embeddedPicture
-                    retriever.release()
-                    if (picture != null && picture.isNotEmpty()) {
-                        if (!cacheDir.exists()) cacheDir.mkdirs()
-                        idFile.writeBytes(picture)
-                        hashFile.writeBytes(picture)
+                    if (!cacheDir.exists()) cacheDir.mkdirs()
+                    idFile.writeBytes(picture)
+                    hashFile.writeBytes(picture)
 
-                        if (!isGenericAlbum(albumName)) {
-                            try {
-                                val albumFile = File(cacheDir, "album_${albumName.trim().lowercase().hashCode()}.jpg")
-                                albumFile.writeBytes(picture)
-                            } catch (_: Exception) {}
-                        }
-
-                        // Save backup copy in external and public dirs
+                    if (!isGenericAlbum(albumName)) {
                         try {
-                            if (!extBackupDir.exists()) extBackupDir.mkdirs()
-                            File(extBackupDir, "${normPath.hashCode()}.jpg").writeBytes(picture)
-                            if (publicBackupDir != null && !publicBackupDir.exists()) publicBackupDir.mkdirs()
-                            publicBackupDir?.let { File(it, "${normPath.hashCode()}.jpg").writeBytes(picture) }
-                            savePublicMediaStoreImage(context, "${normPath.hashCode()}.jpg", picture)
+                            val albumFile = File(cacheDir, "album_${albumName.trim().lowercase().hashCode()}.jpg")
+                            albumFile.writeBytes(picture)
                         } catch (_: Exception) {}
-
-                        return idFile
                     }
+
+                    // Save backup copy in external and public dirs
+                    try {
+                        if (!extBackupDir.exists()) extBackupDir.mkdirs()
+                        File(extBackupDir, "${normPath.hashCode()}.jpg").writeBytes(picture)
+                        if (publicBackupDir != null && !publicBackupDir.exists()) publicBackupDir.mkdirs()
+                        publicBackupDir?.let { File(it, "${normPath.hashCode()}.jpg").writeBytes(picture) }
+                        savePublicMediaStoreImage(context, "${normPath.hashCode()}.jpg", picture)
+                    } catch (_: Exception) {}
+
+                    return idFile
                 } catch (e: Exception) {
-                    Log.d("ArtworkUtils", "Could not extract embedded picture from $normPath: ${e.message}")
+                    Log.d("ArtworkUtils", "Could not cache embedded picture for $normPath: ${e.message}")
                 }
             }
         }
 
         return null
+    }
+
+    /**
+     * Reads the embedded cover bytes from a MediaStore URI, a SAF URI, a file
+     * path, or the file's tags. Each reader gets its own retriever because a
+     * failed setDataSource leaves that instance unusable.
+     */
+    private fun readEmbeddedArtworkBytes(context: Context, songId: Long, normPath: String): ByteArray? {
+        val trimmed = normPath.trim()
+
+        if (songId > 0) {
+            try {
+                val mediaUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
+                readEmbeddedPicture { it.setDataSource(context, mediaUri) }?.let { return it }
+            } catch (_: Exception) {}
+        }
+
+        if (trimmed.startsWith("content://")) {
+            try {
+                readEmbeddedPicture { it.setDataSource(context, Uri.parse(trimmed)) }?.let { return it }
+            } catch (_: Exception) {}
+        }
+
+        val filePath = when {
+            trimmed.startsWith("content://") -> null
+            trimmed.startsWith("file://") -> runCatching { Uri.parse(trimmed).path }.getOrNull()
+            else -> trimmed.takeIf { it.isNotBlank() }
+        }
+        val audioFile = filePath?.let { File(it) }
+        if (audioFile != null && audioFile.exists() && audioFile.length() > 0) {
+            readEmbeddedPicture { it.setDataSource(audioFile.absolutePath) }?.let { return it }
+            try {
+                val artwork = AudioFileIO.read(audioFile).tag?.firstArtwork
+                val bytes = artwork?.binaryData
+                if (bytes != null && bytes.isNotEmpty()) return bytes
+            } catch (e: Exception) {
+                Log.d("ArtworkUtils", "Tag artwork read failed for $filePath: ${e.message}")
+            }
+        }
+
+        return null
+    }
+
+    private inline fun readEmbeddedPicture(setSource: (MediaMetadataRetriever) -> Unit): ByteArray? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            setSource(retriever)
+            retriever.embeddedPicture?.takeIf { it.isNotEmpty() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
     }
 
     fun compressAndOptimizeArtwork(rawBytes: ByteArray, maxDimension: Int = 1000, quality: Int = 85): ByteArray {

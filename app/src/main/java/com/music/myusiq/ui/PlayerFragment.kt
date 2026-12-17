@@ -804,7 +804,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             loadLyrics(song)
             updateBlurredBackground(song)
             val ctx = context ?: return
-            val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path)
+            val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album)
             val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
             val modelToLoad: Any = cachedArtFile ?: artworkUri
             val normPath = PlatformUtils.normalizePath(song.path)

@@ -149,7 +149,7 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
 
     /** Album art for a track: the cached file first, then the audio tag. */
     private fun loadArtwork(context: Context, song: Song): Bitmap? {
-        val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path)
+        val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
         if (artFile != null && artFile.exists() && artFile.length() > 0) {
             return BitmapFactory.decodeFile(artFile.absolutePath)
         }

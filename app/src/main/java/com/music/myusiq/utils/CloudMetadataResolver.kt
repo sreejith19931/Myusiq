@@ -49,6 +49,100 @@ object CloudMetadataResolver {
         }
     }
 
+    /**
+     * Fills the blank fields of [primary] from [extra]. A field the primary
+     * source already has is never overwritten, so merging an iTunes match with
+     * a MusicBrainz lookup keeps the best value from each.
+     */
+    fun mergeMetadata(primary: CloudMetadata, extra: CloudMetadata?): CloudMetadata {
+        if (extra == null) return primary
+        fun present(value: String?): String? = value?.trim()?.takeIf { it.isNotEmpty() }
+        return primary.copy(
+            album = present(primary.album) ?: present(extra.album),
+            year = present(primary.year) ?: present(extra.year),
+            genre = present(primary.genre) ?: present(extra.genre),
+            artworkUrl = present(primary.artworkUrl) ?: present(extra.artworkUrl),
+            foundArtist = present(primary.foundArtist) ?: present(extra.foundArtist),
+            foundTitle = present(primary.foundTitle) ?: present(extra.foundTitle),
+            lyrics = present(primary.lyrics) ?: present(extra.lyrics),
+            durationMs = primary.durationMs ?: extra.durationMs,
+        )
+    }
+
+    /** True when a provider left a field that another provider may know. */
+    fun needsEnrichment(meta: CloudMetadata): Boolean =
+        meta.foundTitle.isNullOrBlank() ||
+            meta.foundArtist.isNullOrBlank() ||
+            meta.album.isNullOrBlank() ||
+            meta.year.isNullOrBlank() ||
+            meta.genre.isNullOrBlank() ||
+            meta.artworkUrl.isNullOrBlank()
+
+    private val enrichmentCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, CloudMetadata>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CloudMetadata>?): Boolean =
+                size > 256
+        }
+    )
+
+    /**
+     * Fills every missing field (year, genre, album, cover) for a candidate by
+     * asking the other providers for the same title and artist. iTunes returns
+     * all four, MusicBrainz adds year/genre/album, and Deezer adds album/cover.
+     */
+    suspend fun enrich(
+        meta: CloudMetadata,
+        fallbackTitle: String = "",
+        fallbackArtist: String = "",
+    ): CloudMetadata {
+        if (!needsEnrichment(meta)) return meta
+        val title = meta.foundTitle?.takeIf { it.isNotBlank() } ?: fallbackTitle.trim()
+        if (title.isBlank()) return meta
+        val artistKey = meta.foundArtist?.trim().orEmpty()
+        val key = "${title.lowercase()}|${artistKey.lowercase()}"
+        synchronized(enrichmentCache) {
+            enrichmentCache[key]?.let { cached -> return mergeMetadata(meta, cached) }
+        }
+        return withContext(Dispatchers.IO) {
+            val full = enrichBlocking(meta, title, artistKey.ifBlank { fallbackArtist.trim() })
+            synchronized(enrichmentCache) { enrichmentCache[key] = full }
+            mergeMetadata(meta, full)
+        }
+    }
+
+    /** Blocking enrichment (call from an IO context or from [enrich]). */
+    private fun enrichBlocking(meta: CloudMetadata, fallbackTitle: String = "", fallbackArtist: String = ""): CloudMetadata {
+        val title = meta.foundTitle?.takeIf { it.isNotBlank() } ?: fallbackTitle.trim()
+        if (title.isBlank()) return meta
+        val artist = meta.foundArtist?.takeIf { it.isNotBlank() } ?: fallbackArtist.trim()
+        val query = if (artist.isNotBlank()) "$artist $title" else title
+        var out = meta
+
+        fun missingCore(): Boolean =
+            out.year.isNullOrBlank() || out.genre.isNullOrBlank() || out.album.isNullOrBlank()
+        fun missingArt(): Boolean = out.artworkUrl.isNullOrBlank()
+
+        if (missingCore() || missingArt()) {
+            fetchItunesMetadata(query, title, artist)?.let { out = mergeMetadata(out, it) }
+        }
+        if (missingCore() || missingArt()) {
+            try {
+                enforceRateLimit(150L)
+                val india = searchiTunes(query, title, artist, country = "IN")
+                    .filter { isAcceptableMatch(title, artist, it.foundTitle ?: "", it.foundArtist ?: "") }
+                    .maxByOrNull { it.matchConfidence }
+                if (india != null) out = mergeMetadata(out, india)
+            } catch (_: Exception) {}
+        }
+        if (missingCore()) {
+            fetchMusicBrainzMetadata(title, artist)?.let { out = mergeMetadata(out, it) }
+        }
+        if (missingArt() || out.album.isNullOrBlank()) {
+            fetchDeezerMetadata(query, title, artist)?.let { out = mergeMetadata(out, it) }
+        }
+        return out
+    }
+
     fun extractOfflineFallbackMetadata(path: String, originalTitle: String, originalArtist: String, originalAlbum: String): CloudMetadata {
         val file = File(path)
         val fileNameWithoutExt = file.nameWithoutExtension
@@ -238,7 +332,7 @@ object CloudMetadataResolver {
                 // No lyrics fetch here: the review sheet has no field for them,
                 // so every match spent a request on a payload that was thrown
                 // away. Lyrics come from files already on the phone.
-                metadata
+                metadata?.let { enrichBlocking(it, cleanTitle, cleanArtist) }
             } catch (e: Exception) {
                 Log.e("CloudMetadata", "Error resolving metadata for $title", e)
                 null
@@ -596,12 +690,19 @@ object CloudMetadataResolver {
             val resultList = candidates.distinctBy { "${it.foundTitle?.lowercase()}|${it.foundArtist?.lowercase()}" }
                 .sortedByDescending { it.matchConfidence }
 
-            if (resultList.isNotEmpty()) {
+            // Fill missing year/genre/album/cover before returning, so a
+            // Deezer result or a sparse iTunes result never reaches the review
+            // sheet with "still missing: Genre".
+            val enriched = resultList.mapIndexed { index, meta ->
+                if (index < 5 && needsEnrichment(meta)) enrichBlocking(meta, cleanTitle, cleanArtist) else meta
+            }
+
+            if (enriched.isNotEmpty()) {
                 synchronized(searchCache) {
-                    searchCache.put(cacheKey, resultList)
+                    searchCache.put(cacheKey, enriched)
                 }
             }
-            resultList
+            enriched
         }
     }
 }

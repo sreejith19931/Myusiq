@@ -464,7 +464,7 @@ class MetadataUpdateUseCase(
                 val needsCheck = if (!initialScanDone) {
                     true
                 } else {
-                    isMessyOrUnknownTrack(song) || com.music.myusiq.utils.ArtworkUtils.getArtworkFile(application, song.id, song.path) == null
+                    isMessyOrUnknownTrack(song) || com.music.myusiq.utils.ArtworkUtils.getArtworkFile(application, song.id, song.path, song.album) == null
                 }
                 song.id != currentPlayingId && !processedAutoImproveTrackIds.contains(song.id) && needsCheck
             }.take(3).toList()
