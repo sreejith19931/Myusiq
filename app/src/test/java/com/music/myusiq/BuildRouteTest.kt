@@ -38,8 +38,8 @@ class BuildRouteTest {
     @Test
     fun `the release version and target SDKs are set`() {
         val props = file("gradle.properties").readText()
-        assertTrue(props.contains("MYUSIQ_VERSION_NAME=2.0.6"))
-        assertTrue(props.contains("MYUSIQ_VERSION_CODE=12006"))
+        assertTrue(props.contains("MYUSIQ_VERSION_NAME=2.0.7"))
+        assertTrue(props.contains("MYUSIQ_VERSION_CODE=12007"))
         val appGradle = file("app/build.gradle.kts").readText()
         assertTrue(
             "the phone app must target API 36 or newer",

@@ -88,12 +88,24 @@ object PlayerPageColors {
             tinted = false,
             usedFallback = false,
         )
-        if (!useAdaptive) return theme
-
         // Every ratio is chosen with headroom, because a phone reads a glyph a
         // little darker than the colour it was painted with.
         val textTarget = minTextContrast * PlayerButtonColors.SAFETY_MARGIN
         val iconTarget = MIN_ICON_CONTRAST * PlayerButtonColors.SAFETY_MARGIN
+
+        if (!useAdaptive) {
+            // Adaptive colours only decide whether the cover tints the page.
+            // The theme ink still has to read on the surface that is really
+            // painted: a dark blurred player needs light ink in Light too.
+            val text = themeOrInk(themeText, surface, textTarget)
+            val icon = themeOrInk(themeIcon, surface, iconTarget)
+            return theme.copy(
+                text = text,
+                secondary = text,
+                icon = icon,
+                accent = themeOrInk(themeAccent, surface, iconTarget),
+            )
+        }
 
         val art = swatch?.takeIf { PlayerButtonColors.isUsable(it) }
         if (art == null) {
@@ -161,7 +173,9 @@ object PlayerPageColors {
             themeBadgeIcon = themeSung,
             minTextContrast = ratio,
         )
-        val unsung = if (useAdaptive) themeOrInk(themeUnsung, surface, ratio) else themeUnsung
+        // The not-yet-sung words use the theme ink, checked against the same
+        // surface as the rest of the page, with adaptive colours on or off.
+        val unsung = themeOrInk(themeUnsung, surface, ratio)
         return LyricsColors(
             sung = sungPage.text,
             unsung = unsung,

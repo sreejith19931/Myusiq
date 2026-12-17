@@ -26,6 +26,7 @@ import com.music.myusiq.utils.FolderPreferences
 import com.music.myusiq.utils.applyAppTypography
 import com.music.myusiq.utils.PathMatch
 import com.music.myusiq.utils.PlatformUtils
+import com.music.myusiq.utils.SetupFolderPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -49,6 +50,8 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
     // this step never changes the running library.
     private val scanAllSelection = mutableSetOf<String>()
     private var scanSelectionInitialized = false
+    private var scanReady = false
+    private var scanning = false
 
     private val openDocumentTreeLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -63,6 +66,7 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
         super.onViewCreated(view, savedInstanceState)
         _binding = FragmentSetupFoldersBinding.bind(view)
         (activity as? SetupActivity)?.registerFoldersFragment(this)
+        restoreScanState(savedInstanceState)
 
         setupRecyclerViews()
         setupModeToggle()
@@ -85,16 +89,46 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
             openDocumentTreeLauncher.launch(null)
         }
 
-        if (checkPermissionGranted()) {
+        if (cachedFolderMap != null && scanReady) {
+            refreshFolderInclusions()
+        } else if (checkPermissionGranted()) {
             loadDeviceFolders(forceRescan = true)
+        } else {
+            updateScanningUi()
         }
         updateUI()
     }
 
     override fun onResume() {
         super.onResume()
-        if (checkPermissionGranted() && cachedFolderMap.isNullOrEmpty()) {
+        if (checkPermissionGranted() && cachedFolderMap == null && folderScanJob?.isActive != true) {
             loadDeviceFolders(forceRescan = true)
+        }
+    }
+
+    private fun restoreScanState(state: Bundle?) {
+        if (state == null) return
+        scanAllSelection.clear()
+        scanAllSelection.addAll(state.getStringArrayList(KEY_SELECTION) ?: emptyList())
+        scanSelectionInitialized = state.getBoolean(KEY_INITIALIZED, false)
+        scanReady = state.getBoolean(KEY_READY, false)
+        val paths = state.getStringArrayList(KEY_PATHS)
+        val counts = state.getIntegerArrayList(KEY_COUNTS)
+        if (paths != null && counts != null && paths.size == counts.size) {
+            val restored = LinkedHashMap<String, Int>()
+            paths.forEachIndexed { index, path -> restored[path] = counts[index] }
+            cachedFolderMap = restored
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putStringArrayList(KEY_SELECTION, ArrayList(scanAllSelection))
+        outState.putBoolean(KEY_INITIALIZED, scanSelectionInitialized)
+        outState.putBoolean(KEY_READY, scanReady)
+        cachedFolderMap?.let { map ->
+            outState.putStringArrayList(KEY_PATHS, ArrayList(map.keys))
+            outState.putIntegerArrayList(KEY_COUNTS, ArrayList(map.values))
         }
     }
 
@@ -182,18 +216,23 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
     }
 
     private fun loadDeviceFolders(forceRescan: Boolean = false) {
-        if (!forceRescan && !cachedFolderMap.isNullOrEmpty()) {
+        if (!forceRescan && cachedFolderMap != null) {
             refreshFolderInclusions()
             return
         }
 
         if (!checkPermissionGranted()) {
             cachedFolderMap = null
+            scanReady = false
+            scanning = false
+            updateScanningUi()
             return
         }
 
         folderScanJob?.cancel()
-        binding.pbLoadingFolders.visibility = View.VISIBLE
+        scanning = true
+        scanReady = false
+        updateScanningUi()
         folderScanJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             val ctx = context?.applicationContext ?: return@launch
             val scanner = AndroidMusicScanner(ctx)
@@ -227,23 +266,29 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
             withContext(Dispatchers.Main) {
                 // Publish on Main only, after the scan is complete.
                 cachedFolderMap = folderMap
-                _binding?.let { b ->
-                    b.pbLoadingFolders.visibility = View.GONE
-                    refreshFolderInclusions()
-                }
+                scanReady = true
+                scanning = false
+                if (_binding != null) refreshFolderInclusions()
             }
         }
+    }
+
+    private fun updateScanningUi() {
+        val b = _binding ?: return
+        b.pbLoadingFolders.visibility = if (scanning) View.VISIBLE else View.GONE
+        updateLiveSummary()
     }
 
 
     private fun refreshFolderInclusions() {
         val folderMap = cachedFolderMap
         if (folderMap == null) {
-            if (checkPermissionGranted()) {
+            if (checkPermissionGranted() && folderScanJob?.isActive != true) {
                 loadDeviceFolders(forceRescan = true)
             }
             return
         }
+        if (!scanReady) return
         val ctx = context ?: return
         val prefs = FolderPreferences(ctx)
 
@@ -252,10 +297,11 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
         val allowedPaths = scanner.getAllowedFolderUris()
 
         // Initialize the selection snapshot once. Users with any prior folder
-        // configuration keep their effective state (included = not excluded);
-        // fresh or untouched installs start with everything DESELECTED - the
-        // user opts folders in. Do NOT seed the blacklist here: merely
-        // visiting this step must not change the running library.
+        // configuration keep their effective state (included = not excluded).
+        // A fresh, untouched install defaults to the public Music folder (or
+        // every discovered folder when there is no Music folder), so setup
+        // finds tracks instead of blacklisting the whole phone. Do NOT seed the
+        // blacklist here: merely visiting this step must not change the library.
         if (!scanSelectionInitialized) {
             scanSelectionInitialized = true
             if (prefs.hasAnyFolderConfiguration()) {
@@ -267,6 +313,10 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
                         isAllowed && !isBlacklisted
                     },
                 )
+            } else if (scanAllSelection.isEmpty()) {
+                val musicRoot = Environment
+                    .getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath
+                scanAllSelection.addAll(SetupFolderPolicy.defaultSelection(folderMap.keys, musicRoot))
             }
         }
 
@@ -279,7 +329,7 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
         _binding?.let { b ->
             folderAdapter.submitList(items)
             b.tvScannedFoldersLabel.visibility = if (items.isNotEmpty()) View.VISIBLE else View.GONE
-            updateLiveSummary()
+            updateScanningUi()
         }
     }
 
@@ -387,6 +437,11 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
         val prefs = FolderPreferences(requireContext())
         val isWhitelistMode = prefs.getScanMode() == FolderPreferences.SCAN_MODE_WHITELIST
 
+        if (!isWhitelistMode && scanning) {
+            binding.tvLiveTrackSummary.text = getString(R.string.setup_scanning_audio)
+            return
+        }
+
         if (isWhitelistMode) {
             val count = selectedFolders.size
             if (count == 0) {
@@ -418,15 +473,18 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
         _binding = null
     }
 
+    /** True once the folder scan has produced a list the user can act on. */
+    fun isScanReady(): Boolean = scanReady
+
     fun hasSelectedFolders(): Boolean {
         val prefs = FolderPreferences(requireContext())
         val isWhitelistMode = prefs.getScanMode() == FolderPreferences.SCAN_MODE_WHITELIST
         return if (isWhitelistMode) {
             selectedFolders.isNotEmpty() || prefs.getAllowedFolderUris().isNotEmpty()
         } else {
-            // Allow continuing when nothing was discovered (no library yet);
-            // otherwise at least one folder must be opted in.
-            discoveredFoldersList.isEmpty() || scanAllSelection.isNotEmpty()
+            // Never allow Next before the scan is ready or with an empty
+            // selection: an empty selection would blacklist every folder.
+            SetupFolderPolicy.canContinue(scanReady, scanAllSelection)
         }
     }
 
@@ -434,37 +492,34 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
      * Persist the scan-all selection snapshot to the blacklist. Existing
      * entries that don't cover a folder the user explicitly included are
      * preserved (smart-filter chips, stale paths); every discovered folder
-     * left deselected is excluded. Called when the setup flow moves past the
-     * folder step, never on merely viewing it.
+     * left deselected is excluded. An empty selection is never committed as
+     * a blacklist: a fresh install falls back to the default Music selection.
+     * Called when the setup flow moves past the folder step, never on merely
+     * viewing it.
      */
     fun syncFolderSelectionToPrefs() {
-        if (!scanSelectionInitialized) return
+        if (!scanSelectionInitialized || !scanReady) return
         val discovered = cachedFolderMap?.keys ?: return
         val prefs = FolderPreferences(requireContext())
-        val selectedLower = scanAllSelection.map { it.lowercase() }
-
-        // Drop existing entries that cover an explicitly included folder
-        // (user intent overrides ancestor-level exclusions).
-        val kept = prefs.getBlacklistedFolderPaths().filterNot { entry ->
-            val entryLower = entry.lowercase()
-            selectedLower.any { sel -> PathMatch.isUnder(sel, entryLower) }
-        }.toMutableSet()
-
-        // Exclude every discovered folder the user left deselected, unless a
-        // kept entry already covers it or the user included something inside
-        // it (a deselected parent must not veto an included child).
-        discovered.forEach { path ->
-            val isDeselected = selectedLower.none { it == path.lowercase() }
-            if (isDeselected) {
-                val hasIncludedDescendant = selectedLower.any { sel -> PathMatch.isUnder(sel, path.lowercase()) && sel != path.lowercase() }
-                val alreadyCovered = kept.any { entry -> PathMatch.matchesExclusion(path.lowercase(), entry.lowercase()) }
-                if (!hasIncludedDescendant && !alreadyCovered) {
-                    kept.add(path)
-                }
-            }
+        if (scanAllSelection.isEmpty() && !prefs.hasAnyFolderConfiguration()) {
+            val musicRoot = Environment
+                .getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath
+            scanAllSelection.addAll(SetupFolderPolicy.defaultSelection(discovered, musicRoot))
         }
-
+        val kept = SetupFolderPolicy.blacklistForSelection(
+            prefs.getBlacklistedFolderPaths(),
+            discovered,
+            scanAllSelection,
+        ) ?: return
         prefs.setBlacklistedFolderPaths(kept)
         prefs.setScanAllCommitted()
+    }
+
+    companion object {
+        private const val KEY_SELECTION = "setup_scan_selection"
+        private const val KEY_INITIALIZED = "setup_scan_selection_initialized"
+        private const val KEY_READY = "setup_scan_ready"
+        private const val KEY_PATHS = "setup_scan_paths"
+        private const val KEY_COUNTS = "setup_scan_counts"
     }
 }

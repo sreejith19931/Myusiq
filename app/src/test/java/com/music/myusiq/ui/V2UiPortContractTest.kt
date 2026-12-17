@@ -125,7 +125,7 @@ class V2UiPortContractTest {
         assertTrue(collector.contains("refreshMiniPlayerTint()"))
         assertTrue(collector.contains("syncControlTints()"))
         assertTrue(main.contains("AdaptiveColorPolicy"))
-        assertTrue(main.contains(".miniPlayerTint(themeSurface, adaptive, useAdaptiveColors())"))
+        assertTrue(main.contains(".miniPlayerTint(themeSurface, adaptive, useAdaptiveColors(), playerSurfaceColor)"))
         val manager = file("app/src/main/java/com/music/myusiq/ui/ThemeSettingsManager.kt").readText()
         assertTrue(manager.contains("cached_use_album_art_theming"))
     }

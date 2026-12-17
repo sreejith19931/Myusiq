@@ -19,13 +19,21 @@ class PlayerButtonColorsForTest {
     private val deepCover = 0xFF1B2A4A.toInt()
 
     @Test
-    fun `with the adaptive colours off a plain button keeps the theme tint and no pill`() {
-        val colors = PlayerButtonColors.colorsFor(
+    fun `with the adaptive colours off a plain button keeps a readable theme tint and no pill`() {
+        val onLight = PlayerButtonColors.colorsFor(
+            useAdaptive = false, swatch = brightCover, surface = lightSurface, themeTint = themeTint,
+        )
+        assertEquals(themeTint, onLight.icon)
+        assertNull(onLight.background)
+
+        val onDarkBlur = PlayerButtonColors.colorsFor(
             useAdaptive = false, swatch = brightCover, surface = darkSurface, themeTint = themeTint,
         )
-
-        assertEquals(themeTint, colors.icon)
-        assertNull(colors.background)
+        assertNull(onDarkBlur.background)
+        assertTrue(
+            "theme tint must read on a dark blur: ${PlayerButtonColors.contrastRatio(onDarkBlur.icon, darkSurface)}",
+            PlayerButtonColors.contrastRatio(onDarkBlur.icon, darkSurface) >= PlayerButtonColors.MIN_ICON_CONTRAST,
+        )
     }
 
     @Test
@@ -40,14 +48,15 @@ class PlayerButtonColorsForTest {
     }
 
     @Test
-    fun `with the adaptive colours off a light pill keeps the theme tint`() {
+    fun `with the adaptive colours off a light pill keeps the theme tint and readable ink`() {
         val colors = PlayerButtonColors.colorsFor(
             useAdaptive = false, swatch = brightCover, surface = darkSurface,
             themeTint = themeTint, active = true,
         )
 
         assertEquals(PlayerButtonColors.withAlpha(themeTint, PlayerButtonColors.ACTIVE_ALPHA), colors.background)
-        assertEquals(themeTint, colors.icon)
+        val shown = PlayerButtonColors.blendOver(themeTint, PlayerButtonColors.ACTIVE_ALPHA, darkSurface)
+        assertTrue(PlayerButtonColors.contrastRatio(colors.icon, shown) >= PlayerButtonColors.MIN_ICON_CONTRAST)
     }
 
     @Test

@@ -8,7 +8,6 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.flow.collectLatest
@@ -19,7 +18,7 @@ import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.ThemeUtils
 import com.music.myusiq.utils.applyAppTypography
 
-class VisualizerStudioBottomSheet : BottomSheetDialogFragment() {
+class VisualizerStudioBottomSheet : ThemedBottomSheetDialogFragment() {
 
     private val viewModel: PlaybackViewModel by activityViewModels()
     private lateinit var visualizerView: FullscreenVisualizerView

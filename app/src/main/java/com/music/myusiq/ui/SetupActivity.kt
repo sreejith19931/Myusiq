@@ -247,13 +247,19 @@ class SetupActivity : AppCompatActivity() {
                 }
             }
             2 -> {
-                val hasFolders = currentFoldersFragment?.hasSelectedFolders() ?: true
-                if (hasFolders) {
-                    // Commit the folder selection before moving on.
-                    currentFoldersFragment?.syncFolderSelectionToPrefs()
-                    binding.viewPagerSetup.currentItem = 3
-                } else {
-                    Toast.makeText(this, R.string.select_folder_to_continue, Toast.LENGTH_SHORT).show()
+                val folders = currentFoldersFragment
+                when {
+                    folders == null || !folders.isScanReady() -> {
+                        Toast.makeText(this, R.string.setup_scanning_audio, Toast.LENGTH_SHORT).show()
+                    }
+                    folders.hasSelectedFolders() -> {
+                        // Commit the folder selection before moving on.
+                        folders.syncFolderSelectionToPrefs()
+                        binding.viewPagerSetup.currentItem = 3
+                    }
+                    else -> {
+                        Toast.makeText(this, R.string.select_folder_to_continue, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             3 -> {

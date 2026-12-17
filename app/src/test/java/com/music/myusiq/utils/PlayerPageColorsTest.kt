@@ -241,7 +241,7 @@ class PlayerPageColorsTest {
     }
 
     @Test
-    fun `with the adaptive colours off every colour is a theme colour`() {
+    fun `with the adaptive colours off readable theme ink is kept`() {
         covers.forEach { cover ->
             val page = PlayerPageColors.colorsFor(
                 useAdaptive = false,
@@ -259,7 +259,36 @@ class PlayerPageColorsTest {
             assertEquals(themeIcon, page.icon)
             assertEquals(themeAccent, page.accent)
             assertFalse(page.tinted)
+            assertTrue(PlayerButtonColors.contrastRatio(page.text, darkSurface) >= 4.5)
+            assertTrue(PlayerButtonColors.contrastRatio(page.icon, darkSurface) >= 3.0)
         }
+    }
+
+    @Test
+    fun `with the adaptive colours off light theme ink becomes light on a dark blur`() {
+        val lightThemeText = 0xFF1C1B1F.toInt()
+        val lightThemeIcon = 0xFF49454F.toInt()
+        val lightThemeAccent = 0xFF6750A4.toInt()
+        val blurSurface = 0xFF050608.toInt()
+        val page = PlayerPageColors.colorsFor(
+            useAdaptive = false,
+            swatch = 0xFFFF0000.toInt(),
+            surface = blurSurface,
+            themeText = lightThemeText,
+            themeIcon = lightThemeIcon,
+            themeAccent = lightThemeAccent,
+            themeBadgeBackground = themeBadgeBackground,
+            themeBadgeText = themeBadgeText,
+            themeBadgeIcon = lightThemeIcon,
+        )
+        assertFalse(page.tinted)
+        assertTrue(
+            "dark text must not stay on black: contrast ${PlayerButtonColors.contrastRatio(page.text, blurSurface)}",
+            PlayerButtonColors.contrastRatio(page.text, blurSurface) >= 4.5,
+        )
+        assertTrue(PlayerButtonColors.contrastRatio(page.secondary, blurSurface) >= 4.5)
+        assertTrue(PlayerButtonColors.contrastRatio(page.icon, blurSurface) >= 3.0)
+        assertTrue(PlayerButtonColors.contrastRatio(page.accent, blurSurface) >= 3.0)
     }
 
     @Test

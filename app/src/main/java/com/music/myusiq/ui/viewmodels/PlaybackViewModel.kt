@@ -687,6 +687,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     val currentVibrantColor = MutableStateFlow<Int?>(null)
     val currentOnBgColor = MutableStateFlow<Int?>(null)
     val currentBgColor = MutableStateFlow<Int?>(null)
+    /** The player surface really painted (theme page or dark blurred cover). */
+    val currentPlayerSurfaceColor = MutableStateFlow<Int?>(null)
     private var pendingPlayback: Pair<List<Song>, Int>? = null
 
     private val _repeatMode = MutableStateFlow(PlaybackService.RepeatState.OFF)

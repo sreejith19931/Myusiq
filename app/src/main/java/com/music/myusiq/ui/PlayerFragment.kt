@@ -1418,6 +1418,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 }
                 surface = pageColor
             }
+            // The real player surface (theme page or dark blurred cover) drives
+            // the mini bar tint and the system bar icons in both themes.
+            viewModel.currentPlayerSurfaceColor.value = surface
             if (!blurOn) {
                 ivBlurredBackground.alpha = 0f
             }
@@ -1557,11 +1560,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             sbVolume.progressTintList = accentTint
             sbVolume.thumbTintList = accentTint
             buttons.label(tvVolumeNumber)
-
-            // The title, the artist and both time labels take the same full
-            // strength ink: the old dimmed copy measured 2.1 to 1 on a cover.
-            listOf(tvFullTrackTitle, tvPlayerTitle, tvFullArtistName, tvCurrentTime, tvTotalDuration)
-                .forEach { buttons.label(it) }
 
             // The title, the artist and both time labels take the same full
             // strength ink: the old dimmed copy measured 2.1 to 1 on a cover.

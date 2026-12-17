@@ -14,8 +14,23 @@ object AdaptiveColorPolicy {
     private const val PREFS = "app_prefs"
     private const val KEY = "cached_use_album_art_theming"
 
-    fun miniPlayerTint(themeSurface: Int, adaptive: Int?, useAdaptive: Boolean): Int =
-        if (useAdaptive) adaptive ?: themeSurface else themeSurface
+    /**
+     * Background for the mini player.
+     *
+     * [visibleSurface] is the surface really painted behind the bar, such as
+     * the dark blurred player. When adaptive colours are off the bar follows
+     * that surface instead of the light theme surface, so its theme ink stays
+     * readable in both themes.
+     */
+    fun miniPlayerTint(
+        themeSurface: Int,
+        adaptive: Int?,
+        useAdaptive: Boolean,
+        visibleSurface: Int? = null,
+    ): Int {
+        val base = visibleSurface ?: themeSurface
+        return if (useAdaptive) adaptive ?: base else base
+    }
 
     fun pageColor(themeBg: Int, adaptive: Int?, useAdaptive: Boolean): Int =
         if (useAdaptive) adaptive ?: themeBg else themeBg

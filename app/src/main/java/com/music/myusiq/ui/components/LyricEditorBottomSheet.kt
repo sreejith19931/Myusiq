@@ -11,7 +11,6 @@ import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +22,7 @@ import com.music.myusiq.ui.viewmodels.LyricsSaveOutcome
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.LyricEditorOps
 
-class LyricEditorBottomSheet : BottomSheetDialogFragment() {
+class LyricEditorBottomSheet : ThemedBottomSheetDialogFragment() {
     private val viewModel: PlaybackViewModel by activityViewModels()
 
     private lateinit var tvSongTitle: TextView

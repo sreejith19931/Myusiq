@@ -71,10 +71,17 @@ object PlayerButtonColors {
         val minRatio = (if (text) MIN_TEXT_CONTRAST else MIN_ICON_CONTRAST) * SAFETY_MARGIN
 
         if (!useAdaptive) {
+            // Adaptive off keeps the theme tint, but the ink must still read
+            // on the surface really painted: a dark blur needs light ink in
+            // the Light theme too.
             return when {
                 fill -> ButtonColors(themeTint, contentOn(themeTint))
-                active -> ButtonColors(withAlpha(themeTint, ACTIVE_ALPHA), themeTint)
-                else -> ButtonColors(null, themeTint)
+                active -> {
+                    val background = withAlpha(themeTint, ACTIVE_ALPHA)
+                    val shown = blendOver(themeTint, ACTIVE_ALPHA, surface)
+                    ButtonColors(background, readable(themeTint, shown, minRatio))
+                }
+                else -> ButtonColors(null, readable(themeTint, surface, minRatio))
             }
         }
 

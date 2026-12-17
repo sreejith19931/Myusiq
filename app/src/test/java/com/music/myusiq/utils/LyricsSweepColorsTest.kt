@@ -124,7 +124,7 @@ class LyricsSweepColorsTest {
     }
 
     @Test
-    fun `with the adaptive colours off the sweep goes back to the theme`() {
+    fun `with the adaptive colours off readable theme ink is kept`() {
         covers.forEach { cover ->
             val colors = PlayerPageColors.lyricsFor(
                 useAdaptive = false,
@@ -137,7 +137,26 @@ class LyricsSweepColorsTest {
             assertEquals(themeUnsung, colors.unsung)
             assertEquals(themeSung, colors.highlight)
             assertFalse(colors.tinted)
+            assertTrue(PlayerButtonColors.contrastRatio(colors.unsung, stage) >= 4.5)
         }
+    }
+
+    @Test
+    fun `with the adaptive colours off light theme lyrics become light on a dark stage`() {
+        val lightSung = 0xFF1C1B1F.toInt()
+        val lightUnsung = 0xFF49454F.toInt()
+        val colors = PlayerPageColors.lyricsFor(
+            useAdaptive = false,
+            swatch = 0xFFFF0000.toInt(),
+            surface = stage,
+            themeSung = lightSung,
+            themeUnsung = lightUnsung,
+        )
+        assertFalse(colors.tinted)
+        assertTrue(
+            "unsung dark ink on dark stage gave ${PlayerButtonColors.contrastRatio(colors.unsung, stage)}",
+            PlayerButtonColors.contrastRatio(colors.unsung, stage) >= 4.5,
+        )
     }
 
     @Test

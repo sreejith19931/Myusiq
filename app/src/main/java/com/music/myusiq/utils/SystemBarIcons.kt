@@ -12,6 +12,15 @@ object SystemBarIcons {
     /** True when the bar needs light icons (the surface is dark). */
     fun isDark(surfaceColor: Int): Boolean = relativeLuminance(surfaceColor) < 0.5
 
+    /** True when the bar needs dark icons (the surface is light). */
+    fun needsDarkIcons(surfaceColor: Int): Boolean = !isDark(surfaceColor)
+
+    /**
+     * Dim behind an open sheet or dialog for the surface it shows. A light
+     * sheet keeps a lighter dim; a dark sheet keeps a stronger one.
+     */
+    fun dimAmountFor(surfaceColor: Int): Float = if (isDark(surfaceColor)) 0.60f else 0.32f
+
     /** WCAG relative luminance, 0 (black) to 1 (white). */
     fun relativeLuminance(color: Int): Double {
         val r = linear(channel(color, 16))

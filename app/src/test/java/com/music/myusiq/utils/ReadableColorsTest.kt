@@ -112,13 +112,18 @@ class ReadableColorsTest {
     }
 
     @Test
-    fun `the theme colour is only used when the adaptive colours are off`() {
+    fun `the theme colour is only used when the adaptive colours are off and still reads`() {
         covers.forEach { cover ->
             val colors = PlayerButtonColors.colorsFor(true, cover, dimmedSurface, themeTint)
             assertTrue(colors.icon != themeTint)
+            val off = PlayerButtonColors.colorsFor(false, cover, dimmedSurface, themeTint).icon
+            assertTrue(
+                "adaptive-off ink ${hex(off)} on ${hex(dimmedSurface)} gave ${PlayerButtonColors.contrastRatio(off, dimmedSurface)}",
+                PlayerButtonColors.contrastRatio(off, dimmedSurface) >= 2.99,
+            )
             assertEquals(
                 themeTint,
-                PlayerButtonColors.colorsFor(false, cover, dimmedSurface, themeTint).icon,
+                PlayerButtonColors.colorsFor(false, cover, lightSurface, themeTint).icon,
             )
         }
     }

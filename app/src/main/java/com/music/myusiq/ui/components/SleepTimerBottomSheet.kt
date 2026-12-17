@@ -7,12 +7,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
-import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
@@ -20,12 +18,15 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.music.myusiq.R
+import com.music.myusiq.ui.ThemeApplier
+import com.music.myusiq.ui.ThemeRefreshable
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
+import com.music.myusiq.utils.PlayerButtonColors
 import com.music.myusiq.utils.SleepEndMode
 import com.music.myusiq.utils.ThemeUtils
 import com.music.myusiq.utils.applyAppTypography
 
-class SleepTimerBottomSheet : BottomSheetDialogFragment() {
+class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshable {
     private val viewModel: PlaybackViewModel by activityViewModels()
     private lateinit var btnStopAfterTrack: MaterialButton
     private lateinit var btnStopAfterQueue: MaterialButton
@@ -160,10 +161,21 @@ class SleepTimerBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    override fun refreshTheme() {
+        if (!isAdded) return
+        val host = activity ?: return
+        ThemeApplier.applySheetWindowTheme(host, this)
+        if (::chips.isInitialized) {
+            updateChipStates(viewModel.sleepTimerMinutes.value, viewModel.currentVibrantColor.value)
+        }
+    }
+
+    private fun themedContext() = activity ?: requireContext()
+
     private fun updateChipStates(activeMinutes: Int, vibrantColor: Int?) {
-        val context = requireContext()
+        val context = themedContext()
         val accent = vibrantColor ?: ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
-        val onAccent = readableOnColor(accent)
+        val onAccent = PlayerButtonColors.contentOn(accent)
         val defaultStroke = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOutlineVariant, Color.GRAY)
         val defaultText = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
 
@@ -189,13 +201,8 @@ class SleepTimerBottomSheet : BottomSheetDialogFragment() {
         updateStopAfterQueueUI(viewModel.sleepEndMode.value == SleepEndMode.QUEUE)
     }
 
-    /** Picks black/white for text placed on the accent color. */
-    private fun readableOnColor(background: Int): Int {
-        return if (ColorUtils.calculateLuminance(background) > 0.5) Color.BLACK else Color.WHITE
-    }
-
     private fun updateStopAfterTrackUI(isActive: Boolean) {
-        val context = requireContext()
+        val context = themedContext()
         val accent = viewModel.currentVibrantColor.value ?: ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
         val color = if (isActive) accent
                     else MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
@@ -205,7 +212,7 @@ class SleepTimerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun updateStopAfterQueueUI(isActive: Boolean) {
-        val context = requireContext()
+        val context = themedContext()
         val accent = viewModel.currentVibrantColor.value ?: ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
         val color = if (isActive) accent
                     else MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)

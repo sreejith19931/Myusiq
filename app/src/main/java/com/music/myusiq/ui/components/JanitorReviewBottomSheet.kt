@@ -21,7 +21,6 @@ import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -44,7 +43,7 @@ import com.music.myusiq.utils.CloudMetadataResolver
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 
-class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
+class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
 
     private val viewModel: PlaybackViewModel by activityViewModels()
 

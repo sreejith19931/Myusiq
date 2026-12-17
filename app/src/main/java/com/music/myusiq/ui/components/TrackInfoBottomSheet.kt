@@ -12,7 +12,6 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,7 +51,7 @@ import com.music.myusiq.utils.rating.TrackRatingStore
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-class TrackInfoBottomSheet : BottomSheetDialogFragment() {
+class TrackInfoBottomSheet : ThemedBottomSheetDialogFragment() {
     private val viewModel: PlaybackViewModel by activityViewModels()
 
     private var selectedArtworkUri: Uri? = null

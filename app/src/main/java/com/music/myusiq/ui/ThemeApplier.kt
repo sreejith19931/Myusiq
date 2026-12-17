@@ -1,9 +1,11 @@
 package com.music.myusiq.ui
 
 import android.app.Activity
+import android.content.res.ColorStateList
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.ScrollView
 import androidx.core.view.WindowCompat
 import androidx.core.widget.NestedScrollView
@@ -13,9 +15,10 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.DynamicColors
-import com.music.myusiq.R
-import com.music.myusiq.utils.PlayerButtonColors
+import com.google.android.material.shape.MaterialShapeDrawable
+import com.music.myusiq.utils.SystemBarIcons
 import com.music.myusiq.utils.ThemeUtils
 
 /**
@@ -31,6 +34,11 @@ import com.music.myusiq.utils.ThemeUtils
  * If a page cannot be rebuilt in place, the Activity is rebuilt as before:
  * a wrong screen is worse than a short rebuild.
  */
+interface ThemeRefreshable {
+    /** Re-runs colours that were resolved from the previous theme context. */
+    fun refreshTheme()
+}
+
 object ThemeApplier {
 
     /** Puts [styleKey] on the running Activity and repaints the window. */
@@ -48,11 +56,43 @@ object ThemeApplier {
 
         val background = ThemeUtils.getThemeColor(activity, android.R.attr.colorBackground)
         activity.window?.setBackgroundDrawable(ColorDrawable(background))
-        val barIconsAreDark = PlayerButtonColors.relativeLuminance(background) > 0.5
-        activity.window?.let { window ->
-            val controller = WindowCompat.getInsetsController(window, window.decorView)
-            controller.isAppearanceLightStatusBars = barIconsAreDark
-            controller.isAppearanceLightNavigationBars = barIconsAreDark
+        // The visible page surface, not the theme background, owns the bars.
+        // The Activity updates them again when the player or a sheet is shown.
+        val pageSurface = ThemeUtils.getThemeColor(activity, com.google.android.material.R.attr.colorSurface)
+        applySystemBarIcons(activity.window, pageSurface)
+    }
+
+    /** Sets status and navigation bar icons from the surface actually on screen. */
+    fun applySystemBarIcons(window: Window?, surfaceColor: Int) {
+        if (window == null) return
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val darkIcons = SystemBarIcons.needsDarkIcons(surfaceColor)
+        controller.isAppearanceLightStatusBars = darkIcons
+        controller.isAppearanceLightNavigationBars = darkIcons
+    }
+
+    /**
+     * Copies the live Activity theme to an open bottom sheet window, tints
+     * the sheet from the current palette, sets its bar icons from the sheet
+     * surface and sets a dim that matches that surface.
+     */
+    fun applySheetWindowTheme(activity: Activity, fragment: BottomSheetDialogFragment) {
+        val dialog = fragment.dialog ?: return
+        val window = dialog.window ?: return
+        val sheetColor = ThemeUtils.getThemeColor(
+            activity, com.google.android.material.R.attr.colorSurfaceContainerLow,
+        )
+        runCatching { window.context?.theme?.setTo(activity.theme) }
+        window.setDimAmount(SystemBarIcons.dimAmountFor(sheetColor))
+        applySystemBarIcons(window, sheetColor)
+        val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+        if (sheet != null) {
+            val background = sheet.background?.mutate()
+            if (background is MaterialShapeDrawable) {
+                background.fillColor = ColorStateList.valueOf(sheetColor)
+            } else {
+                sheet.setBackgroundColor(sheetColor)
+            }
         }
     }
 
@@ -122,10 +162,21 @@ object ThemeApplier {
                     (fragment.view != null || fragment.dialog?.isShowing == true)
                 ) {
                     try {
+                        val sheet = fragment as? BottomSheetDialogFragment
+                        val dialogActivity = fragment.activity
+                        // Update the window theme before the view is built again,
+                        // so the new sheet takes the live palette and chip colours.
+                        if (sheet != null && dialogActivity != null) {
+                            applySheetWindowTheme(dialogActivity, sheet)
+                        }
                         manager.beginTransaction()
                             .detach(fragment)
                             .attach(fragment)
                             .commitNowAllowingStateLoss()
+                        if (sheet != null && dialogActivity != null) {
+                            applySheetWindowTheme(dialogActivity, sheet)
+                        }
+                        if (fragment is ThemeRefreshable) fragment.refreshTheme()
                         refreshed = true
                     } catch (_: Exception) {
                         // A dialog that is already closing is left alone.

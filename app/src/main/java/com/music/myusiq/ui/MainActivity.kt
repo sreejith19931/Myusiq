@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private var isNavigating = false
     private var exitConfirmJob: Job? = null
     private var overlayHideRunnable: Runnable? = null
+    private var playerSurfaceColor: Int? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
@@ -184,7 +185,9 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         // applied here and only the visible page is built again.
         ThemeApplier.applyPaletteNow(this, style, font)
         applyThemeChrome()
-        ThemeApplier.refreshVisibleScreen(this, recreateOnFailure = false)
+        // Settings pages and subpages cannot always be detached/attached in
+        // place. Recreate then, staying on the same page from saved state.
+        ThemeApplier.refreshVisibleScreen(this, recreateOnFailure = true)
         viewModel.notifySettingsChanged()
     }
 
@@ -451,10 +454,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun useAdaptiveColors(): Boolean =
         com.music.myusiq.utils.AdaptiveColorPolicy.isAlbumArtThemingEnabled(this)
 
-    /** The mini player follows the cover while adaptive colours are on in both themes. */
+    /**
+     * The mini player follows the cover while adaptive colours are on. With
+     * adaptive colours off it follows the player surface really on screen:
+     * a dark blurred player keeps a dark mini bar with light ink in Light too.
+     */
     private fun miniPlayerTint(themeSurface: Int, adaptive: Int?): Int =
         com.music.myusiq.utils.AdaptiveColorPolicy
-            .miniPlayerTint(themeSurface, adaptive, useAdaptiveColors())
+            .miniPlayerTint(themeSurface, adaptive, useAdaptiveColors(), playerSurfaceColor)
+
+    private fun pageSurfaceColor(): Int =
+        ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
+
+    private fun barSurfaceColor(): Int {
+        val playerVisible = ::bottomSheetBehavior.isInitialized &&
+            bottomSheetBehavior.state == BottomSheetBehavior.STATE_EXPANDED
+        return if (playerVisible) playerSurfaceColor ?: pageSurfaceColor() else pageSurfaceColor()
+    }
+
+    /** Sets the bar icon style from the surface that is actually on screen. */
+    fun updateSystemBarIcons() {
+        if (isFinishing || isDestroyed) return
+        ThemeApplier.applySystemBarIcons(window, barSurfaceColor())
+    }
 
     /** Paints the root, navigation, window and mini-player from the current theme. */
     private fun applyThemeChrome() {
@@ -523,11 +545,13 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             button.setTextColor(themePrimary)
             button.setIconTint(ColorStateList.valueOf(themePrimary))
         }
+        updateSystemBarIcons()
     }
 
     override fun onStart() {
         super.onStart()
         refreshMiniPlayerTint()
+        updateSystemBarIcons()
         viewModel.setUiVisible(true)
     }
 
@@ -653,6 +677,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         bottomSheetBehavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
             override fun onStateChanged(bottomSheet: View, newState: Int) {
                 syncNavigationState(if (newState == BottomSheetBehavior.STATE_EXPANDED) 1f else if (newState == BottomSheetBehavior.STATE_COLLAPSED) 0f else -1f)
+                updateSystemBarIcons()
                 
                 when (newState) {
                     BottomSheetBehavior.STATE_EXPANDED -> {
@@ -709,6 +734,10 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 miniPlayerBar.visibility = View.VISIBLE 
                 fullPlayerContainer.alpha = 1f
                 fullPlayerContainer.visibility = View.VISIBLE
+                ThemeApplier.applySystemBarIcons(
+                    window,
+                    if (offset >= 0.5f) playerSurfaceColor ?: pageSurfaceColor() else pageSurfaceColor(),
+                )
             }
         })
 
@@ -751,6 +780,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (supportFragmentManager.findFragmentByTag("TAB_$validTab") == null) {
             navigateToTab(validTab, initial = true)
         }
+        updateSystemBarIcons()
     }
 
     private fun navigateToTab(id: Int, initial: Boolean = false) {
@@ -804,6 +834,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 launch { viewModel.pendingWriteIntent.collectLatest { it?.let { editActionLauncher.launch(it) } } }
                 
                 launch { viewModel.currentBgColor.collectLatest { applyThemeChrome() } }
+                launch { viewModel.currentPlayerSurfaceColor.collectLatest { color ->
+                    playerSurfaceColor = color
+                    refreshMiniPlayerTint()
+                    updateSystemBarIcons()
+                } }
                 launch { viewModel.navigateToTab.collect { tabId ->
                     tabId?.let { targetTab ->
                         val navView = findViewById<BottomNavigationView>(R.id.bottomNavigationView)
