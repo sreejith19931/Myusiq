@@ -4,6 +4,7 @@ import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.data.platform.AndroidMusicScanner
 import com.music.myusiq.service.PlaybackService
 import com.music.myusiq.service.EqualizerManager
+import com.music.myusiq.service.PlaybackSessionCommands
 import com.music.myusiq.utils.LyricsCleanupPlan
 import com.music.myusiq.utils.*
 
@@ -2518,7 +2519,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     suspend fun downloadImageToCache(context: Context, imageUrl: String): Uri? = metadataUpdateUseCase.downloadImageToCache(context, imageUrl)
 
     fun refreshAudioSettings() {
-        mediaController?.sendCustomCommand(SessionCommand("REFRESH_SETTINGS", Bundle.EMPTY), Bundle.EMPTY)
+        mediaController?.sendCustomCommand(
+            SessionCommand(PlaybackSessionCommands.ACTION_REFRESH_SETTINGS, Bundle.EMPTY),
+            Bundle.EMPTY,
+        )
     }
 
     fun setReverbPreset(preset: Int) {

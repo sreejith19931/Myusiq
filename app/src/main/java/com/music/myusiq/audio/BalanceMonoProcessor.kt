@@ -15,6 +15,11 @@ import kotlin.math.roundToInt
  * sink. It follows [BalanceMonoStore] on every buffer, accepts 16-bit and
  * float PCM, and passes the audio through untouched at the default settings
  * (balance 0, mono off). Mono output and single-channel input are left alone.
+ *
+ * Media3 snapshots a processor's [isActive] state only when it flushes the
+ * pipeline (track start, seek, speed/pitch change). This processor stays
+ * active once configured and applies the live setting per buffer, so a change
+ * made while a track is playing takes effect at once.
  */
 @OptIn(UnstableApi::class)
 class BalanceMonoProcessor(
@@ -24,7 +29,7 @@ class BalanceMonoProcessor(
     private var inputEnded = false
     private var buffer: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
     private var outputBuffer: ByteBuffer = buffer
-    private var pendingFormat: AudioFormat = AudioFormat.NOT_SET
+    private var format: AudioFormat = AudioFormat.NOT_SET
 
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
         val encoding = inputAudioFormat.encoding
@@ -34,33 +39,35 @@ class BalanceMonoProcessor(
         if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
-        pendingFormat = inputAudioFormat
+        format = inputAudioFormat
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean {
-        val config = configProvider()
-        return BalanceMonoMath.isActive(config.balance, config.mono)
-    }
+    override fun isActive(): Boolean = format != AudioFormat.NOT_SET
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        val activeFormat = format
         val config = configProvider()
-        val channels = pendingFormat.channelCount
-        val bytesPerFrame = pendingFormat.bytesPerFrame
-        if (!BalanceMonoMath.isActive(config.balance, config.mono) || channels < 2) {
-            buffer = ensureCapacity(inputBuffer.remaining())
-            buffer.put(inputBuffer)
-            buffer.flip()
-            outputBuffer = buffer
+        val canProcess = activeFormat != AudioFormat.NOT_SET &&
+            BalanceMonoMath.isActive(config.balance, config.mono) &&
+            activeFormat.channelCount >= 2
+        if (!canProcess) {
+            copyThrough(inputBuffer)
             return
         }
-        val frames = inputBuffer.remaining() / bytesPerFrame
-        if (frames == 0) return
 
-        val out = ensureCapacity(frames * bytesPerFrame)
-        val start = inputBuffer.position()
-        if (pendingFormat.encoding == C.ENCODING_PCM_FLOAT) {
-            val inF = inputBuffer.asFloatBuffer()
+        val channels = activeFormat.channelCount
+        val bytesPerFrame = activeFormat.bytesPerFrame
+        val remainingBytes = inputBuffer.remaining()
+        val frames = remainingBytes / bytesPerFrame
+        if (frames == 0) {
+            copyThrough(inputBuffer)
+            return
+        }
+
+        val out = ensureCapacity(remainingBytes)
+        if (activeFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            val inF = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
             val frame = FloatArray(channels)
             for (f in 0 until frames) {
                 inF.get(frame)
@@ -70,7 +77,7 @@ class BalanceMonoProcessor(
                 for (ch in 0 until channels) out.putFloat(frame[ch])
             }
         } else {
-            val inS = inputBuffer.asShortBuffer()
+            val inS = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
             val frame = ShortArray(channels)
             for (f in 0 until frames) {
                 inS.get(frame)
@@ -85,7 +92,11 @@ class BalanceMonoProcessor(
                 for (ch in 0 until channels) out.putShort(frame[ch])
             }
         }
-        inputBuffer.position(start + frames * bytesPerFrame)
+        // Consume the whole input; any incomplete trailing frame is copied untouched.
+        inputBuffer.position(inputBuffer.position() + frames * bytesPerFrame)
+        while (inputBuffer.hasRemaining()) {
+            out.put(inputBuffer.get())
+        }
         out.flip()
         outputBuffer = out
     }
@@ -99,14 +110,27 @@ class BalanceMonoProcessor(
     override fun isEnded(): Boolean = inputEnded && outputBuffer.remaining() == 0
 
     override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
-        reset()
+        // Flush starts a new stream (track change, seek, speed/pitch change).
+        // Keep the configured format; reset() clears it when the sink resets.
+        resetStreamState()
     }
 
     override fun reset() {
+        resetStreamState()
+        format = AudioFormat.NOT_SET
+    }
+
+    private fun copyThrough(inputBuffer: ByteBuffer) {
+        buffer = ensureCapacity(inputBuffer.remaining())
+        buffer.put(inputBuffer)
+        buffer.flip()
+        outputBuffer = buffer
+    }
+
+    private fun resetStreamState() {
         inputEnded = false
         buffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
         outputBuffer = buffer
-        pendingFormat = AudioFormat.NOT_SET
     }
 
     private fun ensureCapacity(bytes: Int): ByteBuffer =

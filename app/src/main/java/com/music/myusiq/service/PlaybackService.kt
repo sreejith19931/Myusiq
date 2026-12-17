@@ -81,8 +81,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.music.myusiq.MainApplication
-import com.music.myusiq.audio.BalanceMonoProcessor
 import com.music.myusiq.audio.BalanceMonoStore
+import com.music.myusiq.audio.PlaybackAudioChain
 import com.music.myusiq.audio.PlaybackTuning
 import com.music.myusiq.ui.MainActivity
 import com.music.myusiq.R
@@ -845,12 +845,10 @@ class PlaybackService : MediaLibraryService() {
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean): AudioSink {
                 return DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(
-                        arrayOf(
-                            com.music.myusiq.audio.ParametricEqProcessor(),
-                            BalanceMonoProcessor(),
-                        )
-                    )
+                    .setAudioProcessors(PlaybackAudioChain.createProcessors())
+                    // Keep speed and pitch in the sink's Sonic processor after the
+                    // custom PCM chain, not in AudioTrack playback parameters.
+                    .setEnableAudioOutputPlaybackParameters(false)
                     .build()
             }
         }
@@ -1481,22 +1479,9 @@ class PlaybackService : MediaLibraryService() {
                 // private commands. Any other installed app gets the standard
                 // player commands only.
                 if (isTrustedController(controller)) {
-                    builder
-                        .add(SessionCommand("ACTION_TOGGLE_FAVORITE", Bundle.EMPTY))
-                        .add(SessionCommand("ACTION_TOGGLE_SHUFFLE", Bundle.EMPTY))
-                        .add(SessionCommand("ACTION_TOGGLE_REPEAT", Bundle.EMPTY))
-                        .add(SessionCommand("ACTION_CYCLE_EQ", Bundle.EMPTY))
-                        .add(SessionCommand("GET_AUDIO_SESSION_ID", Bundle.EMPTY))
-                        .add(SessionCommand("SET_REVERB", Bundle.EMPTY))
-                        .add(SessionCommand("SET_STOP_AFTER_CURRENT", Bundle.EMPTY))
-                        .add(SessionCommand("SET_SLEEP_END_MODE", Bundle.EMPTY))
-                        .add(SessionCommand("CANCEL_SLEEP_TIMER", Bundle.EMPTY))
-                        .add(SessionCommand("START_SLEEP_TIMER", Bundle.EMPTY))
-                        .add(SessionCommand("SET_SLEEP_TIMER", Bundle.EMPTY))
-                        .add(SessionCommand("START_SLEEP_FADE", Bundle.EMPTY))
-                        .add(SessionCommand("CANCEL_SLEEP_FADE", Bundle.EMPTY))
-                        .add(SessionCommand("SET_METADATA_UPDATING", Bundle.EMPTY))
-                        .add(SessionCommand("REFRESH_CURRENT_METADATA", Bundle.EMPTY))
+                    PlaybackSessionCommands.TRUSTED_CUSTOM_ACTIONS.forEach { action ->
+                        builder.add(SessionCommand(action, Bundle.EMPTY))
+                    }
                 }
                 val availableSessionCommands = builder.build()
                 

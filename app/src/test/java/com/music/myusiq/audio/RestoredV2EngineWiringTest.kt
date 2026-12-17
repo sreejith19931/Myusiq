@@ -108,7 +108,10 @@ class RestoredV2EngineWiringTest {
             BalanceMonoStore.setMono(ctx, false)
             val off = BalanceMonoProcessor()
             off.configure(AudioFormat(48000, 2, C.ENCODING_PCM_16BIT))
-            assertFalse(off.isActive)
+            off.queueInput(shortBuffer(1000, 3000))
+            val offOut = off.output.asShortBuffer()
+            assertEquals(1000, offOut.get().toInt())
+            assertEquals(3000, offOut.get().toInt())
         } finally {
             BalanceMonoStore.setBalance(ctx, 0f)
             BalanceMonoStore.setMono(ctx, false)

@@ -67,7 +67,8 @@ class BalanceMonoTest {
         val processor = BalanceMonoProcessor { BalanceMonoConfig(0f, false) }
         val format = AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
         processor.configure(format)
-        assertFalse(processor.isActive)
+        // Stays in the Media3 active chain so live changes apply; defaults pass through.
+        assertTrue(processor.isActive)
         val input = shortBuffer(1000, 3000, -500, 700)
         processor.queueInput(input)
         val out = processor.output
@@ -117,9 +118,11 @@ class BalanceMonoTest {
 
     @Test
     fun `the sink chain, store and settings screen carry both controls`() {
+        val chain = source("app/src/main/java/com/music/myusiq/audio/PlaybackAudioChain.kt")
+        assertTrue(chain.contains("ParametricEqProcessor(),"))
+        assertTrue(chain.contains("BalanceMonoProcessor(),"))
         val service = source("app/src/main/java/com/music/myusiq/service/PlaybackService.kt")
-        assertTrue(service.contains("ParametricEqProcessor(),"))
-        assertTrue(service.contains("BalanceMonoProcessor(),"))
+        assertTrue(service.contains("setAudioProcessors(PlaybackAudioChain.createProcessors())"))
         assertTrue(service.contains("BalanceMonoStore.load(this)"))
         val app = source("app/src/main/java/com/music/myusiq/MainApplication.kt")
         assertTrue(app.contains("BalanceMonoStore.attach(this)"))

@@ -1,12 +1,13 @@
 package com.music.myusiq.audio
 
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
 import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.util.UnstableApi
-import androidx.annotation.OptIn
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
@@ -20,6 +21,14 @@ import kotlin.math.sin
  *
  * The band configuration lives in [ParametricEqStore] so the UI can edit it
  * live; this instance just follows the store's config version.
+ *
+ * Media3 checks [isActive] only when it builds its active chain for a stream
+ * (configure/flush: start of a track, seek, speed or pitch change). A processor
+ * that reported itself inactive while the EQ was off would be left out of the
+ * chain for the whole track, so a preset turned on mid-track would do nothing.
+ * This processor therefore stays active once configured and checks the live
+ * config on every buffer in [queueInput], copying the PCM unchanged while the
+ * EQ is off or has no bands.
  */
 @OptIn(UnstableApi::class)
 class ParametricEqProcessor(
@@ -27,17 +36,16 @@ class ParametricEqProcessor(
 ) : AudioProcessor {
 
     private var inputEnded = false
-    private var buffer = ByteBuffer.allocateDirect(0).order(java.nio.ByteOrder.nativeOrder())
+    private var buffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
     private var outputBuffer: ByteBuffer = buffer
-    private var pendingFormat: AudioFormat = AudioFormat.NOT_SET
-    private var outputFormat: AudioFormat = AudioFormat.NOT_SET
+    private var format: AudioFormat = AudioFormat.NOT_SET
 
-    // Per-channel biquad state: [channel][state] flattened
+    // Per-channel biquad state: [channel][band * 4 + x1/x2/y1/y2]
     private var channelStates: Array<DoubleArray> = emptyArray()
-    private var configuredChannels = 0
 
     // Coefficient snapshot
     private var coeffVersionSeen = -1L
+    private var coeffSampleRate = -1
     private var bandB0 = DoubleArray(0)
     private var bandB1 = DoubleArray(0)
     private var bandB2 = DoubleArray(0)
@@ -53,43 +61,45 @@ class ParametricEqProcessor(
         if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0) {
             throw UnhandledAudioFormatException(inputAudioFormat)
         }
-        pendingFormat = inputAudioFormat
+        format = inputAudioFormat
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean {
-        val config = configProvider()
-        return config.enabled && config.bands.isNotEmpty()
-    }
+    override fun isActive(): Boolean = format != AudioFormat.NOT_SET
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        if (!isActive()) {
-            // Disabled: pass PCM through untouched.
-            buffer = ensureCapacity(inputBuffer.remaining())
-            buffer.put(inputBuffer)
-            buffer.flip()
-            outputBuffer = buffer
+        val activeFormat = format
+        val config = if (activeFormat != AudioFormat.NOT_SET) configProvider() else null
+        val canProcess = activeFormat != AudioFormat.NOT_SET &&
+            config != null &&
+            config.enabled &&
+            config.bands.isNotEmpty()
+        if (!canProcess) {
+            copyThrough(inputBuffer)
             return
         }
-        val sampleCount = inputBuffer.remaining() / pendingFormat.bytesPerFrame
-        if (sampleCount == 0) return
 
-        val config = configProvider()
-        ensureCoefficients(pendingFormat.sampleRate, config)
-        ensureChannelStates(pendingFormat.channelCount)
+        val frameBytes = activeFormat.bytesPerFrame
+        val remainingBytes = inputBuffer.remaining()
+        val frames = remainingBytes / frameBytes
+        if (frames == 0) {
+            copyThrough(inputBuffer)
+            return
+        }
 
-        buffer = ensureCapacity(inputBuffer.remaining())
+        val liveConfig = config!!
+        ensureCoefficients(activeFormat.sampleRate, liveConfig)
+        ensureChannelStates(activeFormat.channelCount)
 
-        val channels = pendingFormat.channelCount
+        buffer = ensureCapacity(remainingBytes)
+
+        val channels = activeFormat.channelCount
         val bandCount = bandB0.size
-        val isFloat = pendingFormat.encoding == C.ENCODING_PCM_FLOAT
-        val frameBytes = pendingFormat.bytesPerFrame
+        val isFloat = activeFormat.encoding == C.ENCODING_PCM_FLOAT
 
-        // Process frame by frame so per-channel state stays aligned.
         val start = inputBuffer.position()
         if (isFloat) {
-            val floatBuf = inputBuffer.asFloatBuffer()
-            val frames = floatBuf.remaining() / channels
+            val floatBuf = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
             for (f in 0 until frames) {
                 for (ch in 0 until channels) {
                     var x = floatBuf.get().toDouble()
@@ -99,30 +109,33 @@ class ParametricEqProcessor(
                     buffer.putFloat((x * preampGain).toFloat())
                 }
             }
-            inputBuffer.position(start + frames * frameBytes)
         } else {
-            val shortBuf = inputBuffer.asShortBuffer()
-            val frames = shortBuf.remaining() / channels
+            val shortBuf = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
             for (f in 0 until frames) {
                 for (ch in 0 until channels) {
                     var x = shortBuf.get().toDouble()
                     for (b in 0 until bandCount) {
                         x = biquad(b, ch, x)
                     }
-                    val out = (x * preampGain)
+                    val out = x * preampGain
                     // Clamp to 16-bit range
                     val clamped = if (out > 32767.0) 32767.0 else if (out < -32768.0) -32768.0 else out
                     buffer.putShort(clamped.toInt().toShort())
                 }
             }
-            inputBuffer.position(start + frames * frameBytes)
+        }
+
+        // Consume the whole input; any incomplete trailing frame is copied untouched.
+        inputBuffer.position(start + frames * frameBytes)
+        while (inputBuffer.hasRemaining()) {
+            buffer.put(inputBuffer.get())
         }
 
         buffer.flip()
         outputBuffer = buffer
     }
 
-    /** Direct form 1 biquad, single sample. State index layout: 4 doubles per channel. */
+    /** Direct form 1 biquad, single sample. State layout: 4 doubles per band per channel. */
     private fun biquad(band: Int, channel: Int, xIn: Double): Double {
         val s = channelStates[channel]
         val base = band * 4
@@ -140,12 +153,13 @@ class ParametricEqProcessor(
 
     private fun ensureCoefficients(sampleRate: Int, config: ParametricEqStore.Snapshot) {
         val version = config.version
-        if (version == coeffVersionSeen && bandB0.isNotEmpty()) {
+        if (version == coeffVersionSeen && sampleRate == coeffSampleRate && bandB0.isNotEmpty()) {
             val target = preampGainFor(config.preampDb)
             if (preampGain != target) preampGain = target
             return
         }
         coeffVersionSeen = version
+        coeffSampleRate = sampleRate
         val bands = config.bands
         val n = bands.size
         bandB0 = DoubleArray(n); bandB1 = DoubleArray(n); bandB2 = DoubleArray(n)
@@ -172,16 +186,22 @@ class ParametricEqProcessor(
     private fun preampGainFor(db: Double): Double =
         if (db == 0.0) 1.0 else 10.0.pow(db / 20.0)
 
+    private fun copyThrough(inputBuffer: ByteBuffer) {
+        buffer = ensureCapacity(inputBuffer.remaining())
+        buffer.put(inputBuffer)
+        buffer.flip()
+        outputBuffer = buffer
+    }
+
     private fun ensureCapacity(bytes: Int): ByteBuffer {
         return if (buffer.capacity() >= bytes) (buffer.clear() as ByteBuffer)
-        else ByteBuffer.allocateDirect(bytes).order(java.nio.ByteOrder.nativeOrder())
+        else ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
     }
 
     private fun ensureChannelStates(channelCount: Int) {
         val needed = bandB0.size * 4
         if (channelStates.size != channelCount || (channelStates.isNotEmpty() && channelStates[0].size != needed)) {
             channelStates = Array(channelCount) { DoubleArray(needed) }
-            configuredChannels = channelCount
         }
     }
 
@@ -194,17 +214,23 @@ class ParametricEqProcessor(
     override fun isEnded(): Boolean = inputEnded && outputBuffer.remaining() == 0
 
     override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
-        reset()
-        if (pendingFormat != AudioFormat.NOT_SET) outputFormat = pendingFormat
+        // Flush starts a new stream (track change, seek, speed/pitch change).
+        // Keep the configured format: Media3 calls configure() again only when
+        // the PCM format itself changes.
+        resetStreamState()
     }
 
     override fun reset() {
+        resetStreamState()
+        format = AudioFormat.NOT_SET
+        coeffVersionSeen = -1L
+        coeffSampleRate = -1
+    }
+
+    private fun resetStreamState() {
         inputEnded = false
-        buffer = ByteBuffer.allocateDirect(0).order(java.nio.ByteOrder.nativeOrder())
+        buffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
         outputBuffer = buffer
         channelStates = emptyArray()
-        outputFormat = AudioFormat.NOT_SET
-        pendingFormat = AudioFormat.NOT_SET
-        coeffVersionSeen = -1L
     }
 }
