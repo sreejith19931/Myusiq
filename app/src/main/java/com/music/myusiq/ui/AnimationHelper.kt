@@ -57,7 +57,7 @@ class AnimationHelper(
     var blurScrimAlpha: Int = AlbumPalette.BLUR_DIM_ALPHA
     /** Scrim floor for the collapsed bar: 0 keeps the old dimmed-blur look. */
     var blurScrimMinAlpha: Float = 0f
-    /** False when the adaptive colours switch is off: no cover colour is shown. */
+    /** False when adaptive colours are off: buttons and lyrics use theme colours only. */
     var useAdaptiveColors: Boolean = true
 
     private var currentAlphaOffset: Float = 0f
@@ -420,7 +420,8 @@ class AnimationHelper(
         val blurredBg = root.findViewById<View>(R.id.ivBlurredBackground)
         val scrimView = root.findViewById<View>(R.id.playerScrim)
         
-        val coverBlurVisible = isBlurredModeCached && useAdaptiveColors
+        // The blurred cover has its own switch and never depends on adaptive colours.
+        val coverBlurVisible = isBlurredModeCached
         if (coverBlurVisible) {
             // Keep a dimmed blurred-art layer visible on the collapsed mini bar
             // so the bar carries the same background as the full player instead
@@ -442,9 +443,8 @@ class AnimationHelper(
         
         val themeBg = ThemeUtils.getThemeColor(context, android.R.attr.colorBackground)
         val lightPage = com.music.myusiq.utils.PlayerButtonColors.relativeLuminance(themeBg) > 0.5
-        // When the blurred cover is on and adaptive colours are on, a dark base
-        // under its 45% collapsed floor keeps the mini bar dimmed in the light
-        // theme too. With adaptive colours off, the theme background is opaque.
+        // The blurred cover sets a dark base under its 45% collapsed floor even
+        // in the light theme, whether adaptive colours are on or off.
         val targetBg = when {
             coverBlurVisible -> 0xFF101010.toInt()
             useAdaptiveColors && !lightPage -> viewModel.currentBgColor.value ?: themeBg

@@ -687,7 +687,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     themeManager.useBlurredBackgroundFlow.collectLatest { useBlurred ->
                         isBlurredModeCached = useBlurred
                         val showBlur = com.music.myusiq.utils.AdaptiveColorPolicy
-                            .showCoverBlur(useBlurred, useAdaptiveCached)
+                            .showCoverBlur(useBlurred)
                         ivBlurredBackground.isVisible = showBlur
                         val bgView = view?.findViewById<View>(R.id.playerPageBackground)
                         if (showBlur) {
@@ -700,6 +700,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                             if (useAdaptiveCached) {
                                 viewModel.currentBgColor.value?.let { startLivingBackground(it) }
                             }
+                            setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
                         }
                     }
                 }
@@ -710,7 +711,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                         animationHelper.useAdaptiveColors = useAdaptiveCached
                         isBlurredModeCached = themeManager.useBlurredBackgroundFlow.first()
                         val showBlur = com.music.myusiq.utils.AdaptiveColorPolicy
-                            .showCoverBlur(isBlurredModeCached, useAdaptiveCached)
+                            .showCoverBlur(isBlurredModeCached)
                         ivBlurredBackground.isVisible = showBlur
                         if (!showBlur) ivBlurredBackground.alpha = 0f
                         if (showBlur) {
@@ -743,8 +744,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                             viewModel.currentOnBgColor.value = null
                             animationHelper.cancelBackgroundAnimation()
                             val ctx = context ?: return@collectLatest
-                            ivBlurredBackground.alpha = 0f
-                            ivBlurredBackground.isVisible = false
+                            // Adaptive colours stop the button, lyric and accent
+                            // tints only. The blurred cover reads the art directly
+                            // and stays on while its own switch is on.
+                            ivBlurredBackground.isVisible = isBlurredModeCached
+                            if (!isBlurredModeCached) ivBlurredBackground.alpha = 0f
                             val baseColor = ThemeUtils.getThemeColor(ctx, android.R.attr.colorBackground)
                             playerPageBackgroundColor(baseColor)
                             view?.findViewById<View>(R.id.playerRootLayout)?.setBackgroundColor(Color.TRANSPARENT)
@@ -752,6 +756,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                             progressPlayer.setIndicatorColor(
                                 ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
                             )
+                            if (isBlurredModeCached) {
+                                updateBlurredBackground(viewModel.currentPlayingSong.value)
+                            }
                             setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
                             syncControlTints()
                         } else {
@@ -951,11 +958,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private fun updateBlurredBackground(song: Song?) {
         if (song == null) return
         viewLifecycleOwner.lifecycleScope.launch {
+            // The blurred cover is its own setting. It reads the current album
+            // art directly and must not depend on adaptive colours.
             if (!themeManager.useBlurredBackgroundFlow.first()) return@launch
-            if (!themeManager.useAlbumArtThemingFlow.first()) {
-                ivBlurredBackground.alpha = 0f
-                return@launch
-            }
+            val ctx = context ?: return@launch
             val requestSongId = song.id
             val generation = artworkRequestGeneration
             val isCurrentRequest = {
@@ -964,17 +970,28 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
             
             val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
+            val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
+                ctx, song.id, song.path, song.album,
+            )
+            val modelToLoad: Any = cachedArtFile ?: artworkUri
             val normPath = PlatformUtils.normalizePath(song.path)
             val signature = viewModel.artworkRefreshSignatures.value[normPath] ?: 0L
 
             Glide.with(this@PlayerFragment)
                 .asBitmap()
-                .load(artworkUri)
+                .load(modelToLoad)
                 .signature(ObjectKey(signature))
                 // A bigger source keeps the upscaled blur smooth instead of blocky.
                 .override(420)
                 .dontAnimate()
                 .placeholder(R.drawable.ic_music_note_2)
+                .error(
+                    Glide.with(this@PlayerFragment)
+                        .asBitmap()
+                        .load(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id))
+                        .signature(ObjectKey(signature))
+                        .error(R.drawable.ic_music_note_2)
+                )
                 .into(object : CustomTarget<Bitmap>() {
                     override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
                         if (!isCurrentRequest()) return
@@ -996,6 +1013,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                         } else {
                             ivBlurredBackground.setImageBitmap(resource)
                         }
+                        setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
                         syncControlTints()
                     }
                     override fun onLoadCleared(placeholder: Drawable?) {}
@@ -1249,9 +1267,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val themeBadgeBackground = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh)
             val themeBadgeText = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurface)
 
-            // The blurred cover is painted only when both the blur switch and
-            // the adaptive colours switch are on. With adaptive colours off,
-            // no cover colour may show: the page uses the theme colour.
+            // The blurred cover is controlled by its own switch. Adaptive
+            // colours only change the button, lyric and accent tints.
             animationHelper.useAdaptiveColors = useAdaptive
             val pageColor = if (isNightMode()) {
                 com.music.myusiq.utils.AdaptiveColorPolicy
@@ -1260,7 +1277,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 themeBg
             }
             val blurOn = com.music.myusiq.utils.AdaptiveColorPolicy
-                .showCoverBlur(isBlurredModeCached, useAdaptive)
+                .showCoverBlur(isBlurredModeCached)
             val blurPeak = blurSurfaceColor
             val scrimView = view?.findViewById<View>(R.id.playerScrim)
             var scrimAlpha = 0
@@ -2495,7 +2512,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      * in the light theme too; without blur the page keeps its theme colour. */
     private fun playerPageBackgroundColor(themeBg: Int) {
         val showBlur = com.music.myusiq.utils.AdaptiveColorPolicy
-            .showCoverBlur(isBlurredModeCached, useAdaptiveCached)
+            .showCoverBlur(isBlurredModeCached)
         val color = if (showBlur) 0xFF101010.toInt() else themeBg
         view?.findViewById<View>(R.id.playerPageBackground)?.setBackgroundColor(color)
     }
