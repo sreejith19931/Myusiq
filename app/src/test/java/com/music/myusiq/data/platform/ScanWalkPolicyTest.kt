@@ -11,7 +11,8 @@ import org.junit.Test
 class ScanWalkPolicyTest {
 
     private val storage = "/storage/emulated/0"
-    private fun norm(path: String) = PathNormalizer.normalize(path, storage).lowercase().trimEnd('/')
+    private fun forwardSlashes(path: String) = path.replace('\\', '/')
+    private fun norm(path: String) = PathNormalizer.normalize(forwardSlashes(path), storage).lowercase().trimEnd('/')
 
     @Test
     fun `a nested root is not walked twice`() {
@@ -22,7 +23,7 @@ class ScanWalkPolicyTest {
             File("$storage/Download"),
         )
 
-        val planned = ScanWalkPolicy.planRoots(roots) { norm(it) }.map { it.absolutePath }
+        val planned = ScanWalkPolicy.planRoots(roots) { norm(it) }.map { forwardSlashes(it.absolutePath) }
 
         // The whole primary storage root already covers Music/ and Download/.
         assertEquals(listOf(storage), planned)
@@ -36,7 +37,7 @@ class ScanWalkPolicyTest {
             File("$storage/Download"),
         )
 
-        val planned = ScanWalkPolicy.planRoots(roots) { norm(it) }.map { it.absolutePath }
+        val planned = ScanWalkPolicy.planRoots(roots) { norm(it) }.map { forwardSlashes(it.absolutePath) }
 
         assertEquals(listOf("$storage/Music", "$storage/Download"), planned)
     }
@@ -49,7 +50,7 @@ class ScanWalkPolicyTest {
             File("$storage/Download"),
         )
 
-        val planned = ScanWalkPolicy.planRoots(roots) { norm(it) }.map { it.absolutePath }
+        val planned = ScanWalkPolicy.planRoots(roots) { norm(it) }.map { forwardSlashes(it.absolutePath) }
 
         assertEquals(listOf("$storage/Music", "$storage/Download"), planned)
     }

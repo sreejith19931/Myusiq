@@ -136,6 +136,6 @@ class PlaybackErrorPolicyTest {
 
     private fun source(path: String): String {
         val f = if (File(path).exists()) File(path) else File(path.removePrefix("app/"))
-        return f.readText()
+        return f.readText().replace("\r\n", "\n")
     }
 }

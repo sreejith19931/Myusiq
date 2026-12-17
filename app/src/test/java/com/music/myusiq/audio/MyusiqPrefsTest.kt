@@ -129,6 +129,6 @@ class MyusiqPrefsTest {
 
     private fun source(path: String): String {
         val f = if (java.io.File(path).exists()) java.io.File(path) else java.io.File(path.removePrefix("app/"))
-        return f.readText()
+        return f.readText().replace("\r\n", "\n")
     }
 }

@@ -105,6 +105,6 @@ class SettingsAuditContractTest {
         val f = if (File(path).exists()) File(path) else File("app/$path").let {
             if (it.exists()) it else File("../$path")
         }
-        return f.readText()
+        return f.readText().replace("\r\n", "\n")
     }
 }
