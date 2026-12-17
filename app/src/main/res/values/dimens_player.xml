@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Transport row on a narrow phone (below 360 dp wide). -->
+    <dimen name="player_transport_button">40dp</dimen>
+    <dimen name="player_transport_icon">20dp</dimen>
+    <dimen name="player_transport_seek_icon">18dp</dimen>
+    <dimen name="player_play_button">72dp</dimen>
+    <dimen name="player_play_container">80dp</dimen>
+    <dimen name="player_play_icon">32dp</dimen>
+</resources>

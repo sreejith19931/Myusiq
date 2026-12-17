@@ -1,16 +1,37 @@
 package com.music.myusiq.utils
 
+import kotlin.math.max
+
 /**
- * The step and the spoken text for the player seek bar. Kept free of Android
- * code so the step and the wording can be checked without a device.
+ * The step, the progress maths and the spoken text for the player seek bar.
+ * Free of Android code, so all of it is checked without a device.
  */
 object SeekAccessibility {
-    /** One swipe up or down moves the position by this much. */
-    const val STEP_MS = 5_000L
+    /**
+     * One screen-reader scroll moves the position by this share of the track,
+     * the same step a normal seek bar uses. A fixed number of seconds would
+     * move a long track far too slowly and a short clip far too fast.
+     */
+    const val STEP_FRACTION = 0.05f
 
-    /** The progress (0..1) one step covers on a track of [durationMs]. */
+    /** The smallest step, so a very short clip still moves. */
+    const val MIN_STEP_MS = 1_000L
+
+    /** The step in milliseconds for a track of [durationMs]. */
+    fun stepMs(durationMs: Long): Long =
+        if (durationMs > 0L) max(MIN_STEP_MS, (durationMs * STEP_FRACTION).toLong()) else MIN_STEP_MS
+
+    /** The same step as a fraction of the whole track (0..1). */
     fun stepFraction(durationMs: Long): Float =
-        if (durationMs > 0) (STEP_MS.toFloat() / durationMs).coerceIn(0.001f, 1f) else 0.05f
+        if (durationMs > 0L) (stepMs(durationMs).toFloat() / durationMs).coerceIn(0.0001f, 1f) else STEP_FRACTION
+
+    /**
+     * The ACTION_SET_PROGRESS argument is a percentage of the range. TalkBack
+     * sends 0..100; a caller that sends 0..1 is accepted too, so a future
+     * platform change cannot land past the end of the track.
+     */
+    fun progressFromArgument(value: Float): Float =
+        if (value > 1f) (value / 100f).coerceIn(0f, 1f) else value.coerceIn(0f, 1f)
 
     /** "1 minute 12 seconds of 3 minutes 40 seconds". */
     fun describe(positionMs: Long, durationMs: Long): String {

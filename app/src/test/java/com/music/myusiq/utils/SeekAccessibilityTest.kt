@@ -6,23 +6,61 @@ import org.junit.Test
 class SeekAccessibilityTest {
 
     @Test
-    fun `one step is five seconds on a real track`() {
+    fun `one step is five percent of the track`() {
         val duration = 220_000L // 3 minutes 40 seconds
         val step = SeekAccessibility.stepFraction(duration)
 
-        assertEquals(5_000L, (step * duration).toLong())
+        assertEquals(11_000L, (step * duration).toLong())
     }
 
     @Test
     fun `the step is the same forward and back`() {
-        val duration = 220_000L
+        val duration = 300_000L
         val position = 72_000L
+        val step = (SeekAccessibility.stepFraction(duration) * duration).toLong()
 
-        val forward = position + (SeekAccessibility.stepFraction(duration) * duration).toLong()
-        val back = forward - (SeekAccessibility.stepFraction(duration) * duration).toLong()
+        val forward = position + step
+        val back = forward - step
 
-        assertEquals(77_000L, forward)
+        assertEquals(87_000L, forward)
         assertEquals(72_000L, back)
+    }
+
+    @Test
+    fun `a very short clip still moves by a second`() {
+        // 5% of a 10 second clip is half a second: the floor takes over.
+        assertEquals(1_000L, SeekAccessibility.stepMs(10_000L))
+        assertEquals(1_000L, SeekAccessibility.stepMs(1L))
+    }
+
+    @Test
+    fun `the step never passes the whole track`() {
+        assertEquals(1f, SeekAccessibility.stepFraction(1_000L))
+    }
+
+    @Test
+    fun `a zero length still gives a usable step`() {
+        assertEquals(0.05f, SeekAccessibility.stepFraction(0L))
+        assertEquals(1_000L, SeekAccessibility.stepMs(0L))
+    }
+
+    @Test
+    fun `the set progress argument is a percentage`() {
+        assertEquals(0.5f, SeekAccessibility.progressFromArgument(50f))
+        assertEquals(0f, SeekAccessibility.progressFromArgument(0f))
+        assertEquals(1f, SeekAccessibility.progressFromArgument(100f))
+    }
+
+    @Test
+    fun `a fraction argument is accepted too`() {
+        assertEquals(0.25f, SeekAccessibility.progressFromArgument(0.25f))
+        assertEquals(1f, SeekAccessibility.progressFromArgument(1f))
+    }
+
+    @Test
+    fun `an argument past either end is clamped`() {
+        assertEquals(1f, SeekAccessibility.progressFromArgument(140f))
+        assertEquals(0f, SeekAccessibility.progressFromArgument(-20f))
     }
 
     @Test
@@ -54,10 +92,5 @@ class SeekAccessibilityTest {
     @Test
     fun `nothing is read without a length`() {
         assertEquals("", SeekAccessibility.describe(72_000L, 0L))
-    }
-
-    @Test
-    fun `a zero length still gives a usable step`() {
-        assertEquals(0.05f, SeekAccessibility.stepFraction(0L))
     }
 }

@@ -1,12 +1,16 @@
 package com.music.myusiq.ui
 
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
+import com.google.android.material.color.DynamicColors
 import com.music.myusiq.R
 import com.music.myusiq.databinding.FragmentSetupPersonalizeBinding
 import com.music.myusiq.databinding.ItemPaletteOptionBinding
+import com.music.myusiq.utils.PaletteSwatch
 
 class SetupPersonalizeFragment : Fragment(R.layout.fragment_setup_personalize) {
     private var _binding: FragmentSetupPersonalizeBinding? = null
@@ -71,40 +75,67 @@ class SetupPersonalizeFragment : Fragment(R.layout.fragment_setup_personalize) {
 
     private fun setupPaletteItem(itemBinding: ItemPaletteOptionBinding, paletteId: String, name: String) {
         itemBinding.tvPaletteName.text = name
-        
+
         val ctx = requireContext()
+        val accent: Int
+        val surface: Int
         when (paletteId) {
             "system_colors" -> {
-                itemBinding.viewColorPrimary.setBackgroundColor(ctx.getColor(R.color.md_theme_default_primary))
-                itemBinding.viewColorSurface.setBackgroundColor(ctx.getColor(R.color.surface_blue))
+                // The phone's own accent and the current theme background, so
+                // the default swatch never shows the fixed Material purple.
+                accent = systemAccentColor()
+                surface = themeColor(ctx, android.R.attr.colorBackground)
             }
             "palette_midnight" -> {
-                itemBinding.viewColorPrimary.setBackgroundColor(ctx.getColor(R.color.midnight_accent))
-                itemBinding.viewColorSurface.setBackgroundColor(ctx.getColor(R.color.midnight_blue))
+                accent = ContextCompat.getColor(ctx, R.color.midnight_accent)
+                surface = ContextCompat.getColor(ctx, R.color.midnight_blue)
             }
             "palette_slate" -> {
-                itemBinding.viewColorPrimary.setBackgroundColor(ctx.getColor(R.color.slate_accent))
-                itemBinding.viewColorSurface.setBackgroundColor(ctx.getColor(R.color.slate_dark))
+                accent = ContextCompat.getColor(ctx, R.color.slate_accent)
+                surface = ContextCompat.getColor(ctx, R.color.slate_dark)
             }
             "palette_forest" -> {
-                itemBinding.viewColorPrimary.setBackgroundColor(ctx.getColor(R.color.forest_accent))
-                itemBinding.viewColorSurface.setBackgroundColor(ctx.getColor(R.color.forest_dark))
+                accent = ContextCompat.getColor(ctx, R.color.forest_accent)
+                surface = ContextCompat.getColor(ctx, R.color.forest_dark)
             }
             "palette_charcoal" -> {
-                itemBinding.viewColorPrimary.setBackgroundColor(ctx.getColor(R.color.charcoal_accent))
-                itemBinding.viewColorSurface.setBackgroundColor(ctx.getColor(R.color.charcoal_dark))
+                accent = ContextCompat.getColor(ctx, R.color.charcoal_accent)
+                surface = ContextCompat.getColor(ctx, R.color.charcoal_dark)
             }
             "palette_royal" -> {
-                itemBinding.viewColorPrimary.setBackgroundColor(ctx.getColor(R.color.royal_accent))
-                itemBinding.viewColorSurface.setBackgroundColor(ctx.getColor(R.color.royal_dark))
+                accent = ContextCompat.getColor(ctx, R.color.royal_accent)
+                surface = ContextCompat.getColor(ctx, R.color.royal_dark)
+            }
+            else -> {
+                accent = themeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
+                surface = themeColor(ctx, android.R.attr.colorBackground)
             }
         }
+        itemBinding.viewColorPrimary.setBackgroundColor(accent)
+        itemBinding.viewColorSurface.setBackgroundColor(surface)
 
         itemBinding.root.setOnClickListener {
             selectedPalette = paletteId
             updatePaletteSelection()
             (activity as? SetupActivity)?.onPaletteChanged(selectedPalette)
         }
+    }
+
+    /**
+     * The accent of the System colours swatch is the phone's own accent when it
+     * has one, so the card no longer shows a fixed purple.
+     */
+    private fun systemAccentColor(): Int {
+        val fallback = themeColor(requireContext(), androidx.appcompat.R.attr.colorPrimary)
+        val resolved = runCatching {
+            val wrapped = DynamicColors.wrapContextIfAvailable(requireContext())
+            val value = TypedValue()
+            val found = wrapped.theme.resolveAttribute(
+                androidx.appcompat.R.attr.colorPrimary, value, true,
+            )
+            if (found && value.type >= TypedValue.TYPE_FIRST_COLOR_INT) value.data else null
+        }.getOrNull()
+        return PaletteSwatch.accentOf(resolved, fallback)
     }
 
     /** One colour of the theme that is applied now, so a palette keeps its own border. */

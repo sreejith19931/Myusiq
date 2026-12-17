@@ -171,14 +171,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     }
 
     /**
-     * The phone switched between light and dark. With the theme choice on
-     * System the phone's own palette changes with it, so the screen is built
-     * again on that palette.
+     * The phone switched between light and dark, or the user picked a mode.
+     * The screen is repainted in place: the song keeps playing, the player
+     * sheet keeps its state and no page is rebuilt from the start.
      */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val mode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this)
-        if (mode == "system") recreate()
+        val style = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this)
+        val font = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this)
+        // The Activity is not recreated for uiMode, so the new night colours are
+        // applied here and only the visible page is built again.
+        ThemeApplier.applyPaletteNow(this, style, font)
+        ThemeApplier.refreshVisibleScreen(this, recreateOnFailure = false)
+        applyThemeChrome()
+        viewModel.notifySettingsChanged()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -215,6 +221,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         if (cachedStyle == "system_colors") {
             DynamicColors.applyToActivityIfAvailable(this)
         }
+        // AppCompat can reset the Activity theme while it resolves the night
+        // mode during super.onCreate(), which drops the typography overlay.
+        // Apply the overlay again after the theme and Dynamic Colors are final
+        // and before any view is inflated.
+        themeSettingsManager.applyTypography(this, cachedFont)
 
         themeSettingsManager = ThemeSettingsManager(this)
         themeManager = ThemeManager(this)
@@ -436,17 +447,44 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         miniPlayerBar.background?.mutate()?.setTint(tint)
     }
 
-    /**
-     * The light theme keeps large surfaces neutral, so the mini player takes the
-     * theme surface there instead of a cast from the album art. The dark theme
-     * keeps its album-art tint, as it was.
-     */
-    private fun miniPlayerTint(themeSurface: Int, adaptive: Int?): Int {
-        // The page colour always resolves, so it says which theme is on screen,
-        // and the bar takes it in the light theme so no album-art cast is left.
-        val page = ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
-        val isLight = ColorUtils.calculateLuminance(page) > 0.5
-        return if (isLight) page else (adaptive ?: themeSurface)
+    private fun useAdaptiveColors(): Boolean =
+        com.music.myusiq.utils.AdaptiveColorPolicy.isAlbumArtThemingEnabled(this)
+
+    /** The mini player follows the cover while adaptive colours are on in both themes. */
+    private fun miniPlayerTint(themeSurface: Int, adaptive: Int?): Int =
+        com.music.myusiq.utils.AdaptiveColorPolicy
+            .miniPlayerTint(themeSurface, adaptive, useAdaptiveColors())
+
+    /** Paints the root, navigation, window and mini-player from the current theme. */
+    private fun applyThemeChrome() {
+        if (!::miniPlayerBar.isInitialized) return
+        val themeSurface = ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
+        val pageColor = themeSurface
+        val themePrimary = ThemeUtils.getThemeColor(this, androidx.appcompat.R.attr.colorPrimary)
+        val adaptiveColor = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
+
+        miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
+        findViewById<View>(R.id.rootContainer).setBackgroundColor(pageColor)
+        findViewById<View>(R.id.rootMainLayout).setBackgroundColor(Color.TRANSPARENT)
+        findViewById<View>(R.id.navHostFragment).setBackgroundColor(Color.TRANSPARENT)
+        val playerSheet = findViewById<View>(R.id.swipablePlayerSheet)
+        (playerSheet as? MaterialCardView)?.setCardBackgroundColor(Color.TRANSPARENT)
+        playerSheet.setBackgroundColor(Color.TRANSPARENT)
+        window.decorView.setBackgroundColor(pageColor)
+
+        val iconColorStateList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked)),
+            intArrayOf(themePrimary, ColorUtils.setAlphaComponent(themePrimary, 160))
+        )
+        bottomNavigationView.backgroundTintList = ColorStateList.valueOf(themeSurface)
+        bottomNavigationView.itemIconTintList = iconColorStateList
+        bottomNavigationView.itemTextColor = iconColorStateList
+        navigationRail?.backgroundTintList = ColorStateList.valueOf(themeSurface)
+        navigationRail?.itemIconTintList = iconColorStateList
+        navigationRail?.itemTextColor = iconColorStateList
+        val activeIndicatorDrawable = createNavItemLineIndicator(themePrimary)
+        bottomNavigationView.itemBackground = activeIndicatorDrawable
+        navigationRail?.itemBackground = activeIndicatorDrawable
     }
 
     override fun onStart() {
@@ -621,7 +659,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 syncNavigationState(offset)
 
                 val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
-                val adaptiveColor = viewModel.currentBgColor.value ?: themeSurface
+                val adaptiveColor = miniPlayerTint(themeSurface, viewModel.currentBgColor.value)
                 
                 miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
 
@@ -725,43 +763,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 launch { viewModel.pendingDeleteIntent.collectLatest { it?.let { deleteResultLauncher.launch(it) } } }
                 launch { viewModel.pendingWriteIntent.collectLatest { it?.let { editActionLauncher.launch(it) } } }
                 
-                launch { viewModel.currentBgColor.collectLatest { color -> 
-                    // With the theme choice on System, the phone's own surface
-                    // and page colours stand in for the app theme's.
-                    val themeSurface = ThemeUtils.getThemeColor(this@MainActivity, com.google.android.material.R.attr.colorSurface)
-                    val pageColor = themeSurface
-                    val themePrimary = ThemeUtils.getThemeColor(this@MainActivity, androidx.appcompat.R.attr.colorPrimary)
-                    
-                    val adaptiveColor = miniPlayerTint(themeSurface, color)
-
-                    miniPlayerBar.background?.mutate()?.setTint(adaptiveColor)
-                    
-                    findViewById<View>(R.id.rootContainer).setBackgroundColor(pageColor)
-                    findViewById<View>(R.id.rootMainLayout).setBackgroundColor(Color.TRANSPARENT)
-                    findViewById<View>(R.id.navHostFragment).setBackgroundColor(Color.TRANSPARENT)
-                    
-                    val playerSheet = findViewById<View>(R.id.swipablePlayerSheet)
-                    (playerSheet as? MaterialCardView)?.setCardBackgroundColor(Color.TRANSPARENT)
-                    playerSheet.setBackgroundColor(Color.TRANSPARENT)
-                    
-                    window.decorView.setBackgroundColor(pageColor)
-
-                    val iconColorStateList = ColorStateList(
-                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked)),
-                        intArrayOf(themePrimary, ColorUtils.setAlphaComponent(themePrimary, 160))
-                    )
-                    bottomNavigationView.backgroundTintList = ColorStateList.valueOf(themeSurface)
-                    bottomNavigationView.itemIconTintList = iconColorStateList
-                    bottomNavigationView.itemTextColor = iconColorStateList
-                    
-                    navigationRail?.backgroundTintList = ColorStateList.valueOf(themeSurface)
-                    navigationRail?.itemIconTintList = iconColorStateList
-                    navigationRail?.itemTextColor = iconColorStateList
-
-                    val activeIndicatorDrawable = createNavItemLineIndicator(themePrimary)
-                    bottomNavigationView.itemBackground = activeIndicatorDrawable
-                    navigationRail?.itemBackground = activeIndicatorDrawable
-                } }
+                launch { viewModel.currentBgColor.collectLatest { applyThemeChrome() } }
                 launch { viewModel.navigateToTab.collect { tabId ->
                     tabId?.let { targetTab ->
                         val navView = findViewById<BottomNavigationView>(R.id.bottomNavigationView)

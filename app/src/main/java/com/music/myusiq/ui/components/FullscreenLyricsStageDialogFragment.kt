@@ -66,7 +66,13 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        return inflater.inflate(R.layout.dialog_fullscreen_lyrics_stage, container, false)
+        // The stage keeps its dark look in every app theme, so its colours come
+        // from this overlay instead of fixed values in the layout or the code.
+        val stageContext = androidx.appcompat.view.ContextThemeWrapper(requireContext(), 0)
+        runCatching { stageContext.theme.setTo(requireContext().theme) }
+        stageContext.theme.applyStyle(R.style.ThemeOverlay_Myusiq_LyricsStage, true)
+        return inflater.cloneInContext(stageContext)
+            .inflate(R.layout.dialog_fullscreen_lyrics_stage, container, false)
     }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -363,7 +369,9 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
     ) : RecyclerView.Adapter<StageLyricsAdapter.StageViewHolder>() {
         private var lines = emptyList<LyricLine>()
         private var activeIndex = -1
-        private var activeColor = Color.CYAN
+        // No glow until the artwork accent arrives; a fixed cyan used to show
+        // for a frame before the first track colour.
+        private var activeColor = Color.TRANSPARENT
 
         fun setRawLyrics(raw: String) {
             val oldActiveIndex = activeIndex
@@ -446,7 +454,7 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
                 setPadding(0, 24, 0, 24)
                 textSize = 22f
                 textAlignment = View.TEXT_ALIGNMENT_CENTER
-                setTextColor(Color.parseColor("#80FFFFFF"))
+                setTextColor(inactiveStageTextColor(parent.context))
             }
             return StageViewHolder(tv)
         }
@@ -457,12 +465,12 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
             tv.text = item.text
 
             if (position == activeIndex) {
-                tv.setTextColor(Color.WHITE)
+                tv.setTextColor(activeStageTextColor(tv.context))
                 tv.textSize = 28f
                 tv.animate().scaleX(1.1f).scaleY(1.1f).setDuration(200).start()
                 tv.setShadowLayer(16f, 0f, 0f, activeColor)
             } else {
-                tv.setTextColor(Color.parseColor("#80FFFFFF"))
+                tv.setTextColor(inactiveStageTextColor(tv.context))
                 tv.textSize = 22f
                 tv.animate().scaleX(1.0f).scaleY(1.0f).setDuration(200).start()
                 tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
@@ -471,5 +479,19 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
 
         override fun getItemCount(): Int = lines.size
         private class StageViewHolder(view: View) : RecyclerView.ViewHolder(view)
+
+        /** The quiet line colour of the stage theme. */
+        private fun inactiveStageTextColor(context: android.content.Context): Int =
+            ThemeUtils.getThemeColor(
+                context,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+            )
+
+        /** The colour of the line that is being sung. */
+        private fun activeStageTextColor(context: android.content.Context): Int =
+            ThemeUtils.getThemeColor(
+                context,
+                com.google.android.material.R.attr.colorOnSurface,
+            )
     }
 }

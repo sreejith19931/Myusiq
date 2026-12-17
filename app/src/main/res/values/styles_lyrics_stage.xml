@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        The full screen lyrics stage is a dark room on purpose: the album art,
+        its dim and the visualizer sit behind the text. This overlay gives that
+        room its own theme attributes, so the stage keeps its look in Light,
+        Dark and System and no view needs a fixed colour.
+    -->
+    <style name="ThemeOverlay.Myusiq.LyricsStage" parent="">
+        <item name="colorSurface">#FF000000</item>
+        <item name="colorOnSurface">#FFFFFFFF</item>
+        <item name="colorOnSurfaceVariant">#FFB0BEC5</item>
+        <item name="colorSurfaceContainerHigh">#CC111111</item>
+        <item name="colorSurfaceContainerHighest">#33FFFFFF</item>
+        <item name="colorOutlineVariant">#33FFFFFF</item>
+    </style>
+</resources>

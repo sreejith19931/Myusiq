@@ -86,6 +86,11 @@ class ThemeSettingsManager(private val context: Context) {
     }
 
     suspend fun saveUseAlbumArtTheming(enabled: Boolean) {
+        // Write the cached copy first: the player, widgets and Wear read it
+        // synchronously from SharedPreferences, and the flow may emit at once.
+        com.music.myusiq.utils.MyusiqPrefs.get(context).edit()
+            .putBoolean("cached_use_album_art_theming", enabled)
+            .apply()
         context.dataStore.edit { prefs -> prefs[USE_ALBUM_ART_THEMING_KEY] = enabled }
     }
 

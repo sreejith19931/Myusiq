@@ -15,6 +15,7 @@ import com.google.android.material.color.MaterialColors
 import kotlin.math.*
 import com.music.myusiq.R
 import com.music.myusiq.utils.SeekAccessibility
+import com.music.myusiq.utils.SeekMath
 import com.music.myusiq.utils.ThemeUtils
 
 class AnimatedWaveSeekBar @JvmOverloads constructor(
@@ -46,6 +47,13 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
     private var thumbAnimator: ValueAnimator? = null
     private var isSeeking = false
 
+    /**
+     * True while a finger drags the bar. Playback ticks must not move the thumb
+     * during that time, or the finger and the song fight and the seek is lost.
+     */
+    var isUserSeeking: Boolean = false
+        private set
+
     /** Length of the current track, used for the step and the spoken position. */
     var durationMs: Long = 0L
         set(value) {
@@ -63,6 +71,21 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
 
     /** The position on the current track, in milliseconds. */
     fun positionMs(): Long = (progress * durationMs).toLong()
+
+    /**
+     * Position coming from playback. It is ignored while the user drags, so the
+     * thumb stays under the finger and the release seeks where the user chose.
+     */
+    fun setPlaybackProgress(fraction: Float) {
+        if (isUserSeeking) return
+        progress = fraction
+    }
+
+    /** Called while the finger moves, with the time under it. */
+    var onSeekPreview: ((Long) -> Unit)? = null
+
+    /** Called once, on release, with the final position (0..1). */
+    var onSeekCommit: ((Float) -> Unit)? = null
 
     /** What a screen reader reads for this bar: "1 minute 12 seconds of 3 minutes 40 seconds". */
     fun accessibilityLabel(): String = SeekAccessibility.describe(positionMs(), durationMs)
@@ -102,6 +125,15 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         updatePaints()
+    }
+
+    /** The drawn bar stays thin, but the area a thumb can hit is at least 48 dp. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val minimum = (SeekMath.MIN_TOUCH_DP * resources.displayMetrics.density).toInt()
+        if (measuredHeight < minimum) {
+            setMeasuredDimension(measuredWidth, minimum)
+        }
     }
 
     var isPlaying: Boolean = false
@@ -221,7 +253,7 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
                 val value = arguments
                     ?.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
                     ?: return false
-                progress = value / 100f
+                progress = SeekAccessibility.progressFromArgument(value)
                 onSeekBarChangeListener?.invoke(progress)
                 announcePosition()
                 return true
@@ -379,28 +411,42 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        when (event.action) {
+        if (!isEnabled) return super.onTouchEvent(event)
+        when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 isSeeking = true
+                isUserSeeking = true
                 animateThumb(expand = true)
-                handleTouch(event)
-                parent.requestDisallowInterceptTouchEvent(true)
+                // The whole 48 dp+ strip answers, not only the small thumb.
+                handleTouch(event.x)
+                parent?.requestDisallowInterceptTouchEvent(true)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                handleTouch(event)
+                if (!isUserSeeking) return false
+                handleTouch(event.x)
                 return true
             }
             MotionEvent.ACTION_UP -> {
+                if (!isUserSeeking) return false
+                // Use the finger's last place, so a tap that ends off the small
+                // thumb still seeks to where the user pointed.
+                handleTouch(event.x)
+                isUserSeeking = false
                 isSeeking = false
                 animateThumb(expand = false)
-                // Seek once, on release. Seeking on every move made the audio
-                // chase the finger and stutter.
-                onSeekBarChangeListener?.invoke(progress)
+                // Seek once, on release. A screen reader still seeks through the
+                // old listener, so it stays as the fallback.
+                if (onSeekCommit != null) {
+                    onSeekCommit?.invoke(progress)
+                } else {
+                    onSeekBarChangeListener?.invoke(progress)
+                }
                 performClick()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
+                isUserSeeking = false
                 isSeeking = false
                 animateThumb(expand = false)
                 return true
@@ -410,8 +456,9 @@ class AnimatedWaveSeekBar @JvmOverloads constructor(
     }
 
     /** Shows where the finger is. The seek itself happens on release. */
-    private fun handleTouch(event: MotionEvent) {
-        progress = (event.x / width.toFloat()).coerceIn(0f, 1f)
+    private fun handleTouch(x: Float) {
+        progress = SeekMath.fractionAt(x, width)
+        onSeekPreview?.invoke(positionMs())
     }
 
     override fun performClick(): Boolean {

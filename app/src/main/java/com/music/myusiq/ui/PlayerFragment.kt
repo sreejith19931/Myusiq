@@ -49,7 +49,9 @@ import com.bumptech.glide.request.transition.Transition
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.progressindicator.CircularProgressIndicator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -160,6 +162,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private var lastAnimatedSongId: Long = -1L
     private var isShowingRemainingTime = false
     private var isBlurredModeCached: Boolean = false
+    /** The adaptive colours switch, kept so the lyrics repaint at once. */
+    private var useAdaptiveCached: Boolean = true
+    /** The lightest colour of the blurred cover, for the control contrast check. */
+    private var blurSurfaceColor: Int? = null
+    private var artworkRequestGeneration: Int = 0
+    /** True while the player page folds down into the mini bar, or opens again. */
+    private var isPlayerFolding = false
+    private var scrollTapDownX = 0f
+    private var scrollTapDownY = 0f
+    private var scrollTapMoved = false
     private var isLyricFocusBlurCached: Boolean = true
     // Cached lyric-mode prefs (kept in sync by the collectors below) so that
     // updateLyricsVisibility() can run synchronously on the UI thread instead
@@ -174,6 +186,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
     fun setTransitionAlpha(alpha: Float) {
         if (!isAdded) return
+        // While the sheet folds, the page is a moving strip over the Tracks
+        // list. The pinned lyric and the quality badge used to stay at full
+        // size over that list, so the fold is now a state of its own.
+        setPlayerFolding(alpha > 0.001f && alpha < 0.999f)
         // Player is collapsing (drag-down or auto-collapse): abort any in-flight
         // flip so its rotation animation cannot fight the collapse transform, and
         // return the card to the album-art face for the morph.
@@ -184,6 +200,14 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
             animationHelper.cancelFlip()
         }
+        // In the collapsed mini bar the full-page controls are invisible. The
+        // drag handle is still on top of the bar centre, so clear its click
+        // target to let a tap there bubble to the scroll view and expand.
+        val collapsed = alpha <= 0.001f
+        if (::playerDragHandle.isInitialized) {
+            playerDragHandle.isClickable = !collapsed
+            playerDragHandle.isFocusable = !collapsed
+        }
         animationHelper.setTransitionAlpha(alpha, isLyricsShowing, isBlurredModeCached) {
             syncControlTints()
         }
@@ -192,6 +216,29 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // again the face the user had comes back.
         if (alpha >= 0.99f && !isLyricsShowing && viewModel.playerUiState.lyricsFace) {
             flipCard()
+        }
+    }
+
+    /**
+     * Marks the fold, and keeps the lyric overlay off the screen while it runs.
+     * The overlay and the single-line lyric are pinned to the card, so they
+     * stayed at full size and opacity over the Tracks list.
+     */
+    private fun setPlayerFolding(folding: Boolean) {
+        if (folding == isPlayerFolding) return
+        isPlayerFolding = folding
+        if (!::tvLyricOverlay.isInitialized) return
+        if (folding) {
+            tvLyricOverlay.animate().cancel()
+            tvLyricOverlay.alpha = 0f
+            tvLyricOverlay.isVisible = false
+            if (::tvMinimalistLyric.isInitialized) {
+                tvMinimalistLyric.animate().cancel()
+                tvMinimalistLyric.alpha = 0f
+                tvMinimalistLyric.isVisible = false
+            }
+        } else {
+            updateLyricsVisibility()
         }
     }
 
@@ -284,11 +331,23 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         
         visualizerComponent.setup(viewLifecycleOwner)
 
+        // The player scroll fills the sheet to the screen edge. Add the system
+        // navigation-bar inset to its bottom padding so the last control row
+        // stays above the navigation bar instead of sitting behind it.
+        val playerScroll = view?.findViewById<View>(R.id.playerScroll)
+            ?: view?.findViewById(R.id.playerLandscapeScroll)
+        val baseScrollBottomPadding = playerScroll?.paddingBottom ?: 0
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             playerDragHandle.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 topMargin = systemBars.top + (8 * resources.displayMetrics.density).toInt()
             }
+            playerScroll?.setPadding(
+                playerScroll.paddingLeft,
+                playerScroll.paddingTop,
+                playerScroll.paddingRight,
+                baseScrollBottomPadding + systemBars.bottom,
+            )
             insets
         }
         
@@ -458,11 +517,24 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             syncPlayerState()
         }
 
-        waveformSeekBar.onSeekBarChangeListener = { progress ->
+        // A tap or drag anywhere on the 48 dp+ strip moves the bar. The new time
+        // is shown while the finger moves; the seek itself happens once, on
+        // release, so the audio does not chase the finger.
+        waveformSeekBar.onSeekPreview = { targetMs ->
+            tvCurrentTime.text = formatTime(targetMs.toInt())
+        }
+        val seekToProgress: (Float) -> Unit = { progress ->
             viewModel.currentPlayingSong.value?.let { song ->
-                viewModel.seekTo((progress * song.duration).toInt())
+                val target = (progress * song.duration).toInt()
+                tvCurrentTime.text = formatTime(target)
+                viewModel.seekTo(target)
+                waveformSeekBar.durationMs = song.duration.toLong()
             }
         }
+        // A screen reader moves the bar through the listener; a finger through
+        // the commit. Both land on the same seek.
+        waveformSeekBar.onSeekBarChangeListener = seekToProgress
+        waveformSeekBar.onSeekCommit = seekToProgress
         waveformSeekBar.setOnLongClickListener {
             com.music.myusiq.ui.components.VisualizerStudioBottomSheet.newInstance()
                 .show(childFragmentManager, com.music.myusiq.ui.components.VisualizerStudioBottomSheet.TAG)
@@ -614,31 +686,40 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 launch {
                     themeManager.useBlurredBackgroundFlow.collectLatest { useBlurred ->
                         isBlurredModeCached = useBlurred
-                        ivBlurredBackground.isVisible = useBlurred
+                        val showBlur = com.music.myusiq.utils.AdaptiveColorPolicy
+                            .showCoverBlur(useBlurred, useAdaptiveCached)
+                        ivBlurredBackground.isVisible = showBlur
                         val bgView = view?.findViewById<View>(R.id.playerPageBackground)
-                        if (useBlurred) {
+                        if (showBlur) {
                             animationHelper.cancelBackgroundAnimation()
                             updateBlurredBackground(viewModel.currentPlayingSong.value)
-                            // Always re-sync the transition alphas so the collapsed
-                            // mini bar picks up the dimmed blurred floor immediately
-                            // (not just when the sheet is already expanded).
                             setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
                         } else {
                             ivBlurredBackground.alpha = 0f
                             if (animationHelper.getCurrentAlphaOffset() > 0.9f) bgView?.alpha = 1f
-                            viewModel.currentBgColor.value?.let { startLivingBackground(it) }
+                            if (useAdaptiveCached) {
+                                viewModel.currentBgColor.value?.let { startLivingBackground(it) }
+                            }
                         }
                     }
                 }
                 launch {
                     viewModel.settingsChangedSignal.collectLatest {
                         // Refresh cached settings when signaled
+                        useAdaptiveCached = themeManager.useAlbumArtThemingFlow.first()
+                        animationHelper.useAdaptiveColors = useAdaptiveCached
                         isBlurredModeCached = themeManager.useBlurredBackgroundFlow.first()
-                        ivBlurredBackground.isVisible = isBlurredModeCached
-                        if (isBlurredModeCached) {
+                        val showBlur = com.music.myusiq.utils.AdaptiveColorPolicy
+                            .showCoverBlur(isBlurredModeCached, useAdaptiveCached)
+                        ivBlurredBackground.isVisible = showBlur
+                        if (!showBlur) ivBlurredBackground.alpha = 0f
+                        if (showBlur) {
                             updateBlurredBackground(viewModel.currentPlayingSong.value)
                         }
-                        
+                        // Reload the cover palette for the current theme on a
+                        // System light/dark change instead of keeping the cache.
+                        lastAnimatedSongId = -1L
+                        updateSongUI(viewModel.currentPlayingSong.value)
                         // Force a refresh of all control tints immediately
                         syncControlTints()
                         
@@ -652,9 +733,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 }
                 launch {
                     themeManager.useAlbumArtThemingFlow.collectLatest { useAdaptive ->
-                        // The switch must repaint the whole page on the spot: the
-                        // cover colour it left behind used to stay on the buttons,
-                        // the seek bar and the sheets until a restart.
+                        useAdaptiveCached = useAdaptive
+                        animationHelper.useAdaptiveColors = useAdaptive
+                        // The switch must repaint the whole page on the spot.
                         if (!useAdaptive) {
                             artButtonColor = null
                             viewModel.currentVibrantColor.value = null
@@ -662,17 +743,23 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                             viewModel.currentOnBgColor.value = null
                             animationHelper.cancelBackgroundAnimation()
                             val ctx = context ?: return@collectLatest
+                            ivBlurredBackground.alpha = 0f
+                            ivBlurredBackground.isVisible = false
                             val baseColor = ThemeUtils.getThemeColor(ctx, android.R.attr.colorBackground)
-                            view?.findViewById<View>(R.id.playerPageBackground)?.setBackgroundColor(baseColor)
+                            playerPageBackgroundColor(baseColor)
                             view?.findViewById<View>(R.id.playerRootLayout)?.setBackgroundColor(Color.TRANSPARENT)
                             (activity as? MainActivity)?.refreshMiniPlayerTint()
                             progressPlayer.setIndicatorColor(
                                 ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
                             )
+                            setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
                             syncControlTints()
                         } else {
+                            ivBlurredBackground.isVisible = isBlurredModeCached
+                            if (isBlurredModeCached) updateBlurredBackground(viewModel.currentPlayingSong.value)
                             viewModel.currentBgColor.value?.let { startLivingBackground(it) }
                             lastPalette?.let { palette -> applyPaletteToPlayer(palette) }
+                            setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
                             syncControlTints()
                         }
                     }
@@ -685,8 +772,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     btnPlayPause.contentDescription = if (isPlaying)
                         getString(R.string.cd_pause) else getString(R.string.cd_play)
                 } }
-                launch { viewModel.currentPosition.collectLatest { pos -> 
-                    tvCurrentTime.text = formatTime(pos)
+                launch { viewModel.currentPosition.collectLatest { pos ->
+                    // Do not fight the finger: while the user drags, the time
+                    // under it stays on screen.
+                    if (!waveformSeekBar.isUserSeeking) tvCurrentTime.text = formatTime(pos)
                     updateDurationDisplay()
                     updateActiveLyric(pos)
                 } }
@@ -737,7 +826,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     // next track.
                     com.music.myusiq.utils.AppLog.d("PF_DBG", "themeMode collector: mode=$it, song=${viewModel.currentPlayingSong.value?.id}")
                     lastAnimatedSongId = -1L
+                    // Read the blur switch again on a theme change.
+                    isBlurredModeCached = themeManager.useBlurredBackgroundFlow.first()
+                    ivBlurredBackground.isVisible = isBlurredModeCached
+                    if (!isBlurredModeCached) ivBlurredBackground.alpha = 0f
                     updateSongUI(viewModel.currentPlayingSong.value)
+                    syncControlTints()
                 } }
             }
         }
@@ -759,6 +853,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             tvFullArtistName.text = getString(R.string.unknown_artist)
             tvTotalDuration.text = "0:00"
             tvCurrentTime.text = "0:00"
+            artworkRequestGeneration++
             ivFullAlbumArt.setImageResource(R.drawable.ic_music_note_2)
             // Respect the blur mode instead of forcing GONE: on a cold start
             // this runs while the last track is still being restored, after
@@ -785,6 +880,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             if (showBadge) {
                 val qualityInfo = song.getAudioQualityInfo(ctx)
                 badgeText?.text = qualityInfo.badgeText
+                // A long badge must stay on one line beside the artwork.
+                badgeText?.setTextSize(
+                    android.util.TypedValue.COMPLEX_UNIT_SP,
+                    QualityBadge.textSizeSp(resources.configuration.screenWidthDp),
+                )
                 badgeView?.visibility = View.VISIBLE
                 badgeView?.setOnClickListener {
                     TrackInfoBottomSheet.newInstance(song.id).show(childFragmentManager, "track_info")
@@ -809,12 +909,20 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val modelToLoad: Any = cachedArtFile ?: artworkUri
             val normPath = PlatformUtils.normalizePath(song.path)
             val signature = viewModel.artworkRefreshSignatures.value[normPath] ?: viewModel.artworkRefreshSignatures.value[song.id.toString()] ?: 0L
+            val requestSongId = song.id
+            val generation = ++artworkRequestGeneration
+            val isCurrentRequest = {
+                isAdded && generation == artworkRequestGeneration &&
+                    viewModel.currentPlayingSong.value?.id == requestSongId
+            }
 
             Glide.with(this)
                 .asBitmap()
                 .load(modelToLoad)
                 .signature(ObjectKey(signature))
-                .placeholder(R.drawable.ic_music_note_2)
+                // No placeholder on the art itself: the old cover stays until
+                // the new one is ready, so a track change does not flash.
+                .dontAnimate()
                 .error(
                     Glide.with(this)
                         .asBitmap()
@@ -824,17 +932,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 )
                 .into(object : CustomTarget<Bitmap>() {
                     override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                        if (!isCurrentRequest()) return
                         ivFullAlbumArt.setImageBitmap(resource)
-                        Palette.from(resource).generate { palette -> palette?.let { applyPaletteToPlayer(it) } }
+                        Palette.from(resource).generate { palette ->
+                            if (isCurrentRequest()) palette?.let { applyPaletteToPlayer(it) }
+                        }
                     }
                     override fun onLoadCleared(placeholder: Drawable?) {}
                     override fun onLoadFailed(errorDrawable: Drawable?) {
-                        ivFullAlbumArt.setImageResource(R.drawable.ic_music_note_2)
-                        // No cover means no cover colour: the buttons go back to
-                        // the theme colours instead of keeping the last song's.
-                        artButtonColor = null
-                        resetAdaptiveColors()
-                        syncControlTints()
+                        if (!isCurrentRequest()) return
+                        showNoArtTile()
                     }
                 })
             lastAnimatedSongId = song.id
@@ -845,6 +952,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         if (song == null) return
         viewLifecycleOwner.lifecycleScope.launch {
             if (!themeManager.useBlurredBackgroundFlow.first()) return@launch
+            if (!themeManager.useAlbumArtThemingFlow.first()) {
+                ivBlurredBackground.alpha = 0f
+                return@launch
+            }
+            val requestSongId = song.id
+            val generation = artworkRequestGeneration
+            val isCurrentRequest = {
+                isAdded && generation == artworkRequestGeneration &&
+                    viewModel.currentPlayingSong.value?.id == requestSongId
+            }
             
             val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
             val normPath = PlatformUtils.normalizePath(song.path)
@@ -854,19 +971,36 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 .asBitmap()
                 .load(artworkUri)
                 .signature(ObjectKey(signature))
-                .override(150) // Slightly larger for smoother blur
+                // A bigger source keeps the upscaled blur smooth instead of blocky.
+                .override(420)
+                .dontAnimate()
                 .placeholder(R.drawable.ic_music_note_2)
                 .into(object : CustomTarget<Bitmap>() {
                     override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                        ivBlurredBackground.setImageBitmap(resource)
+                        if (!isCurrentRequest()) return
+                        // Sample the cover: the controls are checked against the
+                        // lightest part of the cover under its scrim, so a bright
+                        // band cannot leave one part of the page unreadable.
+                        val pixels = sampledPixels(resource)
+                        blurSurfaceColor = AlbumPalette.peakOf(pixels)
+                        val detailed = AlbumPalette.hasDetail(pixels)
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            ivBlurredBackground.setImageBitmap(resource)
                             ivBlurredBackground.setRenderEffect(
-                                RenderEffect.createBlurEffect(80f, 80f, Shader.TileMode.CLAMP)
+                                if (detailed) {
+                                    RenderEffect.createBlurEffect(45f, 45f, Shader.TileMode.CLAMP)
+                                } else {
+                                    null
+                                }
                             )
+                        } else {
+                            ivBlurredBackground.setImageBitmap(resource)
                         }
+                        syncControlTints()
                     }
                     override fun onLoadCleared(placeholder: Drawable?) {}
                     override fun onLoadFailed(errorDrawable: Drawable?) {
+                        if (!isCurrentRequest()) return
                         ivBlurredBackground.alpha = 0f
                         // Re-enable solid background if blur fails
                         view?.findViewById<View>(R.id.playerPageBackground)?.alpha = animationHelper.getCurrentAlphaOffset()
@@ -1028,41 +1162,54 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
             if (staleContext) return@launch
 
-            // The buttons follow the cover even when the background theming is
-            // off, so the colour is taken here, before that switch is checked.
-            artButtonColor = palette.getVibrantSwatch()?.rgb ?: palette.getDominantSwatch()?.rgb
+            // The adaptive switch decides whether the cover colour is used.
+            // The average of a cover is often grey, so the tint comes from the
+            // most saturated usable swatch, and the theme colour is the fallback.
+            val useAdaptive = themeManager.useAlbumArtThemingFlow.first()
+            useAdaptiveCached = useAdaptive
+            val themeFallback = ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)
+            artButtonColor = if (useAdaptive) {
+                AlbumPalette.pick(palette.swatches.map { it.rgb }, themeFallback)
+            } else {
+                null
+            }
             lastPalette = palette
-            syncControlTints()
 
-            if (!themeManager.useAlbumArtThemingFlow.first()) {
+            if (!useAdaptive) {
                 viewModel.currentVibrantColor.value = null
                 viewModel.currentBgColor.value = null
                 viewModel.currentOnBgColor.value = null
-                
                 // When art theming is off, use the custom palette background
                 val baseColor = ThemeUtils.getThemeColor(context, android.R.attr.colorBackground)
-                val bgView = view?.findViewById<View>(R.id.playerPageBackground)
-                bgView?.setBackgroundColor(baseColor)
-                startLivingBackground(null) // Resets to base theme color
+                playerPageBackgroundColor(baseColor)
+                startLivingBackground(null)
                 (activity as? MainActivity)?.refreshMiniPlayerTint()
                 setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
+                syncControlTints()
                 return@launch
             }
+            syncControlTints()
 
             val themePrimary = ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
             val themeBg = ThemeUtils.getThemeColor(context, android.R.attr.colorBackground)
+            val themeSurface = ThemeUtils.getThemeColor(
+                context,
+                com.google.android.material.R.attr.colorSurface,
+            )
             val isDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-            val vibrant = palette.getVibrantColor(themePrimary)
-            val dominant = palette.getDominantColor(themeBg)
+            val vibrant = artButtonColor ?: themePrimary
             
             // The light theme keeps its surfaces neutral, so the album art no longer
             // washes the player with a pastel colour that read as a pink tint. The
-            // dark theme keeps its blended dark surface, as it was.
+            // dark theme tints its own surface with the cover instead of blending
+            // to near-black, so a coloured theme keeps its colour.
             val blendedBg = if (isDark) {
-                ColorUtils.blendARGB(dominant, Color.parseColor("#121212"), 0.85f)
+                AlbumPalette.pageSurface(vibrant, themeSurface)
             } else {
-                themeBg
+                // Light keeps its neutral page, but the mini-player tint still
+                // follows the cover while adaptive colours are on.
+                vibrant
             }
             
             viewModel.currentVibrantColor.value = vibrant
@@ -1080,8 +1227,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val onBg = if (ColorUtils.calculateLuminance(blendedBg) > 0.5) Color.BLACK else Color.WHITE
             viewModel.currentOnBgColor.value = onBg
             
-            // Sync mini progress indicator
-            progressPlayer.setIndicatorColor(vibrant)
+            // The progress ring is painted by syncControlTints() with the same
+            // checked accent as every other control.
             syncControlTints()
         }
     }
@@ -1092,150 +1239,147 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         viewLifecycleOwner.lifecycleScope.launch {
             val ctx = context ?: return@launch
             val useAdaptive = themeManager.useAlbumArtThemingFlow.first()
+            useAdaptiveCached = useAdaptive
             val colorPrimary = ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
             val themeBg = ThemeUtils.getThemeColor(ctx, android.R.attr.colorBackground)
-            // The light theme keeps the accent for buttons and highlights, and that
-            // accent is the theme colour, not the artwork colour that read as pink.
-            // The dark theme keeps the artwork accent, as it was.
-            val isLightTheme = ColorUtils.calculateLuminance(themeBg) > 0.5
-            val accent = if (useAdaptive && !isLightTheme) {
-                viewModel.currentVibrantColor.value ?: colorPrimary
+            // The page that is really painted. The light theme keeps a neutral
+            // surface even while the cover tints the mini player.
+            val themeText = ThemeUtils.getThemeColor(ctx, android.R.attr.textColorPrimary)
+            val themeIcon = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant)
+            val themeBadgeBackground = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorSurfaceContainerHigh)
+            val themeBadgeText = ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurface)
+
+            // The blurred cover is painted only when both the blur switch and
+            // the adaptive colours switch are on. With adaptive colours off,
+            // no cover colour may show: the page uses the theme colour.
+            animationHelper.useAdaptiveColors = useAdaptive
+            val pageColor = if (isNightMode()) {
+                com.music.myusiq.utils.AdaptiveColorPolicy
+                    .pageColor(themeBg, viewModel.currentBgColor.value, useAdaptive)
             } else {
-                colorPrimary
+                themeBg
+            }
+            val blurOn = com.music.myusiq.utils.AdaptiveColorPolicy
+                .showCoverBlur(isBlurredModeCached, useAdaptive)
+            val blurPeak = blurSurfaceColor
+            val scrimView = view?.findViewById<View>(R.id.playerScrim)
+            var scrimAlpha = 0
+            val minScrimAlpha = 0f
+            val surface: Int
+            if (blurOn && blurPeak != null) {
+                scrimAlpha = AlbumPalette.scrimAlphaFor(blurPeak)
+                if ((scrimView?.background as? android.graphics.drawable.ColorDrawable)?.color != Color.BLACK) {
+                    scrimView?.setBackgroundColor(Color.BLACK)
+                }
+                surface = AlbumPalette.surfaceUnderScrim(blurPeak, scrimAlpha)
+            } else {
+                if ((scrimView?.background as? android.graphics.drawable.ColorDrawable)?.color != Color.BLACK) {
+                    scrimView?.setBackgroundColor(Color.BLACK)
+                }
+                surface = pageColor
+            }
+            if (!blurOn) {
+                ivBlurredBackground.alpha = 0f
+            }
+            animationHelper.blurScrimAlpha = scrimAlpha
+            animationHelper.blurScrimMinAlpha = minScrimAlpha
+            if (scrimAlpha > 0) {
+                val offset = animationHelper.getCurrentAlphaOffset()
+                scrimView?.alpha =
+                    (minScrimAlpha + (1f - minScrimAlpha) * offset) * (scrimAlpha / 255f)
+            } else {
+                scrimView?.alpha = 0f
             }
 
-            val isExpanded = animationHelper.getCurrentAlphaOffset() > 0.5f
+            // Every colour on the page comes from one shared function. The tint
+            // is the cover's hue, moved until it reads; the theme colour is the
+            // fail-safe, and the quality badge is never tinted.
+            val buttons = PlayerButtonStyler(
+                useAdaptive = useAdaptive,
+                swatch = artButtonColor,
+                surface = surface,
+                themeTint = colorPrimary,
+                themeText = themeText,
+                themeIcon = themeIcon,
+                badgeBackground = themeBadgeBackground,
+                badgeText = themeBadgeText,
+                badgeIcon = themeIcon,
+            )
+            val accent = buttons.accentColor()
 
-            // Text Contrast Sync - Dynamically calculate based on the current adaptive background
-            val onBg = if (isBlurredModeCached && isExpanded) {
-                Color.WHITE // Immersive blur uses a dark scrim, so white text provides best contrast
-            } else if (useAdaptive) {
-                val dominantColor = viewModel.currentBgColor.value ?: themeBg
-                if (ColorUtils.calculateLuminance(dominantColor) > 0.5) Color.BLACK else Color.WHITE
-            } else {
-                ThemeUtils.getThemeColor(ctx, android.R.attr.textColorPrimary)
-            }
-
-            val onBgVariant = if (isBlurredModeCached && useAdaptive && animationHelper.getCurrentAlphaOffset() > 0.5f) {
-                ColorUtils.setAlphaComponent(onBg, 200)
-            } else if (ColorUtils.calculateLuminance(onBg) > 0.5) {
-                ColorUtils.setAlphaComponent(onBg, 230) 
-            } else {
-                Color.parseColor("#333333") 
-            }
-            
             progressPlayer.setIndicatorColor(accent)
-            
-            val accentTint = ColorStateList.valueOf(accent)
-            val onAccent = if (ColorUtils.calculateLuminance(accent) > 0.5) Color.BLACK else Color.WHITE
-            
-            btnPlayPause.backgroundTintList = accentTint
-            btnPlayPause.setIconTint(ColorStateList.valueOf(onAccent))
-            
-            val iconTintList = ColorStateList.valueOf(accent)
 
-            // Shuffle Button
+            val accentTint = ColorStateList.valueOf(accent)
+
+            val tvQualityText = view?.findViewById<TextView>(R.id.tvAudioQualityText)
+            val cardQualityBadge = view?.findViewById<com.google.android.material.card.MaterialCardView>(R.id.tvAudioQualityBadge)
+
+            // Transport row.
+            buttons.filled(btnPlayPause)
+            buttons.plain(btnPrevious)
+            buttons.plain(btnNext)
+            buttons.plain(btnRewind)
+            buttons.plain(btnForward)
+
+            // Modes and favourite.
             val shuffleActive = viewModel.shuffleModeEnabled.value
-            btnShuffle.setIconTint(iconTintList)
-            btnShuffle.backgroundTintList = if (shuffleActive) 
-                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 45)) 
-            else ColorStateList.valueOf(Color.TRANSPARENT)
-            
-            // Favorite Button
+            buttons.toggle(btnShuffle, shuffleActive)
+
             val isFav = viewModel.isCurrentTrackFavorite.value
             btnFavorite.setIconResource(if (isFav) R.drawable.ic_heart_filled else R.drawable.ic_heart_border)
-            btnFavorite.setIconTint(iconTintList)
-            
-            // Repeat Button
+            buttons.plain(btnFavorite)
+
             val repeatState = viewModel.currentRepeatState
-            btnRepeat.setIconResource(when(repeatState) {
+            btnRepeat.setIconResource(when (repeatState) {
                 PlaybackService.RepeatState.ONE -> R.drawable.ic_repeat_one_on
                 PlaybackService.RepeatState.ALL -> R.drawable.ic_repeat_on
                 else -> R.drawable.ic_repeat
             })
-            btnRepeat.setIconTint(iconTintList)
-            btnRepeat.backgroundTintList = if (repeatState != PlaybackService.RepeatState.OFF) 
-                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 45)) 
-            else ColorStateList.valueOf(Color.TRANSPARENT)
+            buttons.toggle(btnRepeat, repeatState != PlaybackService.RepeatState.OFF)
+
+            // Utility row.
+            buttons.plain(btnVolumeToggle)
+            buttons.plain(btnSleepTimer)
+            // The driving icon keeps the same tint and the same full alpha as
+            // its neighbours.
+            buttons.plain(btnDrivingMode)
+            btnDrivingMode.alpha = 1.0f
+            buttons.plain(btnMoreLikeThis)
+            val speed = viewModel.playbackSpeed.value ?: 1.0f
+            buttons.toggle(btnPlaybackSpeed, speed != 1.0f)
+            btnPlaybackSpeed.alpha = 1.0f
+
+            // Top bar, cast and the quality badge icon.
+            view?.findViewById<MaterialButton>(R.id.btnPlayerHelp)?.let { buttons.plain(it) }
+            (view?.findViewById<TintedMediaRouteButton>(R.id.mediaRouteButton))
+                ?.setIndicatorTint(ColorStateList.valueOf(buttons.iconColor()))
+
+            // The lyrics face carries tools on the same page, so they follow the
+            // same cover colour instead of the theme colour.
+            view?.findViewById<MaterialButton>(R.id.btnLyricsRetry)?.let { buttons.plain(it) }
+            view?.findViewById<MaterialButton>(R.id.btnLyricsSearchManual)?.let { buttons.plain(it) }
+            listOf(
+                btnLyricsPlus, btnLyricsMinus,
+                btnLyricsTransliterate, btnLyricsEdit, btnLyricsResetSearch,
+            ).forEach { buttons.toggle(it, true) }
+            buttons.plain(btnLyricsPoster)
 
             waveformSeekBar.setColors(accent, ColorUtils.setAlphaComponent(accent, 60))
+            buttons.badge(cardQualityBadge, tvQualityText)
 
-            // Help Question Icon & Audio Quality Badge Colors Sync
-            val btnHelp = view?.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnPlayerHelp)
-            btnHelp?.setIconTint(ColorStateList.valueOf(accent))
-
-            // Cast icon follows the accent like every other player button;
-            // the stock MediaRouteButton only tints at construction.
-            (view?.findViewById<com.music.myusiq.ui.components.TintedMediaRouteButton>(R.id.mediaRouteButton))
-                ?.setIndicatorTint(ColorStateList.valueOf(accent))
-
-            val tvQualityText = view?.findViewById<TextView>(R.id.tvAudioQualityText)
-            val ivQualityIcon = view?.findViewById<ImageView>(R.id.ivAudioQualityIcon)
-            val cardQualityBadge = view?.findViewById<com.google.android.material.card.MaterialCardView>(R.id.tvAudioQualityBadge)
-            
-            tvQualityText?.setTextColor(onBg)
-            ivQualityIcon?.imageTintList = ColorStateList.valueOf(accent)
-            cardQualityBadge?.setCardBackgroundColor(ColorUtils.setAlphaComponent(accent, 30))
-            cardQualityBadge?.strokeColor = ColorUtils.setAlphaComponent(accent, 80)
+            // The lyrics sweep takes the same cover colour, and clears at once
+            // when the adaptive colours are switched off.
+            refreshLyricsSweepColors()
 
             if (!isAdded) return@launch
 
-            listOf(btnNext, btnPrevious, btnRewind, btnForward, btnVolumeToggle, btnSleepTimer, btnMoreLikeThis, btnDrivingMode,
-                btnLyricsTransliterate, btnLyricsEdit, btnLyricsResetSearch, btnLyricsPlus, btnLyricsMinus).forEach {
-                it.setIconTint(iconTintList)
-                it.alpha = 1.0f 
-            }
-
-            btnLyricsPoster.setIconTint(iconTintList)
-            btnLyricsPoster.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
             btnLyricsPoster.isEnabled = currentLyrics.isNotEmpty()
             btnLyricsPoster.alpha = if (currentLyrics.isNotEmpty()) 1.0f else 0.38f
-            
-            btnPlaybackSpeed.setTextColor(accent)
-            btnPlaybackSpeed.setIconTint(iconTintList)
-            val speed = viewModel.playbackSpeed.value ?: 1.0f
-            btnPlaybackSpeed.backgroundTintList = if (speed != 1.0f)
-                ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 45))
-            else ColorStateList.valueOf(Color.TRANSPARENT)
-            btnPlaybackSpeed.alpha = 1.0f
 
-            // Player buttons: only the icons take the cover's colour. The button
-            // shade stays as it is, so the player keeps its look. A cover colour
-            // that does not read on the surface keeps the theme tint.
-            val buttonSurface = viewModel.currentBgColor.value
-                ?: ThemeUtils.getThemeColor(requireContext(), android.R.attr.colorBackground)
-            // With the adaptive colours off every button takes the theme tint at
-            // once, whatever cover colour the last song left behind.
-            val artIcon = com.music.myusiq.utils.PlayerButtonColors.iconFor(
-                useAdaptive, artButtonColor, buttonSurface, accent,
-            )
-            val artIconTint = ColorStateList.valueOf(artIcon)
-            listOf(
-                btnShuffle, btnPrevious, btnNext, btnRepeat,
-                btnRewind, btnForward, btnVolumeToggle, btnSleepTimer,
-                btnMoreLikeThis, btnDrivingMode, btnPlaybackSpeed, btnFavorite,
-            ).forEach { button ->
-                button.setIconTint(artIconTint)
-                button.setTextColor(artIcon)
-            }
-            // The play button sits on a filled circle, so its icon has to read
-            // on that fill instead of on the page surface.
-            val playFallback = btnPlayPause.iconTint?.defaultColor ?: Color.WHITE
-            btnPlayPause.setIconTint(
-                ColorStateList.valueOf(
-                    com.music.myusiq.utils.PlayerButtonColors.iconFor(
-                        useAdaptive, artButtonColor, accent, playFallback,
-                    )
-                )
-            )
-
-            tvLyricsOffset.setTextColor(accent)
+            buttons.label(tvLyricsOffset)
 
             // Update utility buttons background to a translucent accent
             val translucentAccent = ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 40))
-            btnLyricsTransliterate.backgroundTintList = translucentAccent
-            btnLyricsEdit.backgroundTintList = translucentAccent
-            btnLyricsResetSearch.backgroundTintList = translucentAccent
 
             // Sync Lyrics Pill Container background & stroke
             (layoutLyricsControls as? MaterialCardView)?.setCardBackgroundColor(translucentAccent)
@@ -1244,17 +1388,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             // Sync Volume Slider popup colors
             sbVolume.progressTintList = accentTint
             sbVolume.thumbTintList = accentTint
-            tvVolumeNumber.setTextColor(accent)
+            buttons.label(tvVolumeNumber)
 
+            // The title, the artist and both time labels take the same full
+            // strength ink: the old dimmed copy measured 2.1 to 1 on a cover.
+            listOf(tvFullTrackTitle, tvPlayerTitle, tvFullArtistName, tvCurrentTime, tvTotalDuration)
+                .forEach { buttons.label(it) }
 
-            tvFullTrackTitle.setTextColor(onBg)
-            tvPlayerTitle.setTextColor(onBg)
-            tvFullArtistName.setTextColor(onBgVariant)
-            tvCurrentTime.setTextColor(onBgVariant)
-            tvTotalDuration.setTextColor(onBgVariant)
-            
-            // Adjust drag handle tint
-            (playerDragHandle as? ShapeableImageView)?.imageTintList = ColorStateList.valueOf(onBgVariant)
+            // Adjust drag handle tint (3 to 1, like every icon).
+            (playerDragHandle as? ShapeableImageView)?.imageTintList =
+                ColorStateList.valueOf(buttons.iconColor())
         }
     }
 
@@ -1338,7 +1481,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         } else {
             // Showing Album Art
             val hasOverlayText = tvLyricOverlay.text.isNotBlank()
-            val shouldShowOverlay = useOverlay && activeLyricIndex != -1 && hasOverlayText
+            // No pinned lyric while the page folds: it would sit at full size
+            // and full opacity over the list behind the sheet.
+            val shouldShowOverlay =
+                useOverlay && activeLyricIndex != -1 && hasOverlayText && !isPlayerFolding
             tvLyricOverlay.isVisible = shouldShowOverlay
             if (!shouldShowOverlay) {
                 tvLyricOverlay.alpha = 0f
@@ -1613,7 +1759,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
         }
 
-        val activeColor = lyricTextColors().first
+        val sweep = lyricSweepColors()
+        val activeColor = sweep.sung
 
         if (newIndex != activeLyricIndex) {
             val oldIndex = activeLyricIndex
@@ -1634,7 +1781,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 updateLyricsVisibility()
                 
                 // Simple fade animation for overlay
-                if (tvLyricOverlay.isVisible) {
+                if (!isPlayerFolding && tvLyricOverlay.isVisible) {
                     tvLyricOverlay.animate().cancel()
                     tvLyricOverlay.alpha = 0f
                     tvLyricOverlay.animate().alpha(1f).setDuration(250).start()
@@ -1656,7 +1803,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             if (oldIndex != -1) lyricsAdapter.notifyItemChanged(oldIndex)
             if (activeLyricIndex != -1) lyricsAdapter.notifyItemChanged(activeLyricIndex)
             
-            if (isAutoScrolling && activeLyricIndex != -1) {
+            if (isAutoScrolling && !isPlayerFolding && activeLyricIndex != -1) {
                 smoothScrollToCenter(activeLyricIndex)
             }
         }
@@ -1664,7 +1811,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         // Smooth progress update for the active line and countdown for the next
         if (activeLyricIndex != -1) {
             val holder = rvLyrics.findViewHolderForAdapterPosition(activeLyricIndex) as? LyricsAdapter.ViewHolder
-            holder?.updateProgress(adjustedPos, activeColor)
+            holder?.updateProgress(adjustedPos)
         }
         
         val nextIndex = activeLyricIndex + 1
@@ -1723,13 +1870,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         layoutManager.startSmoothScroll(scroller)
     }
 
-    /** WCAG contrast ratio between two colours (1.0 to 21.0). */
-    private fun contrastRatio(foreground: Int, background: Int): Double {
-        val a = ColorUtils.calculateLuminance(foreground) + 0.05
-        val b = ColorUtils.calculateLuminance(background) + 0.05
-        return if (a > b) a / b else b / a
-    }
-
     /**
      * The lyric card's surface, taken from the theme.
      *
@@ -1748,45 +1888,59 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     /**
-     * Active and inactive lyric colours for the card surface.
-     *
-     * Each candidate is checked against the surface, so the active line is never
-     * the least readable line on the page: the artwork accent is used when it
-     * passes, then the theme primary, then the theme on-surface text.
+     * The three colours of the lyrics sweep, taken from the album art.
+     * The shared page function checks them against the lyric card surface, and
+     * with the adaptive colours off every colour is a theme colour.
      */
-    private fun lyricTextColors(): Pair<Int, Int> {
-        val stage = if (lyricsStageColor == Color.TRANSPARENT) resolveLyricsStageColor() else lyricsStageColor
+    private fun lyricSweepColors(largeText: Boolean = false): LyricsColors {
         val ctx = context
-        val vibrant = viewModel.currentVibrantColor.value
+        val stage = if (lyricsStageColor == Color.TRANSPARENT) resolveLyricsStageColor() else lyricsStageColor
         val primary = if (ctx != null) {
             ThemeUtils.getThemeColor(ctx, androidx.appcompat.R.attr.colorPrimary)
         } else {
             Color.WHITE
         }
-        val onSurface = if (ctx != null) {
-            ThemeUtils.getThemeColor(ctx, android.R.attr.textColorPrimary)
-        } else {
-            Color.WHITE
-        }
-        val onSurfaceVariant = if (ctx != null) {
+        val unsungTheme = if (ctx != null) {
             ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant)
         } else {
             Color.LTGRAY
         }
-        val fallback = if (ColorUtils.calculateLuminance(stage) < 0.5) Color.WHITE else Color.BLACK
+        return PlayerPageColors.lyricsFor(
+            useAdaptive = useAdaptiveCached,
+            swatch = artButtonColor,
+            surface = stage,
+            themeSung = primary,
+            themeUnsung = unsungTheme,
+            largeText = largeText,
+        )
+    }
 
-        val active = when {
-            vibrant != null && contrastRatio(vibrant, stage) >= 4.5 -> vibrant
-            contrastRatio(primary, stage) >= 4.5 -> primary
-            contrastRatio(onSurface, stage) >= 4.5 -> onSurface
-            else -> fallback
+    /**
+     * Paints the single-line lyrics and rebinds the list with the new sweep.
+     * Called after every palette or theme change, so no restart is needed.
+     */
+    private fun refreshLyricsSweepColors() {
+        if (!isAdded || !::tvMinimalistLyric.isInitialized) return
+        val sweep = lyricSweepColors()
+        tvMinimalistLyric.setTextColor(sweep.sung)
+        if (::tvLyricOverlay.isInitialized) {
+            val tint = artButtonColor
+            tvLyricOverlay.setTextColor(
+                if (useAdaptiveCached && tint != null) {
+                    PlayerPageColors.readable(
+                        tint,
+                        0xFF101010.toInt(),
+                        PlayerPageColors.MIN_TEXT_CONTRAST,
+                        Color.WHITE,
+                    )
+                } else {
+                    Color.WHITE
+                },
+            )
         }
-        val inactive = when {
-            contrastRatio(onSurfaceVariant, stage) >= 4.5 -> onSurfaceVariant
-            contrastRatio(onSurface, stage) >= 4.5 -> onSurface
-            else -> fallback
+        if (::lyricsAdapter.isInitialized && currentLyrics.isNotEmpty()) {
+            lyricsAdapter.notifyItemRangeChanged(0, currentLyrics.size)
         }
-        return active to inactive
     }
 
     /** Tints the lyric card from the theme and repaints the lines when it moves. */
@@ -1856,8 +2010,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private fun updateOffsetUI() {
-        val seconds = effectiveLyricOffsetMs() / 1000f
-        tvLyricsOffset.text = if (seconds > 0) "+%.1fs".format(seconds) else "%.1fs".format(seconds)
+        tvLyricsOffset.text = LyricsOffset.label(effectiveLyricOffsetMs())
     }
 
     /** Global offset from Lyrics settings, on top of the in-player per-song offset. */
@@ -2045,6 +2198,40 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
         
         gestureHelper.setupRootView(requireView())
+
+        // The ScrollView covers the whole page, including the collapsed mini
+        // bar area, and it takes the touch events before the root click can
+        // fire. In the collapsed state a tap on the title, the artist or the
+        // empty bar area expands the player instead of doing nothing.
+        val touchSlop = android.view.ViewConfiguration.get(requireContext()).scaledTouchSlop
+        @android.annotation.SuppressLint("ClickableViewAccessibility")
+        val collapsedBarTap = View.OnTouchListener { _, event ->
+            if ((activity as? MainActivity)?.isPlayerCollapsed() != true) return@OnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    scrollTapDownX = event.x
+                    scrollTapDownY = event.y
+                    scrollTapMoved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(event.x - scrollTapDownX) > touchSlop ||
+                        kotlin.math.abs(event.y - scrollTapDownY) > touchSlop
+                    ) {
+                        scrollTapMoved = true
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!scrollTapMoved) {
+                        (activity as? MainActivity)?.expandFullPlayer()
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> scrollTapMoved = true
+            }
+            false
+        }
+        view?.findViewById<View>(R.id.playerScroll)?.setOnTouchListener(collapsedBarTap)
+        view?.findViewById<View>(R.id.playerScrollContent)?.setOnTouchListener(collapsedBarTap)
+        view?.findViewById<View>(R.id.playerLandscapeScroll)?.setOnTouchListener(collapsedBarTap)
         
         view?.findViewById<View>(R.id.playerPageBackground)?.setOnClickListener {
             if ((activity as? MainActivity)?.isPlayerCollapsed() == true) {
@@ -2141,15 +2328,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 tvLine.text = lyric.text
                 
                 val isActive = position == activeLyricIndex
-                val (activeLineColor, inactiveLineColor) = lyricTextColors()
-                val color = if (isActive) activeLineColor else inactiveLineColor
+                val sweep = lyricSweepColors()
+                val color = if (isActive) sweep.sung else sweep.unsung
                 val textSizePx = itemView.context.resources.getDimension(if (isActive) R.dimen.text_size_lyric_active else R.dimen.text_size_lyric_inactive)
-                // The inactive colour is already a quiet tone; 0.5 alpha on top
-                // of it sank the line to about 2:1 on a dark card.
-                val alpha = if (isActive) 1.0f else 0.75f
-                
+                // The unsung colour itself is already checked at 4.5, so the line
+                // is drawn solid instead of dimming it below the rule.
                 tvLine.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSizePx)
-                tvLine.alpha = alpha
+                tvLine.alpha = 1.0f
                 tvLine.setTypeface(null, if (isActive) Typeface.BOLD else Typeface.NORMAL)
                 tvLine.setActive(isActive, isLyricFocusBlurCached)
                 
@@ -2163,9 +2348,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     } else {
                         (adjusted - lyric.timeMs).toFloat() / lyric.durationMs
                     }
-                    tvLine.setProgress(progress, color, inactiveLineColor)
+                    tvLine.setProgress(progress, color, sweep.unsung, sweep.highlight)
                 } else {
-                    tvLine.setProgress(0f, color, inactiveLineColor)
+                    tvLine.setProgress(0f, color, sweep.unsung, sweep.highlight)
                 }
 
                 // Countdown logic: Show dots if this line has a significant pre-gap
@@ -2208,7 +2393,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 }
             }
 
-            fun updateProgress(pos: Long, activeColor: Int) {
+            fun updateProgress(pos: Long) {
                 val index = layoutPosition
                 // A rebound or removed row has no position; indexing the list
                 // with NO_POSITION crashed the ticker.
@@ -2221,7 +2406,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 } else {
                     (pos - lyric.timeMs).toFloat() / lyric.durationMs
                 }
-                tvLine.setProgress(progress, activeColor, lyricTextColors().second)
+                val sweep = lyricSweepColors()
+                tvLine.setProgress(progress, sweep.sung, sweep.unsung, sweep.highlight)
             }
 
             fun updateCountdown(timeToNext: Long, activeColor: Int) {
@@ -2284,6 +2470,52 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
+    /** Up to ~4,000 pixels of a cover: enough for a mean colour and a spread. */
+    private fun sampledPixels(bitmap: Bitmap): IntArray {
+        val width = bitmap.width.coerceAtLeast(1)
+        val height = bitmap.height.coerceAtLeast(1)
+        val step = max(1, kotlin.math.sqrt(width * height / 4000.0).toInt())
+        val columns = (width + step - 1) / step
+        val rows = (height + step - 1) / step
+        val out = IntArray(columns * rows)
+        var index = 0
+        var y = 0
+        while (y < height) {
+            var x = 0
+            while (x < width) {
+                out[index++] = bitmap.getPixel(x, y)
+                x += step
+            }
+            y += step
+        }
+        return out
+    }
+
+    /** Behind the blurred cover a dark base keeps the dimmed mini bar dark
+     * in the light theme too; without blur the page keeps its theme colour. */
+    private fun playerPageBackgroundColor(themeBg: Int) {
+        val showBlur = com.music.myusiq.utils.AdaptiveColorPolicy
+            .showCoverBlur(isBlurredModeCached, useAdaptiveCached)
+        val color = if (showBlur) 0xFF101010.toInt() else themeBg
+        view?.findViewById<View>(R.id.playerPageBackground)?.setBackgroundColor(color)
+    }
+
+    /** True when the dark theme is showing. */
+    private fun isNightMode(): Boolean {
+        val ctx = context ?: return false
+        return (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+    }
+
+    /** Replaces the previous cover with the no-art tile and clears cover colours. */
+    private fun showNoArtTile() {
+        if (!::ivFullAlbumArt.isInitialized) return
+        ivFullAlbumArt.setImageResource(R.drawable.ic_music_note_2)
+        blurSurfaceColor = null
+        artButtonColor = null
+        resetAdaptiveColors()
+    }
+
     fun resetAdaptiveColors() {
         val context = context ?: return
         viewLifecycleOwner.lifecycleScope.launch {
@@ -2294,17 +2526,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             setTransitionAlpha(animationHelper.getCurrentAlphaOffset())
             
             val themeBg = ThemeUtils.getThemeColor(context, android.R.attr.colorBackground)
-            view?.findViewById<View>(R.id.playerPageBackground)?.setBackgroundColor(themeBg)
+            playerPageBackgroundColor(themeBg)
             
-            // Clear blurred background (respecting the collapsed mini-bar floor
-            // so the dimmed blurred art stays visible after a theme/style change)
-            ivBlurredBackground.alpha = if (isBlurredModeCached) {
-                0.45f + 0.55f * animationHelper.getCurrentAlphaOffset()
-            } else 0f
-            
-            if (!isBlurredModeCached) {
-                startLivingBackground(null)
-            }
+            // No art means no cover colour, including the blurred backdrop.
+            ivBlurredBackground.alpha = 0f
+            startLivingBackground(null)
             
             syncControlTints()
         }

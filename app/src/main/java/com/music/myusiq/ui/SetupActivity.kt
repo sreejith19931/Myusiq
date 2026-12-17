@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -14,10 +15,12 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
+import com.google.android.material.color.DynamicColors
 import com.music.myusiq.databinding.ActivitySetupBinding
 import kotlinx.coroutines.launch
 import com.music.myusiq.R
@@ -81,6 +84,24 @@ class SetupActivity : AppCompatActivity() {
         themeSettingsManager.applyTypography(this, cachedFont)
 
         super.onCreate(savedInstanceState)
+
+        // The setup flow uses the same colours as the rest of the app: the
+        // phone's Material colours for System colours, or the chosen palette.
+        // Without this the default Material purple showed on every setup page.
+        if (chosenPalette == "system_colors") {
+            runCatching { DynamicColors.applyToActivityIfAvailable(this) }
+        }
+        // Keep the typography overlay after AppCompat resolves the night mode
+        // and Dynamic Colors are applied.
+        themeSettingsManager.applyTypography(this, cachedFont)
+        val windowBackground = ThemeUtils.getThemeColor(this, android.R.attr.colorBackground)
+        window?.setBackgroundDrawable(ColorDrawable(windowBackground))
+        val barIconsAreDark = PlayerButtonColors.relativeLuminance(windowBackground) > 0.5
+        window?.let { window ->
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = barIconsAreDark
+            controller.isAppearanceLightNavigationBars = barIconsAreDark
+        }
 
         val prefs = getSharedPreferences("app_setup_prefs", MODE_PRIVATE)
         if (prefs.getBoolean("is_setup_complete", false)) {

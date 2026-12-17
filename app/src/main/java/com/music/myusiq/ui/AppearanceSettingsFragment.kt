@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
@@ -14,13 +15,14 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import android.graphics.Color
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.DynamicColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
+import com.music.myusiq.utils.PaletteSwatch
 import com.music.myusiq.R
 
 class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearance) {
@@ -166,28 +168,24 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 viewLifecycleOwner.lifecycleScope.launch {
                     themeManager.saveThemeMode(selection)
                     themeManager.applyThemeMode(selection)
-                    // The activity declares uiMode in configChanges so a phone
-                    // switch repaints in place. That also stops AppCompat from
-                    // rebuilding the screen for a choice made here, so the
-                    // screen is rebuilt here instead: the widgets must take
-                    // the new theme, not the old one.
-                    activity?.recreate()
+                    // The Activity handles the uiMode change itself and repaints
+                    // the page, the player and the chrome in place.
                 }
             }
         }
 
         switchColorPalette.setOnCheckedChangeListener { _, isChecked ->
             if (isInitialSetup) return@setOnCheckedChangeListener
-            val newStyle = if (isChecked) "palette_midnight" else "system_colors"
-            com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), newStyle)
-            viewLifecycleOwner.lifecycleScope.launch {
-                if (isChecked) {
-                    themeManager.saveColorStyle("palette_midnight")
-                    themeManager.saveUseAlbumArtTheming(false)
-                } else {
+            if (isChecked) {
+                // Never pick Midnight behind the user's back: show the list and
+                // keep the palette that is in use.
+                view?.findViewById<View>(R.id.layoutColorSwatches)?.isVisible = true
+            } else {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), "system_colors")
                     themeManager.saveColorStyle("system_colors")
+                    activity?.recreate()
                 }
-                activity?.recreate()
             }
         }
 
@@ -198,7 +196,8 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                     if (current != styleKey) {
                         com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), styleKey)
                         themeManager.saveColorStyle(styleKey)
-                        themeManager.saveUseAlbumArtTheming(false)
+                        // The palette is the fallback for the cover colours, so
+                        // the adaptive switch is left as the user set it.
                         activity?.recreate()
                     }
                 }
@@ -208,17 +207,15 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         switchAlbumArtTheming.setOnCheckedChangeListener { _, isChecked ->
             if (isInitialSetup) return@setOnCheckedChangeListener
             viewLifecycleOwner.lifecycleScope.launch {
-                if (isChecked) {
-                    com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(requireContext(), "system_colors")
-                    themeManager.saveColorStyle("system_colors")
-                    themeManager.saveUseAlbumArtTheming(true)
-                    activity?.recreate()
-                } else {
-                    themeManager.saveUseAlbumArtTheming(false)
+                themeManager.saveUseAlbumArtTheming(isChecked)
+                if (!isChecked) {
                     viewModel.currentVibrantColor.value = null
                     viewModel.currentBgColor.value = null
                     viewModel.currentOnBgColor.value = null
                 }
+                // The player listens to the flow and repaints every button at
+                // once; no restart or activity rebuild is needed.
+                viewModel.notifySettingsChanged()
             }
         }
 
@@ -271,37 +268,48 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         val viewColorSurface = view.findViewById<View>(R.id.viewColorSurface)
         
         tvPaletteName.text = name
+        // The label keeps the theme ink from the layout, so it stays readable
+        // in both Light and Dark.
         
         when (paletteId) {
             "system_colors" -> {
-                viewColorPrimary.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.md_theme_default_primary))
-                tvPaletteName.setTextColor(Color.WHITE)
+                viewColorPrimary.setBackgroundColor(systemAccentColor())
+                viewColorSurface.setBackgroundColor(themeColor(android.R.attr.colorBackground))
             }
             "palette_midnight" -> {
                 viewColorPrimary.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.midnight_accent))
                 viewColorSurface.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.midnight_blue))
-                tvPaletteName.setTextColor(Color.WHITE)
             }
             "palette_slate" -> {
                 viewColorPrimary.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.slate_accent))
                 viewColorSurface.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.slate_dark))
-                tvPaletteName.setTextColor(Color.WHITE)
             }
             "palette_forest" -> {
                 viewColorPrimary.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.forest_accent))
                 viewColorSurface.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.forest_dark))
-                tvPaletteName.setTextColor(Color.WHITE)
             }
             "palette_charcoal" -> {
                 viewColorPrimary.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.charcoal_accent))
                 viewColorSurface.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.charcoal_dark))
-                tvPaletteName.setTextColor(Color.WHITE)
             }
             "palette_royal" -> {
                 viewColorPrimary.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.royal_accent))
                 viewColorSurface.setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.royal_dark))
-                tvPaletteName.setTextColor(Color.WHITE)
             }
         }
+    }
+
+    /** The phone's accent when it has one, never the fixed Material purple. */
+    private fun systemAccentColor(): Int {
+        val fallback = themeColor(androidx.appcompat.R.attr.colorPrimary)
+        val resolved = runCatching {
+            val wrapped = DynamicColors.wrapContextIfAvailable(requireContext())
+            val value = TypedValue()
+            val found = wrapped.theme.resolveAttribute(
+                androidx.appcompat.R.attr.colorPrimary, value, true,
+            )
+            if (found && value.type >= TypedValue.TYPE_FIRST_COLOR_INT) value.data else null
+        }.getOrNull()
+        return PaletteSwatch.accentOf(resolved, fallback)
     }
 }

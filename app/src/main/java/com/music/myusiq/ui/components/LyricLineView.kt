@@ -33,9 +33,15 @@ class LyricLineView @JvmOverloads constructor(
     private var progress: Float = 0.0f
     private var activeColor: Int = Color.BLUE
     private var inactiveColor: Int = Color.GRAY
+    private var highlightColor: Int = Color.BLUE
     private var glowEnabled: Boolean = true
 
-    fun setProgress(progress: Float, activeColor: Int, inactiveColor: Int) {
+    fun setProgress(
+        progress: Float,
+        activeColor: Int,
+        inactiveColor: Int,
+        highlightColor: Int = activeColor,
+    ) {
         var coercedProgress = progress.coerceIn(0.0f, 1.0f)
         // Guard against position jitter inside a line: a tiny backward step
         // (a few ms of MediaController jitter just after a line starts, or
@@ -45,11 +51,16 @@ class LyricLineView @JvmOverloads constructor(
         if (coercedProgress < this.progress && (this.progress - coercedProgress) < 0.05f) {
             coercedProgress = this.progress
         }
-        if ((this.progress == coercedProgress) && (this.activeColor == activeColor) && (this.inactiveColor == inactiveColor)) return
+        if ((this.progress == coercedProgress) && (this.activeColor == activeColor) &&
+            (this.inactiveColor == inactiveColor) && (this.highlightColor == highlightColor)
+        ) {
+            return
+        }
 
         this.progress = coercedProgress
         this.activeColor = activeColor
         this.inactiveColor = inactiveColor
+        this.highlightColor = highlightColor
         invalidate()
     }
 
@@ -97,7 +108,9 @@ class LyricLineView @JvmOverloads constructor(
         // the shadow layer, and only when the focus-blur setting is enabled.
         val glowPx = 10f
         if (glowEnabled) {
-            setShadowLayer(glowPx, 0f, 0f, activeColor)
+            // The glow is the moving highlight. It has its own checked colour,
+            // so the sweep edge reads even when the sung ink is close to it.
+            setShadowLayer(glowPx, 0f, 0f, highlightColor)
         } else {
             setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
         }

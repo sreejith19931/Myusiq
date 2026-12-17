@@ -65,7 +65,7 @@
             android:id="@+id/layoutLabelBg"
             android:layout_width="match_parent"
             android:layout_height="38dp"
-            android:background="#1E293B"
+            android:background="?attr/colorSurfaceContainerHigh"
             android:paddingHorizontal="4dp"
             android:paddingVertical="2dp"
             app:layout_constraintBottom_toBottomOf="parent">
@@ -79,7 +79,7 @@
                 android:gravity="center"
                 android:maxLines="2"
                 android:text="@string/palette_default"
-                android:textColor="@android:color/white"
+                android:textColor="?attr/colorOnSurface"
                 android:textSize="11sp"
                 android:textStyle="bold" />
         </FrameLayout>

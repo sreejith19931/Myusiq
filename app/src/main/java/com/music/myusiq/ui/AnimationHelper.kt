@@ -21,6 +21,8 @@ import com.google.android.material.imageview.ShapeableImageView
 import com.google.android.material.progressindicator.CircularProgressIndicator
 import com.music.myusiq.R
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
+import com.music.myusiq.utils.AlbumPalette
+import com.music.myusiq.utils.MiniBarGeometry
 import com.music.myusiq.utils.ThemeUtils
 
 class AnimationHelper(
@@ -41,7 +43,23 @@ class AnimationHelper(
     private val layoutPlayPauseContainer: FrameLayout = root.findViewById(R.id.layoutPlayPauseContainer)
     private val btnPlayPause: MaterialButton = root.findViewById(R.id.btnFullPlayPause)
     private val ivBlurredBackground: ImageView = root.findViewById(R.id.ivBlurredBackground)
+    private val titleFullPadLeft = tvFullTrackTitle.paddingLeft
+    private val titleFullPadRight = tvFullTrackTitle.paddingRight
+    private val artistFullPadLeft = tvFullArtistName.paddingLeft
+    private val artistFullPadRight = tvFullArtistName.paddingRight
+    private var compactTextPadding: Boolean? = null
     
+    /**
+     * The dim over the blurred cover, in alpha 0-255. The player page sets this
+     * to the same value it checked the text against, so the page really is the
+     * colour the numbers promised.
+     */
+    var blurScrimAlpha: Int = AlbumPalette.BLUR_DIM_ALPHA
+    /** Scrim floor for the collapsed bar: 0 keeps the old dimmed-blur look. */
+    var blurScrimMinAlpha: Float = 0f
+    /** False when the adaptive colours switch is off: no cover colour is shown. */
+    var useAdaptiveColors: Boolean = true
+
     private var currentAlphaOffset: Float = 0f
     private var customMorphX: Float? = null
     private var customMorphY: Float? = null
@@ -54,6 +72,55 @@ class AnimationHelper(
     }
 
     fun getCurrentAlphaOffset() = currentAlphaOffset
+
+    /** The collapsed bar the page folds into: a sibling of the player view. */
+    private fun findMiniPlayerBar(): View? {
+        var parent = root.parent
+        while (parent is View) {
+            val bar = (parent as View).findViewById<View>(R.id.miniPlayerBar)
+            if (bar != null) return bar
+            parent = parent.parent
+        }
+        return null
+    }
+
+    /**
+     * Narrows the title and artist to the slot between the art and the play
+     * button while collapsed, so a long name ellipsizes inside that slot. The
+     * full-width padding comes back as soon as the page starts to expand.
+     */
+    private fun setCompactTextPadding(
+        compact: Boolean,
+        artRight: Float,
+        playLeft: Float,
+        density: Float,
+    ) {
+        if (compact == compactTextPadding) return
+        compactTextPadding = compact
+        if (compact) {
+            val titlePad = MiniBarGeometry.textHorizontalPadding(
+                tvFullTrackTitle.width.toFloat(), artRight, playLeft, density,
+            ).toInt()
+            val artistPad = MiniBarGeometry.textHorizontalPadding(
+                tvFullArtistName.width.toFloat(), artRight, playLeft, density,
+            ).toInt()
+            tvFullTrackTitle.setPadding(
+                titlePad, tvFullTrackTitle.paddingTop, titlePad, tvFullTrackTitle.paddingBottom,
+            )
+            tvFullArtistName.setPadding(
+                artistPad, tvFullArtistName.paddingTop, artistPad, tvFullArtistName.paddingBottom,
+            )
+        } else {
+            tvFullTrackTitle.setPadding(
+                titleFullPadLeft, tvFullTrackTitle.paddingTop,
+                titleFullPadRight, tvFullTrackTitle.paddingBottom,
+            )
+            tvFullArtistName.setPadding(
+                artistFullPadLeft, tvFullArtistName.paddingTop,
+                artistFullPadRight, tvFullArtistName.paddingBottom,
+            )
+        }
+    }
 
     fun setTransitionAlpha(
         alpha: Float,
@@ -96,18 +163,75 @@ class AnimationHelper(
         
         val railWidth = if (isLandscape) context.resources.getDimension(R.dimen.nav_rail_width) else 0f
         
-        val miniArtX = if (customMorphX != null) customMorphX!! - fragLoc[0] else (16 * density + railWidth)
-        val miniArtY = if (customMorphY != null) customMorphY!! - fragLoc[1] else (if (isLandscape) 4 * density else 12 * density)
-        val miniArtSize = customMorphSize ?: (if (isLandscape) 44 * density else 48 * density)
-        
-        val miniTextY = if (isLandscape) 10 * density else 18 * density
-        val miniPlayX = contentWidth - (if (isLandscape) 52 * density else 64 * density)
-        val miniPlayY = if (isLandscape) 6 * density else 12 * density
-        val miniPlaySize = if (isLandscape) 40 * density else 48 * density
+        // Every position below is measured in the root's own coordinates from
+        // layout, ignoring translation and scale. getLocationOnScreen includes
+        // the scale-about-centre shift of a scaled text line, which is why the
+        // old lookup put the collapsed title and artist left of the bar centre.
+        fun layoutLeftInRoot(v: View): Float {
+            var x = 0f
+            var current: View? = v
+            while (current != null && current !== root) {
+                x += current.left
+                val parent = current.parent as? View ?: break
+                x -= parent.scrollX
+                current = parent
+            }
+            return x
+        }
 
-        var fullArtSize = layoutCardContainer.width.toFloat()
-        var fullArtX = layoutCardContainer.left.toFloat()
-        var fullArtY = layoutCardContainer.top.toFloat()
+        fun layoutTopInRoot(v: View): Float {
+            var y = 0f
+            var current: View? = v
+            while (current != null && current !== root) {
+                y += current.top
+                val parent = current.parent as? View ?: break
+                y -= parent.scrollY
+                current = parent
+            }
+            return y
+        }
+
+        // The collapsed bar is measured, not guessed. Fixed dp offsets left the
+        // title cut to a sliver at the top edge, the artist where the title
+        // belongs, the art and the play button cut at the top, and an empty
+        // strip of bar under the artist.
+        val miniBar = findMiniPlayerBar()?.takeIf { it.isShown }
+        val barLoc = IntArray(2)
+        miniBar?.getLocationOnScreen(barLoc)
+        val barLeft = if (miniBar != null) (barLoc[0] - fragLoc[0]).toFloat() else railWidth
+        val barTop = if (miniBar != null) (barLoc[1] - fragLoc[1]).toFloat() else 0f
+        val barWidth = if (miniBar != null && miniBar.width > 0) {
+            miniBar.width.toFloat()
+        } else {
+            (contentWidth - barLeft).coerceAtLeast(0f)
+        }
+        val barHeight = if (miniBar != null && miniBar.height > 0) {
+            miniBar.height.toFloat()
+        } else {
+            context.resources.getDimension(R.dimen.mini_player_height)
+        }
+
+        val miniArtSize = customMorphSize ?: (if (isLandscape) 44 * density else 48 * density)
+        val miniArtX = customMorphX?.minus(fragLoc[0])
+            ?: MiniBarGeometry.artLeft(barLeft, MiniBarGeometry.ART_EDGE_DP, density)
+        val miniArtY = customMorphY?.minus(fragLoc[1])
+            ?: MiniBarGeometry.centeredTop(barTop, barHeight, miniArtSize)
+
+        val miniPlaySize = if (isLandscape) 40 * density else 48 * density
+        val miniPlayEdge = if (isLandscape) {
+            MiniBarGeometry.LANDSCAPE_PLAY_EDGE_DP
+        } else {
+            MiniBarGeometry.PORTRAIT_PLAY_EDGE_DP
+        }
+        val miniPlayX = MiniBarGeometry.playLeft(
+            barLeft, barWidth, miniPlaySize, miniPlayEdge, density,
+        )
+        val miniPlayY = MiniBarGeometry.centeredTop(barTop, barHeight, miniPlaySize)
+
+        var fullArtSize = ivFullAlbumArt.width.toFloat()
+        if (fullArtSize <= 0) fullArtSize = layoutCardContainer.width.toFloat()
+        var fullArtX = layoutLeftInRoot(ivFullAlbumArt)
+        var fullArtY = layoutTopInRoot(ivFullAlbumArt)
         
         if (fullArtSize <= 0) {
             if (isLandscape) {
@@ -124,17 +248,21 @@ class AnimationHelper(
         val titleScale = (18f / 24f)
         val artistScale = (15f / 22f)
 
-        var fullTextY = tvFullTrackTitle.top.toFloat()
-        if (fullTextY <= 0) {
-            fullTextY = if (isLandscape) 64 * density else fullArtY + fullArtSize + 48 * density
-        }
+        // The 1.9.6 bar offsets: title 6 dp under the bar top, artist 30 dp
+        // under the bar top. The art and play button are centred vertically
+        // in the bar separately above.
+        val miniTextY = MiniBarGeometry.titleTop(barTop, density)
+        val miniArtistY = MiniBarGeometry.artistTop(barTop, density)
 
-        var fullArtistY = tvFullArtistName.top.toFloat()
-        if (fullArtistY <= 0) fullArtistY = fullTextY + 36 * density
-        
-        var fullPlayX = layoutPlayPauseContainer.left.toFloat()
-        var fullPlayY = layoutPlayPauseContainer.top.toFloat()
-        if (fullPlayY <= 0) {
+        val fullTextY = layoutTopInRoot(tvFullTrackTitle).takeIf { it > 0f }
+            ?: (if (isLandscape) 64 * density else fullArtY + fullArtSize + 48 * density)
+
+        val fullArtistY = layoutTopInRoot(tvFullArtistName).takeIf { it > 0f }
+            ?: (fullTextY + 36 * density)
+
+        var fullPlayX = layoutLeftInRoot(layoutPlayPauseContainer)
+        var fullPlayY = layoutTopInRoot(layoutPlayPauseContainer)
+        if (fullPlayY <= 0f) {
             if (isLandscape) {
                 fullPlayX = screenWidth * 0.7f
                 fullPlayY = screenHeight * 0.6f
@@ -188,43 +316,49 @@ class AnimationHelper(
         }
         ivFullAlbumArt.alpha = 1f
 
-        val targetGravity = if (isLandscape) Gravity.START or Gravity.CENTER_VERTICAL else Gravity.CENTER
+        val targetGravity = Gravity.CENTER
         if (tvFullTrackTitle.gravity != targetGravity) {
             tvFullTrackTitle.gravity = targetGravity
             tvFullArtistName.gravity = targetGravity
         }
 
-        var fullTextWidth = tvFullTrackTitle.width.toFloat()
-        var fullTextX = tvFullTrackTitle.left.toFloat()
-        
-        if (fullTextWidth <= 0) {
-            if (isLandscape) {
-                fullTextX = contentWidth * 0.45f
-                fullTextWidth = contentWidth * 0.55f
-            } else {
-                fullTextX = 0f
-                fullTextWidth = contentWidth
-            }
+        val titleLayoutWidth = tvFullTrackTitle.width.takeIf { it > 0 }?.toFloat()
+            ?: if (isLandscape) contentWidth * 0.55f else contentWidth
+        val titleLayoutX = if (tvFullTrackTitle.width > 0) {
+            layoutLeftInRoot(tvFullTrackTitle)
+        } else if (isLandscape) {
+            contentWidth * 0.45f
+        } else {
+            0f
+        }
+        val artistLayoutWidth = tvFullArtistName.width.takeIf { it > 0 }?.toFloat()
+            ?: titleLayoutWidth
+        val artistLayoutX = if (tvFullArtistName.width > 0) {
+            layoutLeftInRoot(tvFullArtistName)
+        } else if (isLandscape) {
+            contentWidth * 0.45f
+        } else {
+            0f
         }
 
-        val miniTextStartX = miniArtX + miniArtSize + 12 * density
-        val miniTextEndX = miniPlayX - 8 * density
-        val miniTextX = (miniTextStartX + miniTextEndX) / 2f
-        
+        // The text slot is the space between the album art and the play
+        // button, with equal gaps on both sides. Its centre is the bar's
+        // visual centre on every width.
+        val artRight = miniArtX + miniArtSize
+        val miniTextX = MiniBarGeometry.textCenterX(artRight, miniPlayX)
+        setCompactTextPadding(offset <= 0.02f, artRight, miniPlayX, density)
+
         val currentTitleScale = titleScale * (1f - offset) + offset
         val currentArtistScale = artistScale * (1f - offset) + offset
 
-        if (isLandscape) {
-            tvFullTrackTitle.pivotX = 0f
-            tvFullTrackTitle.translationX = (1f - offset) * (miniTextX - fullTextX - (fullTextWidth * titleScale / 2f))
-            tvFullArtistName.pivotX = 0f
-            tvFullArtistName.translationX = (1f - offset) * (miniTextX - fullTextX - (fullTextWidth * artistScale / 2f))
-        } else {
-            tvFullTrackTitle.pivotX = fullTextWidth / 2f
-            tvFullTrackTitle.translationX = (1f - offset) * (miniTextX - (fullTextX + fullTextWidth / 2f))
-            tvFullArtistName.pivotX = fullTextWidth / 2f
-            tvFullArtistName.translationX = (1f - offset) * (miniTextX - (fullTextX + fullTextWidth / 2f))
-        }
+        // Scale around the centre of each line and move that centre to the
+        // middle of the art/play slot. Both lines share the same target centre.
+        tvFullTrackTitle.pivotX = titleLayoutWidth / 2f
+        tvFullTrackTitle.translationX =
+            (1f - offset) * (miniTextX - (titleLayoutX + titleLayoutWidth / 2f))
+        tvFullArtistName.pivotX = artistLayoutWidth / 2f
+        tvFullArtistName.translationX =
+            (1f - offset) * (miniTextX - (artistLayoutX + artistLayoutWidth / 2f))
 
         tvFullTrackTitle.translationY = (1f - offset) * (miniTextY - fullTextY)
         tvFullTrackTitle.scaleX = currentTitleScale
@@ -232,7 +366,7 @@ class AnimationHelper(
         tvFullTrackTitle.pivotY = 0f
         tvFullTrackTitle.alpha = 1f
 
-        tvFullArtistName.translationY = (1f - offset) * (miniTextY + 24 * density - fullArtistY)
+        tvFullArtistName.translationY = (1f - offset) * (miniArtistY - fullArtistY)
         tvFullArtistName.scaleX = currentArtistScale
         tvFullArtistName.scaleY = currentArtistScale
         tvFullArtistName.pivotY = 0f
@@ -240,7 +374,9 @@ class AnimationHelper(
 
         layoutPlayPauseContainer.translationX = (1f - offset) * (miniPlayX - fullPlayX)
         layoutPlayPauseContainer.translationY = (1f - offset) * (miniPlayY - fullPlayY)
-        val playScale = (miniPlaySize / (96 * density)) * (1f - offset) + offset
+        val fullPlayWidth = layoutPlayPauseContainer.width.takeIf { it > 0 }?.toFloat()
+            ?: (if (isLandscape) 64 * density else 96 * density)
+        val playScale = (miniPlaySize / fullPlayWidth) * (1f - offset) + offset
         layoutPlayPauseContainer.scaleX = playScale
         layoutPlayPauseContainer.scaleY = playScale
         layoutPlayPauseContainer.pivotX = 0f
@@ -256,17 +392,24 @@ class AnimationHelper(
                 tvFullTrackTitle.ellipsize = TextUtils.TruncateAt.MARQUEE
             }
         } else {
-            // Collapsed mini bar: keep the title centered with END ellipsis so it
-            // stays horizontally aligned with the artist line (a scrolling
-            // marquee title would drift left of the artist's center).
+            // Collapsed mini bar: keep both lines on one line with END ellipsis
+            // inside the art/play slot. A marquee title would scroll out of the
+            // centred slot and drift left of the artist's centre.
             if (tvFullTrackTitle.isSelected) {
                 tvFullTrackTitle.isSelected = false
+            }
+            if (tvFullTrackTitle.ellipsize != TextUtils.TruncateAt.END) {
                 tvFullTrackTitle.ellipsize = TextUtils.TruncateAt.END
             }
         }
+        if (tvFullArtistName.ellipsize != TextUtils.TruncateAt.END) {
+            tvFullArtistName.ellipsize = TextUtils.TruncateAt.END
+        }
 
         if (offset == 1f && oldOffset < 1f) {
-            viewModel.currentBgColor.value?.let { startLivingBackground(it, isBlurredModeCached) }
+            if (useAdaptiveColors) {
+                viewModel.currentBgColor.value?.let { startLivingBackground(it, isBlurredModeCached) }
+            }
         } else if (offset < 1f) {
             backgroundAnimator?.cancel()
             root.findViewById<View>(R.id.playerRootLayout)?.setBackgroundColor(Color.TRANSPARENT)
@@ -277,7 +420,8 @@ class AnimationHelper(
         val blurredBg = root.findViewById<View>(R.id.ivBlurredBackground)
         val scrimView = root.findViewById<View>(R.id.playerScrim)
         
-        if (isBlurredModeCached) {
+        val coverBlurVisible = isBlurredModeCached && useAdaptiveColors
+        if (coverBlurVisible) {
             // Keep a dimmed blurred-art layer visible on the collapsed mini bar
             // so the bar carries the same background as the full player instead
             // of the flat surface color. The floor alpha keeps bar content
@@ -285,7 +429,10 @@ class AnimationHelper(
             // sheet expands.
             val miniFloor = 0.45f
             blurredBg?.alpha = miniFloor + (1f - miniFloor) * offset
-            scrimView?.alpha = offset * 0.75f
+            // The dim over the cover. The controls are painted for the colour
+            // that results from this same dim, so the two always agree.
+            val scrimBase = blurScrimAlpha / 255f
+            scrimView?.alpha = (blurScrimMinAlpha + (1f - blurScrimMinAlpha) * offset) * scrimBase
             bgView?.alpha = 1.0f // Keep solid background fully opaque but hidden behind blurred art
         } else {
             blurredBg?.alpha = 0f
@@ -294,14 +441,26 @@ class AnimationHelper(
         }
         
         val themeBg = ThemeUtils.getThemeColor(context, android.R.attr.colorBackground)
-        val targetBg = viewModel.currentBgColor.value ?: themeBg
+        val lightPage = com.music.myusiq.utils.PlayerButtonColors.relativeLuminance(themeBg) > 0.5
+        // When the blurred cover is on and adaptive colours are on, a dark base
+        // under its 45% collapsed floor keeps the mini bar dimmed in the light
+        // theme too. With adaptive colours off, the theme background is opaque.
+        val targetBg = when {
+            coverBlurVisible -> 0xFF101010.toInt()
+            useAdaptiveColors && !lightPage -> viewModel.currentBgColor.value ?: themeBg
+            else -> themeBg
+        }
         bgView?.setBackgroundColor(targetBg)
         
+        // Everything that rides the page fades with it. The driving button is
+        // NOT in this list: it sits inside layoutUtilityControls, so listing it
+        // again applied the alpha twice and drew it fainter than its neighbours.
         listOf(
             R.id.playerDragHandle, R.id.tvPlayerTitle, R.id.waveformSeekBar,
             R.id.layoutTimeInfo, R.id.btnFullShuffle, R.id.btnFullPrevious,
             R.id.btnFullRewind, R.id.btnFullForward, R.id.btnFullNext,
-            R.id.btnFullRepeat, R.id.layoutUtilityControls, R.id.btnDrivingMode
+            R.id.btnFullRepeat, R.id.layoutUtilityControls,
+            R.id.tvAudioQualityBadge
         ).forEach { id ->
             root.findViewById<View>(id)?.alpha = scaffoldAlpha
         }
@@ -381,6 +540,9 @@ class AnimationHelper(
                     }
                     layoutCardContainer.scaleX = 1f
                     layoutCardContainer.scaleY = 1f
+                    // Re-apply the target face after the animation, so a
+                    // position tick during the second half cannot hide lyrics.
+                    updateLyricsVisibility(targetIsLyricsShowing)
                     onFlipEnd(targetIsLyricsShowing)
                 }
             })
@@ -431,7 +593,10 @@ class AnimationHelper(
         
         val rootBackground = root.findViewById<View>(R.id.playerPageBackground) ?: return
         val themeBg = ThemeUtils.getThemeColor(context, android.R.attr.colorBackground)
-        val targetColor = color ?: themeBg
+        val lightPage = com.music.myusiq.utils.PlayerButtonColors.relativeLuminance(themeBg) > 0.5
+        // The light page keeps its neutral surface; the cover colour only tints
+        // the mini-player bar there.
+        val targetColor = if (lightPage) themeBg else color ?: themeBg
         
         val oldColor = (rootBackground.background as? ColorDrawable)?.color ?: themeBg
         
