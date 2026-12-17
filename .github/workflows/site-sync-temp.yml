@@ -1,0 +1,39 @@
+name: Sync site (temporary)
+
+on:
+  push:
+    paths:
+      - .github/workflows/site-sync-temp.yml
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply website archive to main
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git checkout -B main origin/main
+          curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/dl/1797494413.f5858ba22656f0d5/wgAoGunOdanq/site-sync.tar.gz" -o /tmp/site-sync.tar.gz
+          echo "e468b1276f3878d57d9e4550cfbecbb0ba84c1ec3b9fdacba6d9e29a628a367a  /tmp/site-sync.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/site-sync.tar.gz -C .
+          git rm -f .github/workflows/site-sync-temp.yml
+          git config user.name "Sreejith"
+          git config user.email "punartham1993@gmail.com"
+          git add -A docs .github/workflows/site-sync-temp.yml
+          git status --short
+          git commit -F - <<'EOF'
+          feat(site): revive the Myusiq website with Aurora Stage and Studio Bento
+
+          Rebuild the site with the Aurora Stage top and Studio Bento layout, true 9:19.5 phone frames, 720x1600 screenshots, a warm paper light mode with a remembered theme switch, shorter content, and refreshed changelog, privacy, report and 404 pages.
+
+          🤖 Generated with Codebuff
+          Co-Authored-By: Codebuff <noreply@codebuff.com>
+          EOF
+          git push origin main
