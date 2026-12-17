@@ -84,17 +84,60 @@ class ThemeRefreshContractTest {
     }
 
     @Test
-    fun `open bottom sheets take the live theme and rerun chip colours`() {
+    fun `open bottom sheets are rebuilt with the live theme and rerun chip colours`() {
         assertTrue(applier.contains("fun applySheetWindowTheme(activity: Activity, fragment: BottomSheetDialogFragment)"))
-        assertTrue(applier.contains("window.context?.theme?.setTo(activity.theme)"))
+        assertFalse(
+            "copying the activity theme onto the old dialog window keeps old labels on the new sheet",
+            applier.contains("window.context?.theme?.setTo(activity.theme)"),
+        )
         assertTrue(applier.contains("design_bottom_sheet"))
         assertTrue(applier.contains("window.setDimAmount(SystemBarIcons.dimAmountFor(sheetColor))"))
         assertTrue(applier.contains("applySystemBarIcons(window, sheetColor)"))
+        assertTrue(applier.contains("rebuildFragmentView(manager, fragment)"))
         assertTrue(applier.contains("if (fragment is ThemeRefreshable) fragment.refreshTheme()"))
         assertTrue(sleepSheet.contains("ThemeRefreshable"))
         assertTrue(sleepSheet.contains("ThemeApplier.applySheetWindowTheme"))
         assertTrue(sleepSheet.contains("PlayerButtonColors.contentOn(accent)"))
         assertTrue(sleepSheet.contains("activity ?: requireContext()"))
+        assertTrue(sleepSheet.contains("androidx.appcompat.R.attr.colorPrimary"))
+        assertFalse("platform colorPrimary can be unresolved and leave no chip colour", sleepSheet.contains("android.R.attr.colorPrimary"))
+        assertTrue(sleepSheet.contains("chip.isChecked = isActive"))
+    }
+
+    @Test
+    fun `pages and dialogs destroy and rebuild their view in two transactions`() {
+        assertTrue(applier.contains("private fun rebuildFragmentView(manager: FragmentManager, fragment: Fragment)"))
+        assertTrue(applier.contains("rebuildFragmentView(fragmentManager, target)"))
+        val helperStart = applier.indexOf("private fun rebuildFragmentView")
+        val helperEnd = applier.indexOf("private fun refreshDialogs", helperStart)
+        assertTrue(helperStart > 0 && helperEnd > helperStart)
+        val helper = applier.substring(helperStart, helperEnd)
+        assertTrue(helper.contains("manager.beginTransaction()\n            .detach(fragment)\n            .commitNowAllowingStateLoss()"))
+        assertTrue(helper.contains("manager.beginTransaction()\n                .attach(fragment)\n                .commitNowAllowingStateLoss()"))
+        assertFalse(
+            "detach and attach in one transaction keep the old view",
+            Regex("beginTransaction\\(\\)\\s*\\.detach\\(fragment\\)\\s*\\.attach\\(fragment\\)").containsMatchIn(applier),
+        )
+    }
+
+    @Test
+    fun `night resources are synced before the theme style is applied`() {
+        val start = applier.indexOf("fun applyPaletteNow(")
+        val sync = applier.indexOf("syncNightConfiguration(activity, systemUiMode)", start)
+        val style = applier.indexOf("manager.applyColorStyle(activity, style)", start)
+        assertTrue(start > 0 && sync > start && style > sync)
+        assertTrue(applier.contains("ThemeNightPolicy.nightBits(mode, systemMode)"))
+        assertTrue(applier.contains("ThemeNightPolicy.withNightBits(current.uiMode, desired)"))
+        assertTrue(main.contains("ThemeApplier.applyPaletteNow(this, style, font, newConfig.uiMode)"))
+    }
+
+    @Test
+    fun `main applies the final theme after super onCreate before the first layout`() {
+        val superAt = main.indexOf("super.onCreate(savedInstanceState)")
+        val palette = main.indexOf("ThemeApplier.applyPaletteNow(this, cachedStyle, cachedFont)")
+        val content = main.indexOf("setContentView(R.layout.activity_main)")
+        assertTrue(superAt > 0 && palette > superAt && content > palette)
+        assertTrue(applier.contains("DynamicColors.applyToActivityIfAvailable(activity)"))
     }
 
     @Test

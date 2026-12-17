@@ -35,13 +35,15 @@ class ThemeModeTest {
 
     @Test
     fun `the phone colours are used unless a palette is chosen`() {
-        val text = file(main).readText()
-        val calls = Regex("DynamicColors\\.applyToActivityIfAvailable").findAll(text).count()
+        val applier = file("app/src/main/java/com/music/myusiq/ui/ThemeApplier.kt").readText()
+        val calls = Regex("DynamicColors\\.applyToActivityIfAvailable").findAll(applier).count()
         assertEquals(1, calls)
-        val at = text.indexOf("DynamicColors.applyToActivityIfAvailable")
-        val before = text.substring(0, at)
-        val guard = before.lastIndexOf("if (cachedStyle == \"system_colors\")")
+        val at = applier.indexOf("DynamicColors.applyToActivityIfAvailable")
+        val before = applier.substring(0, at)
+        val guard = before.lastIndexOf("if (style == \"system_colors\")")
         assertTrue("the phone colours must stay behind the default palette", guard > 0)
+        val mainText = file(main).readText()
+        assertTrue(mainText.contains("ThemeApplier.applyPaletteNow(this, cachedStyle, cachedFont)"))
     }
 
     /** The colour items of the light or the dark Theme_Myusiq, from the real file. */

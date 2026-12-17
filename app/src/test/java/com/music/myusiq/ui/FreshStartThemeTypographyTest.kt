@@ -48,12 +48,17 @@ class FreshStartThemeTypographyTest {
     @Test
     fun `main applies phone colours and typography before the first layout`() {
         val main = source("app/src/main/java/com/music/myusiq/ui/MainActivity.kt")
-        val dynamic = main.indexOf("DynamicColors.applyToActivityIfAvailable(this)")
+        val applier = source("app/src/main/java/com/music/myusiq/ui/ThemeApplier.kt")
+        val superAt = main.indexOf("super.onCreate(savedInstanceState)")
+        val palette = main.indexOf("ThemeApplier.applyPaletteNow(this, cachedStyle, cachedFont)")
         val content = main.indexOf("setContentView(R.layout.activity_main)")
-        val typography = main.indexOf("themeSettingsManager.applyTypography(this, cachedFont)", dynamic)
-        assertTrue("main must apply DynamicColors", dynamic > 0)
-        assertTrue("main must apply typography after DynamicColors", typography > dynamic)
-        assertTrue("main must apply colours and typography before setContentView", content > typography)
+        assertTrue("main must apply the final theme after super.onCreate", superAt > 0 && palette > superAt)
+        assertTrue("main must apply colours and typography before setContentView", content > palette)
+        val dynamic = applier.indexOf("DynamicColors.applyToActivityIfAvailable(activity)")
+        val style = applier.indexOf("manager.applyColorStyle(activity, style)")
+        val typography = applier.indexOf("manager.applyTypography(activity, useCustomFont)", dynamic)
+        assertTrue("theme apply must apply DynamicColors", dynamic > style)
+        assertTrue("theme apply must apply typography after DynamicColors", typography > dynamic)
     }
 
     @Test

@@ -182,8 +182,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         val style = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this)
         val font = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this)
         // The Activity is not recreated for uiMode, so the new night colours are
-        // applied here and only the visible page is built again.
-        ThemeApplier.applyPaletteNow(this, style, font)
+        // synced here and every page, sheet and dialog is built again.
+        ThemeApplier.applyPaletteNow(this, style, font, newConfig.uiMode)
         applyThemeChrome()
         // Settings pages and subpages cannot always be detached/attached in
         // place. Recreate then, staying on the same page from saved state.
@@ -218,18 +218,12 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
         super.onCreate(savedInstanceState)
 
-        // All three choices take the phone's own Material colours, so the
-        // accent is the phone's accent in Light, Dark and System alike; the
-        // light and the dark theme give the light and the dark version of
-        // that palette. A chosen palette keeps its own colours.
-        if (cachedStyle == "system_colors") {
-            DynamicColors.applyToActivityIfAvailable(this)
-        }
-        // AppCompat can reset the Activity theme while it resolves the night
-        // mode during super.onCreate(), which drops the typography overlay.
-        // Apply the overlay again after the theme and Dynamic Colors are final
-        // and before any view is inflated.
-        themeSettingsManager.applyTypography(this, cachedFont)
+        // AppCompat can reset the Activity theme and the night resources while
+        // it resolves the mode during super.onCreate(). Apply the complete
+        // theme again (palette, phone colours, typography, window background
+        // and bars) after that and before the first view is inflated, so the
+        // first draw after start or recreate never shows stale colours.
+        ThemeApplier.applyPaletteNow(this, cachedStyle, cachedFont)
 
         themeSettingsManager = ThemeSettingsManager(this)
         themeManager = ThemeManager(this)

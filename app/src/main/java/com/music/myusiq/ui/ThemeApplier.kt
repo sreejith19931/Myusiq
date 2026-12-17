@@ -2,6 +2,7 @@ package com.music.myusiq.ui
 
 import android.app.Activity
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +19,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.shape.MaterialShapeDrawable
+import com.music.myusiq.utils.MyusiqPrefs
 import com.music.myusiq.utils.SystemBarIcons
 import com.music.myusiq.utils.ThemeUtils
 
@@ -29,7 +31,8 @@ import com.music.myusiq.utils.ThemeUtils
  * repainted, and every page with a view is built again so its widgets take the
  * new colours. Hidden pages in the back stack are built again too, so Back
  * never shows the old theme. The player keeps its view and repaints its own
- * controls, and open dialog fragments are built again.
+ * controls, and open dialog fragments are built again with a new dialog context
+ * so their windows and labels take the new theme too.
  *
  * If a page cannot be rebuilt in place, the Activity is rebuilt as before:
  * a wrong screen is worse than a short rebuild.
@@ -42,8 +45,14 @@ interface ThemeRefreshable {
 object ThemeApplier {
 
     /** Puts [styleKey] on the running Activity and repaints the window. */
-    fun applyPaletteNow(activity: Activity, styleKey: String, useCustomFont: Boolean) {
+    fun applyPaletteNow(
+        activity: Activity,
+        styleKey: String,
+        useCustomFont: Boolean,
+        systemUiMode: Int? = null,
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
+        syncNightConfiguration(activity, systemUiMode)
         val manager = ThemeSettingsManager(activity)
         val style = ThemeSettingsManager.normalizeColorStyle(styleKey)
         manager.applyColorStyle(activity, style)
@@ -62,6 +71,25 @@ object ThemeApplier {
         applySystemBarIcons(activity.window, pageSurface)
     }
 
+    /**
+     * Makes the Activity resources configuration carry the night bits of the
+     * active mode before a theme style is resolved. In System mode this takes
+     * the phone's new uiMode, so a system Light/Dark switch resolves the new
+     * day or night resources instead of the stale ones.
+     */
+    private fun syncNightConfiguration(activity: Activity, systemUiMode: Int?) {
+        val resources = activity.resources ?: return
+        val mode = MyusiqPrefs.cachedThemeMode(activity)
+        val systemMode = systemUiMode
+            ?: activity.applicationContext.resources.configuration.uiMode
+        val desired = ThemeNightPolicy.nightBits(mode, systemMode)
+        val current = resources.configuration
+        if (!ThemeNightPolicy.needsUpdate(current.uiMode, desired)) return
+        val updated = Configuration(current)
+        updated.uiMode = ThemeNightPolicy.withNightBits(current.uiMode, desired)
+        runCatching { resources.updateConfiguration(updated, resources.displayMetrics) }
+    }
+
     /** Sets status and navigation bar icons from the surface actually on screen. */
     fun applySystemBarIcons(window: Window?, surfaceColor: Int) {
         if (window == null) return
@@ -72,9 +100,14 @@ object ThemeApplier {
     }
 
     /**
-     * Copies the live Activity theme to an open bottom sheet window, tints
-     * the sheet from the current palette, sets its bar icons from the sheet
-     * surface and sets a dim that matches that surface.
+     * Tints an open bottom sheet window from the live Activity palette, sets
+     * its bar icons from the sheet surface and sets a dim that matches that
+     * surface.
+     *
+     * Dialog fragments are built again with a new dialog context that inherits
+     * the live Activity theme, so the sheet labels and widgets already resolve
+     * the new colours. The old code copied the Activity theme onto the old
+     * dialog window, which kept the old white labels on the new light sheet.
      */
     fun applySheetWindowTheme(activity: Activity, fragment: BottomSheetDialogFragment) {
         val dialog = fragment.dialog ?: return
@@ -82,7 +115,6 @@ object ThemeApplier {
         val sheetColor = ThemeUtils.getThemeColor(
             activity, com.google.android.material.R.attr.colorSurfaceContainerLow,
         )
-        runCatching { window.context?.theme?.setTo(activity.theme) }
         window.setDimAmount(SystemBarIcons.dimAmountFor(sheetColor))
         applySystemBarIcons(window, sheetColor)
         val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
@@ -119,16 +151,14 @@ object ThemeApplier {
         for (target in targets) {
             val snapshot = captureScroll(target.view)
             try {
-                fragmentManager.beginTransaction()
-                    .detach(target)
-                    .attach(target)
-                    .commitNowAllowingStateLoss()
+                rebuildFragmentView(fragmentManager, target)
                 refreshed = true
             } catch (_: Exception) {
                 failed = true
                 continue
             }
             restoreScroll(target, snapshot)
+            if (target is ThemeRefreshable) target.refreshTheme()
         }
         // The player keeps its view and playback state; it repaints its own
         // controls and static views from the live theme.
@@ -148,42 +178,65 @@ object ThemeApplier {
         return refreshed
     }
 
+    /**
+     * Destroys the fragment view in one transaction and builds it again in a
+     * second one. FragmentManager runs a detach and an attach in the same
+     * transaction as one state move: the expected state does not change, so
+     * the old view is kept and the page never takes the new theme. Two
+     * commits force onDestroyView and then onCreateView, and for a
+     * DialogFragment they create a new dialog from the live Activity theme.
+     */
+    private fun rebuildFragmentView(manager: FragmentManager, fragment: Fragment) {
+        manager.beginTransaction()
+            .detach(fragment)
+            .commitNowAllowingStateLoss()
+        try {
+            manager.beginTransaction()
+                .attach(fragment)
+                .commitNowAllowingStateLoss()
+        } catch (error: Exception) {
+            // Leave the fragment attached before the recreate fallback runs.
+            runCatching {
+                manager.beginTransaction()
+                    .attach(fragment)
+                    .commitNowAllowingStateLoss()
+            }
+            throw error
+        }
+    }
+
     /** Rebuilds open dialog fragments, including dialogs owned by a page. */
     private fun refreshDialogs(rootManager: FragmentManager): Boolean {
         var refreshed = false
         val pending = ArrayDeque<FragmentManager>()
         pending.add(rootManager)
         val visited = HashSet<Fragment>()
+        val dialogs = ArrayList<Pair<FragmentManager, DialogFragment>>()
         while (pending.isNotEmpty()) {
             val manager = pending.removeFirst()
-            for (fragment in manager.fragments) {
+            for (fragment in manager.fragments.toList()) {
                 if (!visited.add(fragment)) continue
                 if (fragment is DialogFragment && !fragment.isRemoving &&
                     (fragment.view != null || fragment.dialog?.isShowing == true)
                 ) {
-                    try {
-                        val sheet = fragment as? BottomSheetDialogFragment
-                        val dialogActivity = fragment.activity
-                        // Update the window theme before the view is built again,
-                        // so the new sheet takes the live palette and chip colours.
-                        if (sheet != null && dialogActivity != null) {
-                            applySheetWindowTheme(dialogActivity, sheet)
-                        }
-                        manager.beginTransaction()
-                            .detach(fragment)
-                            .attach(fragment)
-                            .commitNowAllowingStateLoss()
-                        if (sheet != null && dialogActivity != null) {
-                            applySheetWindowTheme(dialogActivity, sheet)
-                        }
-                        if (fragment is ThemeRefreshable) fragment.refreshTheme()
-                        refreshed = true
-                    } catch (_: Exception) {
-                        // A dialog that is already closing is left alone.
-                    }
+                    dialogs.add(manager to fragment)
                 }
                 val child = fragment.childFragmentManager
                 if (child.fragments.isNotEmpty()) pending.add(child)
+            }
+        }
+        for ((manager, fragment) in dialogs) {
+            try {
+                rebuildFragmentView(manager, fragment)
+                val sheet = fragment as? BottomSheetDialogFragment
+                val dialogActivity = fragment.activity
+                if (sheet != null && dialogActivity != null) {
+                    applySheetWindowTheme(dialogActivity, sheet)
+                }
+                if (fragment is ThemeRefreshable) fragment.refreshTheme()
+                refreshed = true
+            } catch (_: Exception) {
+                // A dialog that is already closing is left alone.
             }
         }
         return refreshed

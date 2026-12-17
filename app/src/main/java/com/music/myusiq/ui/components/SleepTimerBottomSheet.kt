@@ -162,7 +162,7 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
     }
 
     override fun refreshTheme() {
-        if (!isAdded) return
+        if (!isAdded || view == null) return
         val host = activity ?: return
         ThemeApplier.applySheetWindowTheme(host, this)
         if (::chips.isInitialized) {
@@ -174,7 +174,8 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
 
     private fun updateChipStates(activeMinutes: Int, vibrantColor: Int?) {
         val context = themedContext()
-        val accent = vibrantColor ?: ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
+        val accent = (vibrantColor
+            ?: ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)) or OPAQUE
         val onAccent = PlayerButtonColors.contentOn(accent)
         val defaultStroke = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOutlineVariant, Color.GRAY)
         val defaultText = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
@@ -182,18 +183,17 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
         chips.forEachIndexed { index, chip ->
             val minutes = (index + 1) * 15
             val isActive = minutes == activeMinutes
+            chip.isChecked = isActive
             if (isActive) {
                 chip.chipBackgroundColor = ColorStateList.valueOf(accent)
                 chip.chipStrokeColor = ColorStateList.valueOf(accent)
                 chip.setTextColor(onAccent)
                 chip.chipIconTint = ColorStateList.valueOf(onAccent)
-                chip.isChecked = true
             } else {
                 chip.chipBackgroundColor = ColorStateList.valueOf(Color.TRANSPARENT)
                 chip.chipStrokeColor = ColorStateList.valueOf(defaultStroke)
                 chip.setTextColor(defaultText)
                 chip.chipIconTint = ColorStateList.valueOf(defaultText)
-                chip.isChecked = false
             }
         }
         btnTurnOffTimer.setTextColor(accent)
@@ -203,7 +203,8 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
 
     private fun updateStopAfterTrackUI(isActive: Boolean) {
         val context = themedContext()
-        val accent = viewModel.currentVibrantColor.value ?: ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
+        val accent = (viewModel.currentVibrantColor.value
+            ?: ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)) or OPAQUE
         val color = if (isActive) accent
                     else MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
         btnStopAfterTrack.setTextColor(color)
@@ -213,7 +214,8 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
 
     private fun updateStopAfterQueueUI(isActive: Boolean) {
         val context = themedContext()
-        val accent = viewModel.currentVibrantColor.value ?: ThemeUtils.getThemeColor(context, android.R.attr.colorPrimary)
+        val accent = (viewModel.currentVibrantColor.value
+            ?: ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)) or OPAQUE
         val color = if (isActive) accent
                     else MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
         btnStopAfterQueue.setTextColor(color)
@@ -228,6 +230,7 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
 
     companion object {
         const val TAG = "SleepTimerBottomSheet"
+        private const val OPAQUE = 0xFF000000.toInt()
         fun newInstance() = SleepTimerBottomSheet()
     }
 }
