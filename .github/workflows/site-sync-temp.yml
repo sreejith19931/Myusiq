@@ -23,10 +23,9 @@ jobs:
           curl -fsSL --retry 5 --retry-delay 5 "https://tmpfiles.org/dl/1797494413.f5858ba22656f0d5/wgAoGunOdanq/site-sync.tar.gz" -o /tmp/site-sync.tar.gz
           echo "e468b1276f3878d57d9e4550cfbecbb0ba84c1ec3b9fdacba6d9e29a628a367a  /tmp/site-sync.tar.gz" | sha256sum -c -
           tar -xzf /tmp/site-sync.tar.gz -C .
-          git rm -f .github/workflows/site-sync-temp.yml
           git config user.name "Sreejith"
           git config user.email "punartham1993@gmail.com"
-          git add -A docs .github/workflows/site-sync-temp.yml
+          git add -A docs
           git status --short
           git commit -F - <<'EOF'
           feat(site): revive the Myusiq website with Aurora Stage and Studio Bento
