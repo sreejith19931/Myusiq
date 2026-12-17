@@ -4,7 +4,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
-import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -30,15 +29,17 @@ class BalanceMonoProcessor(
     private var buffer: ByteBuffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
     private var outputBuffer: ByteBuffer = buffer
     private var format: AudioFormat = AudioFormat.NOT_SET
+    private var processingSupported = false
+    private var failed = false
 
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
+        // Never throw for an unusual PCM format: pass it through untouched so
+        // one effect cannot fail the audio sink.
         val encoding = inputAudioFormat.encoding
-        if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) {
-            throw UnhandledAudioFormatException(inputAudioFormat)
-        }
-        if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0) {
-            throw UnhandledAudioFormatException(inputAudioFormat)
-        }
+        processingSupported = (encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT) &&
+            inputAudioFormat.sampleRate > 0 &&
+            inputAudioFormat.channelCount in 1..32
+        failed = false
         format = inputAudioFormat
         return inputAudioFormat
     }
@@ -47,58 +48,75 @@ class BalanceMonoProcessor(
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val activeFormat = format
-        val config = configProvider()
-        val canProcess = activeFormat != AudioFormat.NOT_SET &&
-            BalanceMonoMath.isActive(config.balance, config.mono) &&
-            activeFormat.channelCount >= 2
-        if (!canProcess) {
+        if (failed || !processingSupported || activeFormat == AudioFormat.NOT_SET) {
             copyThrough(inputBuffer)
             return
         }
+        val start = inputBuffer.position()
+        try {
+            val config = if (PlaybackAudioChain.isBypassed()) null else configProvider()
+            if (config == null ||
+                !BalanceMonoMath.isActive(config.balance, config.mono) ||
+                activeFormat.channelCount < 2
+            ) {
+                copyThrough(inputBuffer)
+                return
+            }
+            val channels = activeFormat.channelCount
+            val bytesPerFrame = activeFormat.bytesPerFrame
+            if (bytesPerFrame <= 0) {
+                copyThrough(inputBuffer)
+                return
+            }
+            val remainingBytes = inputBuffer.remaining()
+            val frames = remainingBytes / bytesPerFrame
+            if (frames == 0) {
+                copyThrough(inputBuffer)
+                return
+            }
 
-        val channels = activeFormat.channelCount
-        val bytesPerFrame = activeFormat.bytesPerFrame
-        val remainingBytes = inputBuffer.remaining()
-        val frames = remainingBytes / bytesPerFrame
-        if (frames == 0) {
+            val out = ensureCapacity(remainingBytes)
+            if (activeFormat.encoding == C.ENCODING_PCM_FLOAT) {
+                val inF = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+                val frame = FloatArray(channels)
+                for (f in 0 until frames) {
+                    inF.get(frame)
+                    val (l, r) = BalanceMonoMath.processStereo(frame[0], frame[1], config!!.balance, config.mono)
+                    frame[0] = l
+                    frame[1] = r
+                    for (ch in 0 until channels) out.putFloat(frame[ch])
+                }
+            } else {
+                val inS = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
+                val frame = ShortArray(channels)
+                for (f in 0 until frames) {
+                    inS.get(frame)
+                    val (l, r) = BalanceMonoMath.processStereo(
+                        frame[0] / 32768f,
+                        frame[1] / 32768f,
+                        config!!.balance,
+                        config.mono,
+                    )
+                    frame[0] = (l * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
+                    frame[1] = (r * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
+                    for (ch in 0 until channels) out.putShort(frame[ch])
+                }
+            }
+            // Consume the whole input; any incomplete trailing frame is copied untouched.
+            inputBuffer.position(start + frames * bytesPerFrame)
+            while (inputBuffer.hasRemaining()) {
+                out.put(inputBuffer.get())
+            }
+            out.flip()
+            outputBuffer = out
+        } catch (t: Throwable) {
+            // Never fail playback because of this effect: disable it for the
+            // session and pass the input through unchanged.
+            failed = true
+            resetStreamState()
+            inputBuffer.position(start)
             copyThrough(inputBuffer)
-            return
         }
-
-        val out = ensureCapacity(remainingBytes)
-        if (activeFormat.encoding == C.ENCODING_PCM_FLOAT) {
-            val inF = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
-            val frame = FloatArray(channels)
-            for (f in 0 until frames) {
-                inF.get(frame)
-                val (l, r) = BalanceMonoMath.processStereo(frame[0], frame[1], config.balance, config.mono)
-                frame[0] = l
-                frame[1] = r
-                for (ch in 0 until channels) out.putFloat(frame[ch])
-            }
-        } else {
-            val inS = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
-            val frame = ShortArray(channels)
-            for (f in 0 until frames) {
-                inS.get(frame)
-                val (l, r) = BalanceMonoMath.processStereo(
-                    frame[0] / 32768f,
-                    frame[1] / 32768f,
-                    config.balance,
-                    config.mono,
-                )
-                frame[0] = (l * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
-                frame[1] = (r * 32768f).roundToInt().coerceIn(-32768, 32767).toShort()
-                for (ch in 0 until channels) out.putShort(frame[ch])
-            }
-        }
-        // Consume the whole input; any incomplete trailing frame is copied untouched.
-        inputBuffer.position(inputBuffer.position() + frames * bytesPerFrame)
-        while (inputBuffer.hasRemaining()) {
-            out.put(inputBuffer.get())
-        }
-        out.flip()
-        outputBuffer = out
     }
 
     override fun queueEndOfStream() {
@@ -118,6 +136,8 @@ class BalanceMonoProcessor(
     override fun reset() {
         resetStreamState()
         format = AudioFormat.NOT_SET
+        processingSupported = false
+        failed = false
     }
 
     private fun copyThrough(inputBuffer: ByteBuffer) {

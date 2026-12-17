@@ -191,6 +191,8 @@ class PlaybackService : MediaLibraryService() {
     var isUpdatingMetadataInPlace = false
     private var lastBluetoothConnectionTime: Long = 0L
     private var consecutiveErrorCount = 0
+    private var audioRetryUsedForItem = false
+    private var stablePlaybackJob: Job? = null
     private var lastHistoryPrune = 0L
 
     /** The delayed stop after the last track of the queue. */
@@ -811,6 +813,8 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         activeInstance = WeakReference(this)
         Log.d("PlaybackService", "onCreate started")
+        // A fresh service session tries the custom effects again.
+        PlaybackAudioChain.restore()
 
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
@@ -1809,6 +1813,7 @@ class PlaybackService : MediaLibraryService() {
                 
                 isFadingForStopAfterTrack = false
                 isFadingOutForGapless = false
+                audioRetryUsedForItem = false
                 
                 if ((stopAfterCurrentTrack || sleepStopAtNextTransition) &&
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
@@ -1911,7 +1916,10 @@ class PlaybackService : MediaLibraryService() {
                     endOfQueueJob?.cancel()
                 }
                 if (playbackState == Player.STATE_READY) {
-                    consecutiveErrorCount = 0
+                    // Do not clear the failure run here: a track that reaches
+                    // READY and then fails in the audio sink would otherwise
+                    // reset the counter on every skip and loop forever.
+                    // The run clears only after stable playback below.
                     // A restored track can report 0:00 before the buffer is
                     // ready. Apply the saved place once, when it is.
                     if (pendingStartPositionMs > 0L) {
@@ -1930,12 +1938,22 @@ class PlaybackService : MediaLibraryService() {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (exoPlayer !== player) return
                 if (isPlaying) {
-                    consecutiveErrorCount = 0
                     startPlaybackMonitoring()
+                    // Clear the failure run only after the track has played
+                    // steadily for a while, not the moment it starts.
+                    stablePlaybackJob?.cancel()
+                    stablePlaybackJob = serviceScope.launch {
+                        delay(PlaybackErrorPolicy.STABLE_PLAYBACK_MS.milliseconds)
+                        if (exoPlayer === player && player.isPlaying) {
+                            consecutiveErrorCount = 0
+                            audioRetryUsedForItem = false
+                        }
+                    }
                 }
                 Log.d("PlaybackService", "onIsPlayingChanged: $isPlaying")
                 updateWidgets() 
                 if (!isPlaying) {
+                    stablePlaybackJob?.cancel()
                     savePlaybackState()
                     playbackMonitorJob?.cancel()
                 }
@@ -1966,8 +1984,9 @@ class PlaybackService : MediaLibraryService() {
             override fun onPlayerError(error: PlaybackException) {
                 if (exoPlayer !== player) return
                 Log.e("PlaybackService", "Player error code: ${error.errorCode}", error)
-                consecutiveErrorCount++
-                val reason = when (error.errorCode) {
+                stablePlaybackJob?.cancel()
+                val errorCode = error.errorCode
+                val reason = when (errorCode) {
                     PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> getString(R.string.playback_err_not_found)
                     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> getString(R.string.playback_err_network)
@@ -1978,9 +1997,35 @@ class PlaybackService : MediaLibraryService() {
 
                 serviceScope.launch {
                     withContext(Dispatchers.Main) {
+                        if (exoPlayer !== player) return@withContext
+                        // An audio sink error while effects are on is most
+                        // likely a processor problem. Retry the same track
+                        // once with the effects bypassed instead of skipping
+                        // it; only a second failure takes the skip/stop rule.
+                        if (PlaybackErrorPolicy.shouldRetryWithoutEffects(
+                                errorCode = errorCode,
+                                hasActiveEffects = PlaybackAudioChain.hasActiveEffects(),
+                                alreadyRetried = audioRetryUsedForItem,
+                            )
+                        ) {
+                            audioRetryUsedForItem = true
+                            PlaybackAudioChain.bypass()
+                            Log.w("PlaybackService", "Retrying current track with audio effects bypassed after error $errorCode")
+                            player.prepare()
+                            player.play()
+                            return@withContext
+                        }
+                        if (audioRetryUsedForItem) {
+                            // The retry without effects also failed, so the
+                            // effects were not the cause. Turn them back on for
+                            // the next track.
+                            PlaybackAudioChain.restore()
+                            audioRetryUsedForItem = false
+                        }
+                        consecutiveErrorCount++
                         // A corrupt file takes the same rule as any other
                         // error: skip it, and stop only after three failures.
-                        when (PlaybackErrorPolicy.actionFor(error.errorCode, consecutiveErrorCount, player.hasNextMediaItem())) {
+                        when (PlaybackErrorPolicy.actionFor(errorCode, consecutiveErrorCount, player.hasNextMediaItem())) {
                             PlaybackErrorPolicy.Action.SKIP -> {
                                 // One bad file must not stop the queue: move on
                                 // and say why, in a short message.

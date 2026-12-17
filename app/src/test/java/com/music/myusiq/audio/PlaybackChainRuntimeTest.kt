@@ -40,6 +40,7 @@ class PlaybackChainRuntimeTest {
     }
 
     private fun resetStores() {
+        PlaybackAudioChain.restore()
         val fake = FakePrefsContext()
         val ctx = fake.context
         BalanceMonoStore.attach(ctx)
@@ -201,6 +202,111 @@ class PlaybackChainRuntimeTest {
         val bluetooth = peakFor(2)
         assertTrue("wired $wired must be quieter than speaker $speaker", wired < speaker * 3 / 4)
         assertTrue("bluetooth $bluetooth must be louder than speaker $speaker", bluetooth > speaker * 5 / 4)
+    }
+
+    @Test
+    fun `unsupported PCM encodings pass through without throwing`() {
+        val format24 = AudioFormat(48000, 2, C.ENCODING_PCM_24BIT)
+        val eq = ParametricEqProcessor {
+            ParametricEqStore.Snapshot(true, listOf(ParametricEqStore.Band(1000.0, 6.0, 1.4)), 0.0, 1L)
+        }
+        val bm = BalanceMonoProcessor { BalanceMonoConfig(0f, true) }
+        assertEquals(format24, eq.configure(format24))
+        assertEquals(format24, bm.configure(format24))
+        val bytes = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
+        val inEq = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { flip() }
+        eq.queueInput(inEq)
+        val outEq = ByteArray(eq.output.remaining())
+        eq.output.get(outEq)
+        assertTrue(bytes.contentEquals(outEq))
+        val inBm = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes).apply { flip() }
+        bm.queueInput(inBm)
+        val outBm = ByteArray(bm.output.remaining())
+        bm.output.get(outBm)
+        assertTrue(bytes.contentEquals(outBm))
+    }
+
+    @Test
+    fun `very low sample rates pass through without throwing`() {
+        val low = AudioFormat(2, 2, C.ENCODING_PCM_16BIT)
+        val eq = ParametricEqProcessor {
+            ParametricEqStore.Snapshot(true, listOf(ParametricEqStore.Band(1000.0, 6.0, 1.4)), 0.0, 1L)
+        }
+        assertEquals(low, eq.configure(low))
+        eq.queueInput(shortBuffer(1000, 3000))
+        val out = eq.output.asShortBuffer()
+        assertEquals(1000.toShort(), out.get())
+        assertEquals(3000.toShort(), out.get())
+    }
+
+    @Test
+    fun `a throwing config provider falls back to pass-through`() {
+        val eq = ParametricEqProcessor { throw IllegalStateException("bad config") }
+        eq.configure(format)
+        eq.queueInput(shortBuffer(1000, 3000))
+        val eqOut = eq.output.asShortBuffer()
+        assertEquals(1000.toShort(), eqOut.get())
+        assertEquals(3000.toShort(), eqOut.get())
+        // Stays pass-through on later buffers.
+        eq.queueInput(shortBuffer(400, 200))
+        val eqOut2 = eq.output.asShortBuffer()
+        assertEquals(400.toShort(), eqOut2.get())
+        assertEquals(200.toShort(), eqOut2.get())
+
+        val bm = BalanceMonoProcessor { throw IllegalStateException("bad config") }
+        bm.configure(format)
+        bm.queueInput(shortBuffer(1000, 3000))
+        val bmOut = bm.output.asShortBuffer()
+        assertEquals(1000.toShort(), bmOut.get())
+        assertEquals(3000.toShort(), bmOut.get())
+    }
+
+    @Test
+    fun `bad band values are sanitized and never throw`() {
+        val eq = ParametricEqProcessor {
+            ParametricEqStore.Snapshot(
+                enabled = true,
+                bands = listOf(ParametricEqStore.Band(Double.NaN, Double.POSITIVE_INFINITY, Double.NaN)),
+                preampDb = Double.NaN,
+                version = 1L,
+            )
+        }
+        val floatFormat = AudioFormat(48000, 2, C.ENCODING_PCM_FLOAT)
+        eq.configure(floatFormat)
+        val buf = ByteBuffer.allocateDirect(8).order(ByteOrder.nativeOrder())
+        buf.putFloat(0.5f)
+        buf.putFloat(-0.5f)
+        buf.flip()
+        eq.queueInput(buf)
+        val out = eq.output.asFloatBuffer()
+        val l = out.get()
+        val r = out.get()
+        assertTrue("left $l must be finite", l.isFinite())
+        assertTrue("right $r must be finite", r.isFinite())
+    }
+
+    @Test
+    fun `bypass makes the whole chain pass audio through`() {
+        val fake = FakePrefsContext()
+        val ctx = fake.context
+        BalanceMonoStore.attach(ctx)
+        BalanceMonoStore.setMono(ctx, true)
+        ParametricEqStore.attach(ctx)
+        ParametricEqStore.selectRoute(ctx, 0)
+        ParametricEqStore.setEnabled(ctx, true)
+        ParametricEqStore.setPreamp(ctx, 0.0)
+        val pipeline = newPipeline()
+        pipeline.configure(format)
+        pipeline.flush(StreamMetadata.DEFAULT)
+        try {
+            assertTrue(PlaybackAudioChain.hasActiveEffects())
+            PlaybackAudioChain.bypass()
+            assertTrue(!PlaybackAudioChain.hasActiveEffects())
+            pipeline.queueInput(shortBuffer(1000, 3000))
+            assertEquals(listOf(1000, 3000), drain(pipeline).map { it.toInt() })
+        } finally {
+            PlaybackAudioChain.restore()
+        }
     }
 
     @Test

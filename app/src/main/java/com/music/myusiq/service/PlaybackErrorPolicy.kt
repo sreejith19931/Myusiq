@@ -19,6 +19,13 @@ object PlaybackErrorPolicy {
     /** How many tracks in a row may be skipped. */
     const val MAX_SKIPS = 3
 
+    /**
+     * How long a track must play before the run of failures is cleared. A
+     * track that reaches READY and then fails in the audio sink must not reset
+     * the counter, or a broken effect would skip through the whole queue.
+     */
+    const val STABLE_PLAYBACK_MS = 5_000L
+
     enum class Action { SKIP, STOP }
 
     /**
@@ -38,6 +45,32 @@ object PlaybackErrorPolicy {
         consecutiveFailures: Int,
         hasNext: Boolean,
     ): Action = action(consecutiveFailures, hasNext)
+
+    /** True for errors raised by the audio sink (AudioTrack or its processors). */
+    fun isAudioSinkError(errorCode: Int): Boolean = when (errorCode) {
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_INIT_FAILED,
+        PlaybackException.ERROR_CODE_AUDIO_TRACK_OFFLOAD_WRITE_FAILED,
+        -> true
+        else -> false
+    }
+
+    /**
+     * True when the current track should be retried once with the custom
+     * effects bypassed before it is skipped. Only audio sink errors (and an
+     * unspecified renderer error, which is how a processor exception can
+     * surface) qualify; a corrupt file is skipped normally.
+     */
+    fun shouldRetryWithoutEffects(
+        errorCode: Int,
+        hasActiveEffects: Boolean,
+        alreadyRetried: Boolean,
+    ): Boolean = hasActiveEffects && !alreadyRetried &&
+        (isAudioSinkError(errorCode) || errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED)
+
+    /** True once a track has played long enough to count as a fresh start. */
+    fun shouldResetFailureCount(playedMs: Long): Boolean = playedMs >= STABLE_PLAYBACK_MS
 
     /** True for the error codes that mean the file itself is corrupt. */
     fun isCorruptFile(errorCode: Int): Boolean = when (errorCode) {

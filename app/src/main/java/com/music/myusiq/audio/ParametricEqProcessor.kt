@@ -4,7 +4,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessor.AudioFormat
-import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -39,6 +38,8 @@ class ParametricEqProcessor(
     private var buffer = ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder())
     private var outputBuffer: ByteBuffer = buffer
     private var format: AudioFormat = AudioFormat.NOT_SET
+    private var processingSupported = false
+    private var failed = false
 
     // Per-channel biquad state: [channel][band * 4 + x1/x2/y1/y2]
     private var channelStates: Array<DoubleArray> = emptyArray()
@@ -54,13 +55,13 @@ class ParametricEqProcessor(
     private var preampGain = 1.0
 
     override fun configure(inputAudioFormat: AudioFormat): AudioFormat {
+        // Never throw for an unusual PCM format: an unsupported format is
+        // passed through untouched so one effect cannot fail the audio sink.
         val encoding = inputAudioFormat.encoding
-        if (encoding != C.ENCODING_PCM_16BIT && encoding != C.ENCODING_PCM_FLOAT) {
-            throw UnhandledAudioFormatException(inputAudioFormat)
-        }
-        if (inputAudioFormat.sampleRate <= 0 || inputAudioFormat.channelCount <= 0) {
-            throw UnhandledAudioFormatException(inputAudioFormat)
-        }
+        processingSupported = (encoding == C.ENCODING_PCM_16BIT || encoding == C.ENCODING_PCM_FLOAT) &&
+            inputAudioFormat.sampleRate >= 4 &&
+            inputAudioFormat.channelCount in 1..32
+        failed = false
         format = inputAudioFormat
         return inputAudioFormat
     }
@@ -69,70 +70,83 @@ class ParametricEqProcessor(
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val activeFormat = format
-        val config = if (activeFormat != AudioFormat.NOT_SET) configProvider() else null
-        val canProcess = activeFormat != AudioFormat.NOT_SET &&
-            config != null &&
-            config.enabled &&
-            config.bands.isNotEmpty()
-        if (!canProcess) {
+        if (failed || !processingSupported || activeFormat == AudioFormat.NOT_SET) {
             copyThrough(inputBuffer)
             return
         }
-
-        val frameBytes = activeFormat.bytesPerFrame
-        val remainingBytes = inputBuffer.remaining()
-        val frames = remainingBytes / frameBytes
-        if (frames == 0) {
-            copyThrough(inputBuffer)
-            return
-        }
-
-        val liveConfig = config!!
-        ensureCoefficients(activeFormat.sampleRate, liveConfig)
-        ensureChannelStates(activeFormat.channelCount)
-
-        buffer = ensureCapacity(remainingBytes)
-
-        val channels = activeFormat.channelCount
-        val bandCount = bandB0.size
-        val isFloat = activeFormat.encoding == C.ENCODING_PCM_FLOAT
-
         val start = inputBuffer.position()
-        if (isFloat) {
-            val floatBuf = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
-            for (f in 0 until frames) {
-                for (ch in 0 until channels) {
-                    var x = floatBuf.get().toDouble()
-                    for (b in 0 until bandCount) {
-                        x = biquad(b, ch, x)
+        try {
+            val config = if (PlaybackAudioChain.isBypassed()) null else configProvider()
+            if (config == null || !config.enabled || config.bands.isEmpty()) {
+                copyThrough(inputBuffer)
+                return
+            }
+            val frameBytes = activeFormat.bytesPerFrame
+            if (frameBytes <= 0) {
+                copyThrough(inputBuffer)
+                return
+            }
+            val remainingBytes = inputBuffer.remaining()
+            val frames = remainingBytes / frameBytes
+            if (frames == 0) {
+                copyThrough(inputBuffer)
+                return
+            }
+
+            val liveConfig = config!!
+            ensureCoefficients(activeFormat.sampleRate, liveConfig)
+            ensureChannelStates(activeFormat.channelCount)
+
+            buffer = ensureCapacity(remainingBytes)
+
+            val channels = activeFormat.channelCount
+            val bandCount = bandB0.size
+            val isFloat = activeFormat.encoding == C.ENCODING_PCM_FLOAT
+
+            if (isFloat) {
+                val floatBuf = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asFloatBuffer()
+                for (f in 0 until frames) {
+                    for (ch in 0 until channels) {
+                        var x = floatBuf.get().toDouble()
+                        for (b in 0 until bandCount) {
+                            x = biquad(b, ch, x)
+                        }
+                        buffer.putFloat((x * preampGain).toFloat())
                     }
-                    buffer.putFloat((x * preampGain).toFloat())
+                }
+            } else {
+                val shortBuf = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
+                for (f in 0 until frames) {
+                    for (ch in 0 until channels) {
+                        var x = shortBuf.get().toDouble()
+                        for (b in 0 until bandCount) {
+                            x = biquad(b, ch, x)
+                        }
+                        val out = x * preampGain
+                        // Clamp to 16-bit range
+                        val clamped = if (out > 32767.0) 32767.0 else if (out < -32768.0) -32768.0 else out
+                        buffer.putShort(clamped.toInt().toShort())
+                    }
                 }
             }
-        } else {
-            val shortBuf = inputBuffer.duplicate().order(ByteOrder.nativeOrder()).asShortBuffer()
-            for (f in 0 until frames) {
-                for (ch in 0 until channels) {
-                    var x = shortBuf.get().toDouble()
-                    for (b in 0 until bandCount) {
-                        x = biquad(b, ch, x)
-                    }
-                    val out = x * preampGain
-                    // Clamp to 16-bit range
-                    val clamped = if (out > 32767.0) 32767.0 else if (out < -32768.0) -32768.0 else out
-                    buffer.putShort(clamped.toInt().toShort())
-                }
+
+            // Consume the whole input; any incomplete trailing frame is copied untouched.
+            inputBuffer.position(start + frames * frameBytes)
+            while (inputBuffer.hasRemaining()) {
+                buffer.put(inputBuffer.get())
             }
-        }
 
-        // Consume the whole input; any incomplete trailing frame is copied untouched.
-        inputBuffer.position(start + frames * frameBytes)
-        while (inputBuffer.hasRemaining()) {
-            buffer.put(inputBuffer.get())
+            buffer.flip()
+            outputBuffer = buffer
+        } catch (t: Throwable) {
+            // A bad band value or unexpected buffer must never fail playback:
+            // disable this processor for the rest of the session and pass the
+            // input through unchanged.
+            failed = true
+            resetStreamState()
+            inputBuffer.position(start)
+            copyThrough(inputBuffer)
         }
-
-        buffer.flip()
-        outputBuffer = buffer
     }
 
     /** Direct form 1 biquad, single sample. State layout: 4 doubles per band per channel. */
@@ -164,13 +178,18 @@ class ParametricEqProcessor(
         val n = bands.size
         bandB0 = DoubleArray(n); bandB1 = DoubleArray(n); bandB2 = DoubleArray(n)
         bandA1 = DoubleArray(n); bandA2 = DoubleArray(n)
+        val maxFreq = (sampleRate / 2.0 - 1.0).coerceAtLeast(1.0)
         for (i in 0 until n) {
             val b = bands[i]
-            // RBJ peaking EQ
-            val A = 10.0.pow(b.gainDb / 40.0)
-            val w0 = 2.0 * PI * b.freqHz.coerceIn(1.0, sampleRate / 2.0 - 1.0) / sampleRate
+            // RBJ peaking EQ; sanitize every value so a bad preset cannot
+            // produce NaN coefficients or an invalid frequency.
+            val freq = if (b.freqHz.isFinite()) b.freqHz.coerceIn(1.0, maxFreq) else 1000.0.coerceAtMost(maxFreq)
+            val gainDb = if (b.gainDb.isFinite()) b.gainDb else 0.0
+            val q = if (b.q.isFinite()) b.q.coerceAtLeast(0.05) else 0.707
+            val A = 10.0.pow(gainDb / 40.0)
+            val w0 = 2.0 * PI * freq / sampleRate
             val cw = cos(w0)
-            val alpha = sin(w0) / (2.0 * b.q.coerceAtLeast(0.05))
+            val alpha = sin(w0) / (2.0 * q)
             val a0 = 1.0 + alpha / A
             bandB0[i] = (1.0 + alpha * A) / a0
             bandB1[i] = (-2.0 * cw) / a0
@@ -184,7 +203,7 @@ class ParametricEqProcessor(
     }
 
     private fun preampGainFor(db: Double): Double =
-        if (db == 0.0) 1.0 else 10.0.pow(db / 20.0)
+        if (!db.isFinite() || db == 0.0) 1.0 else 10.0.pow(db.coerceIn(-60.0, 60.0) / 20.0)
 
     private fun copyThrough(inputBuffer: ByteBuffer) {
         buffer = ensureCapacity(inputBuffer.remaining())
@@ -223,6 +242,8 @@ class ParametricEqProcessor(
     override fun reset() {
         resetStreamState()
         format = AudioFormat.NOT_SET
+        processingSupported = false
+        failed = false
         coeffVersionSeen = -1L
         coeffSampleRate = -1
     }
