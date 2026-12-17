@@ -1,6 +1,7 @@
 package com.music.myusiq.data.platform
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -16,7 +17,11 @@ import com.music.myusiq.data.RawSong
 import com.music.myusiq.utils.FolderPreferences
 import com.music.myusiq.utils.PathNormalizer
 import com.music.myusiq.utils.PlatformUtils
+import com.music.myusiq.utils.ScanDepth
+import com.music.myusiq.utils.SongIdentity
+import com.music.myusiq.utils.TagValues
 import com.music.myusiq.utils.YearParser
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -81,6 +86,9 @@ internal object ScanTitles {
 
 class AndroidMusicScanner(private val context: Context) : MusicScanner {
     private val folderPreferences = FolderPreferences(context)
+    private val extraTagStore by lazy {
+        runCatching { ExtraTagStore(File(context.cacheDir, "tag_extras_cache.txt")) }.getOrNull()
+    }
 
     companion object {
         /** Kept for existing callers; the cache itself lives in [ScannerCache]. */
@@ -91,7 +99,7 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
         private var partialScanNoticeShown = false
     }
 
-    override suspend fun scanAllSongs(): List<RawSong> = withContext(Dispatchers.IO) {
+    override suspend fun scanAllSongs(deep: Boolean): List<RawSong> = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val cached = ScannerCache.songs
         if (cached != null && (now - ScannerCache.lastScanTimestamp < ScannerCache.TTL_MS)) {
@@ -128,6 +136,10 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
         // getContentUri("external"), which is the same URI, so distinct()
         // always dropped it.
         val targetUri = MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        // Newer MediaStore builds index album artist, composer, track and disc;
+        // the query is optional because older builds reject unknown columns.
+        val storeExtras = runCatching { readStoreExtras(targetUri) }.getOrDefault(emptyMap())
+        var mediaStoreQueryFailed = false
         try {
             context.contentResolver.query(targetUri, projection.toTypedArray(), selection, null, sortOrder)?.use { cursor ->
                 val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
@@ -168,13 +180,17 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                     // artist with nothing beside them.
                     val title = ScanTitles.resolve(rawTitle, displayName, path)
 
-                    if (artist.isBlank() || artist.equals("<unknown>", ignoreCase = true)) {
-                        artist = "Unknown Artist"
-                    }
-                    if (album.isBlank() || album.equals("<unknown>", ignoreCase = true)) {
-                        album = "Unknown Album"
-                    }
+                    // Store an empty value, never a made-up name. A search for
+                    // "Unknown Artist" used to find every untagged track, and a
+                    // tag edited later looked different from the scan row. The
+                    // display layer labels an empty value with the right string.
+                    if (artist.equals("<unknown>", ignoreCase = true)) artist = ""
+                    if (album.equals("<unknown>", ignoreCase = true)) album = ""
 
+                    val fallback = ExtraTagReader.readCached(
+                        path, size, File(path).lastModified(), artist, genre, extraTagStore,
+                    )
+                    val extra = storeExtras[id]
                     songs.add(
                         RawSong(
                             id = id,
@@ -188,11 +204,19 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                             dateAdded = dateAdded,
                             size = size,
                             year = year,
+                            albumArtist = extra?.albumArtist?.takeIf { it.isNotEmpty() }
+                                ?: fallback.albumArtist,
+                            extraArtists = fallback.extraArtists,
+                            extraGenres = fallback.extraGenres,
+                            trackNumber = extra?.trackNumber?.takeIf { it > 0 } ?: fallback.trackNumber,
+                            discNumber = extra?.discNumber?.takeIf { it > 0 } ?: fallback.discNumber,
+                            composer = extra?.composer?.takeIf { it.isNotEmpty() } ?: fallback.composer,
                         )
                     )
                 }
             }
         } catch (e: Exception) {
+            mediaStoreQueryFailed = true
             Log.e(TAG, "Error scanning songs via MediaStore URI $targetUri", e)
         }
 
@@ -259,20 +283,27 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                                     scannedPaths.add(normPath.lowercase())
                                     // Same id rule as PlaylistTrackResolver: hash the
                                     // normalised path so aliases match.
+                                    val tags = readFileTags(file)
                                     val songId = PathNormalizer.canonicalId(normPath)
-                                    val title = ScanTitles.resolve(null, file.name, normPath)
 
                                     val raw = RawSong(
                                         id = songId,
-                                        title = title,
-                                        artist = "Unknown Artist",
+                                        title = ScanTitles.resolve(tags.title, file.name, normPath),
+                                        artist = tags.artist,
                                         path = normPath,
-                                        duration = 0,
+                                        duration = tags.durationMs,
                                         albumId = 0L,
-                                        album = "Unknown Album",
-                                        genre = "",
+                                        album = tags.album,
+                                        genre = tags.genre,
                                         dateAdded = file.lastModified() / 1000,
-                                        size = file.length()
+                                        size = file.length(),
+                                        year = tags.year,
+                                        albumArtist = tags.albumArtist,
+                                        extraArtists = tags.extraArtists,
+                                        extraGenres = tags.extraGenres,
+                                        trackNumber = tags.trackNumber,
+                                        discNumber = tags.discNumber,
+                                        composer = tags.composer,
                                     )
                                     songs.add(raw)
                                 }
@@ -289,7 +320,9 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
         // Also scan any content URIs (SAF tree URIs) granted via OpenDocumentTree on custom AOSP/Axion ROMs
         val unreadableFolders = mutableSetOf<String>()
         try {
-            for (uriString in folderPreferences.getAllowedFolderUris()) {
+            // A document tree is a folder walk too, so it is part of the deep
+            // scan only.
+            for (uriString in if (deep) folderPreferences.getAllowedFolderUris() else emptySet()) {
                 if (uriString.startsWith("content://")) {
                     try {
                         val treeUri = uriString.toUri()
@@ -312,9 +345,178 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
             noticePartialScan(unreadableFolders.size)
         }
 
-        ScannerCache.songs = songs
+        // One row per file. MediaStore and the walk can report the same file,
+        // and a file can be listed twice under two media ids.
+        runCatching { extraTagStore?.save() }
+
+        // One row per file. MediaStore and the walk can report the same file,
+        // and a file can be listed twice under two media ids.
+        val unique = SongIdentity.dedupe(songs)
+        if (mediaStoreQueryFailed && unique.isEmpty()) {
+            // A failed provider/cursor query must not replace the library with
+            // an empty cached result. Keep the last good list and let the next
+            // refresh retry the query.
+            Log.w(TAG, "MediaStore query failed; keeping the previous library cache instead of caching an empty list")
+            return@withContext cached ?: unique
+        }
+        ScannerCache.songs = unique
         ScannerCache.lastScanTimestamp = System.currentTimeMillis()
-        songs
+        unique
+    }
+
+    /**
+     * Optional second MediaStore pass for the richer columns. Returns an empty
+     * map when this Android build does not have the columns.
+     */
+    private fun readStoreExtras(targetUri: android.net.Uri): Map<Long, ExtraTagFields> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyMap()
+        val out = HashMap<Long, ExtraTagFields>()
+        try {
+            val projection = arrayOf(
+                MediaStore.Audio.Media._ID,
+                MediaStore.Audio.AudioColumns.TRACK,
+                MediaStore.MediaColumns.ALBUM_ARTIST,
+                MediaStore.MediaColumns.COMPOSER,
+                MediaStore.MediaColumns.DISC_NUMBER,
+            )
+            val selection = "${MediaStore.Audio.Media.SIZE} > 0"
+            context.contentResolver.query(targetUri, projection, selection, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                val trackCol = cursor.getColumnIndex(MediaStore.Audio.AudioColumns.TRACK)
+                val albumArtistCol = cursor.getColumnIndex(MediaStore.MediaColumns.ALBUM_ARTIST)
+                val composerCol = cursor.getColumnIndex(MediaStore.MediaColumns.COMPOSER)
+                val discCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISC_NUMBER)
+                if (idCol < 0 || trackCol < 0 || albumArtistCol < 0 || composerCol < 0 || discCol < 0) {
+                    return emptyMap()
+                }
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(idCol)
+                    fun text(col: Int): String =
+                        if (col >= 0 && !cursor.isNull(col)) cursor.getString(col)?.trim().orEmpty() else ""
+                    fun number(col: Int): Int =
+                        if (col >= 0 && !cursor.isNull(col)) cursor.getInt(col) else 0
+                    out[id] = ExtraTagFields(
+                        albumArtist = text(albumArtistCol),
+                        composer = text(composerCol),
+                        trackNumber = number(trackCol).coerceAtLeast(0),
+                        discNumber = number(discCol).coerceAtLeast(0),
+                    )
+                }
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "MediaStore richer columns not available: ${e.message}")
+            return emptyMap()
+        }
+        return out
+    }
+
+    /** The tags of one audio file, read once and released at once. */
+    private data class FileTags(
+        val title: String? = null,
+        val artist: String = "",
+        val album: String = "",
+        val genre: String = "",
+        val durationMs: Int = 0,
+        val year: String? = null,
+        val albumArtist: String = "",
+        val extraArtists: String = "",
+        val extraGenres: String = "",
+        val trackNumber: Int = 0,
+        val discNumber: Int = 0,
+        val composer: String = "",
+    )
+
+    private fun readFileTags(file: File): FileTags {
+        if (!file.exists() || !file.canRead()) return FileTags()
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            fun meta(key: Int): String? = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
+            val artist = meta(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?: meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST).orEmpty()
+            val genre = meta(MediaMetadataRetriever.METADATA_KEY_GENRE).orEmpty()
+            val extra = ExtraTagReader.read(file, artist, genre)
+            FileTags(
+                title = meta(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = artist,
+                album = meta(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty(),
+                genre = genre,
+                durationMs = meta(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()?.toInt() ?: 0,
+                year = YearParser.parse(meta(MediaMetadataRetriever.METADATA_KEY_YEAR))?.toString(),
+                albumArtist = meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
+                    ?: extra.albumArtist,
+                extraArtists = extra.extraArtists,
+                extraGenres = extra.extraGenres,
+                trackNumber = TagValues.parseNumber(
+                    meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+                ).takeIf { it > 0 } ?: extra.trackNumber,
+                discNumber = TagValues.parseNumber(
+                    meta(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+                ).takeIf { it > 0 } ?: extra.discNumber,
+                composer = meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER) ?: extra.composer,
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot read the tags of ${file.name}: ${e.message}")
+            FileTags()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /** The tags of one document, read through its content URI. */
+    private fun readDocumentTags(uri: android.net.Uri): FileTags {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            fun meta(key: Int): String? = retriever.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
+            val artist = meta(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?: meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST).orEmpty()
+            FileTags(
+                title = meta(MediaMetadataRetriever.METADATA_KEY_TITLE),
+                artist = artist,
+                album = meta(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty(),
+                genre = meta(MediaMetadataRetriever.METADATA_KEY_GENRE).orEmpty(),
+                durationMs = meta(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull()?.toInt() ?: 0,
+                year = YearParser.parse(meta(MediaMetadataRetriever.METADATA_KEY_YEAR))?.toString(),
+                albumArtist = meta(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST).orEmpty(),
+                trackNumber = TagValues.parseNumber(
+                    meta(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+                ),
+                discNumber = TagValues.parseNumber(
+                    meta(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+                ),
+                composer = meta(MediaMetadataRetriever.METADATA_KEY_COMPOSER).orEmpty(),
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot read the tags of $uri: ${e.message}")
+            FileTags()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /** Walks a folder tree six levels deep and calls [onAudioFile] for each audio file. */
+    private fun walkAudioFiles(dir: File, depth: Int = 0, onAudioFile: (File) -> Unit) {
+        if (!ScanDepth.mayEnter(depth)) return
+        val entries = try {
+            dir.listFiles() ?: return
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot list ${dir.absolutePath}: ${e.message}")
+            return
+        }
+        for (entry in entries) {
+            val name = entry.name
+            if (name.startsWith(".") || name.equals("Android", ignoreCase = true)) continue
+            if (entry.isDirectory) {
+                walkAudioFiles(entry, depth + 1, onAudioFile)
+            } else if (entry.isFile && entry.length() > 0 &&
+                entry.extension.lowercase() in AUDIO_EXTENSIONS
+            ) {
+                onAudioFile(entry)
+            }
+        }
     }
 
     /** Tells the user once per process that some folders were skipped. */
@@ -339,8 +541,10 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
         dir: androidx.documentfile.provider.DocumentFile,
         songs: MutableList<RawSong>,
         scannedPaths: MutableSet<String>,
-        unreadableFolders: MutableSet<String>
+        unreadableFolders: MutableSet<String>,
+        depth: Int = 0,
     ) {
+        if (!ScanDepth.mayEnter(depth)) return
         val entries = try {
             dir.listFiles()
         } catch (e: Exception) {
@@ -353,7 +557,7 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
         for (file in entries) {
             try {
                 if (file.isDirectory) {
-                    scanDocFileRecursive(file, songs, scannedPaths, unreadableFolders)
+                    scanDocFileRecursive(file, songs, scannedPaths, unreadableFolders, depth + 1)
                     continue
                 }
                 if (!file.isFile) continue
@@ -376,18 +580,26 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
                     scannedPaths.add(normPath.lowercase())
                     // The path keeps its content:// scheme, and the id comes from
                     // the same canonical hash the playlist resolver uses.
+                    val tags = readDocumentTags(uri)
                     val songId = PathNormalizer.canonicalId(normPath)
                     val raw = RawSong(
                         id = songId,
-                        title = ScanTitles.resolve(null, name, normPath),
-                        artist = "Unknown Artist",
+                        title = ScanTitles.resolve(tags.title, name, normPath),
+                        artist = tags.artist,
                         path = normPath,
-                        duration = 0,
+                        duration = tags.durationMs,
                         albumId = 0L,
-                        album = "Unknown Album",
-                        genre = "",
+                        album = tags.album,
+                        genre = tags.genre,
                         dateAdded = file.lastModified() / 1000,
-                        size = length
+                        size = length,
+                        year = tags.year,
+                        albumArtist = tags.albumArtist,
+                        extraArtists = tags.extraArtists,
+                        extraGenres = tags.extraGenres,
+                        trackNumber = tags.trackNumber,
+                        discNumber = tags.discNumber,
+                        composer = tags.composer,
                     )
                     songs.add(raw)
                 }

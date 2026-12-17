@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 360 dp to 399 dp: 44 dp buttons and a 76 dp play button fit. -->
+    <dimen name="player_transport_button">44dp</dimen>
+    <dimen name="player_transport_icon">22dp</dimen>
+    <dimen name="player_transport_seek_icon">18dp</dimen>
+    <dimen name="player_play_button">76dp</dimen>
+    <dimen name="player_play_container">84dp</dimen>
+    <dimen name="player_play_icon">34dp</dimen>
+</resources>

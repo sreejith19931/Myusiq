@@ -17,8 +17,10 @@ import com.music.myusiq.data.dao.*
         MoodProfile::class,
         PlaylistProfile::class,
         com.music.myusiq.domain.models.CustomSmartPlaylist::class,
+        com.music.myusiq.domain.models.TrackRating::class,
+        com.music.myusiq.domain.models.TrackBookmark::class,
     ],
-    version = 19,
+    version = 22,
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -28,4 +30,6 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun searchHistoryDao(): SearchHistoryDao
     abstract fun moodDao(): MoodDao
     abstract fun customSmartPlaylistDao(): com.music.myusiq.data.dao.CustomSmartPlaylistDao
+    abstract fun trackRatingDao(): com.music.myusiq.data.dao.TrackRatingDao
+    abstract fun trackBookmarkDao(): com.music.myusiq.data.dao.TrackBookmarkDao
 }

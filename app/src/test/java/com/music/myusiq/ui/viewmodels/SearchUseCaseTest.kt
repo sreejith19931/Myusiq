@@ -69,4 +69,23 @@ class SearchUseCaseTest {
     fun `nothing matches a word the library does not hold`() {
         assertEquals(emptyList<Long>(), useCase.filterSongs(library, "zzzz").map { it.id })
     }
+
+    @Test
+    fun `richer tag fields are searched too`() {
+        val rich = song(
+            9, "Deep Cut", artist = "Main Artist", album = "Album", genre = "Rock",
+        ).copy(
+            albumArtist = "The Collective",
+            extraArtists = "Guest Singer",
+            extraGenres = "Jazz; Soul",
+            composer = "A Composer",
+        )
+        val list = library + rich
+        assertEquals(listOf(9L), useCase.filterSongs(list, "collective").map { it.id })
+        assertEquals(listOf(9L), useCase.filterSongs(list, "guest").map { it.id })
+        assertEquals(listOf(9L), useCase.filterSongs(list, "soul").map { it.id })
+        assertEquals(listOf(9L), useCase.filterSongs(list, "composer").map { it.id })
+        // Searches on the old fields still find the track and never pick it twice.
+        assertEquals(listOf(9L), useCase.filterSongs(list, "deep cut").map { it.id })
+    }
 }

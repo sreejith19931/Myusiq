@@ -22,10 +22,19 @@ data class BackupPayload(
     var playlistProfiles: List<BackupPlaylistProfile>? = null,
     var prefs: List<BackupPref>? = null,
     var folders: List<BackupPref>? = null,
+    /** Hardware equaliser profiles (music_player_equalizer_settings). Version 3. */
+    var eqPrefs: List<BackupPref>? = null,
+    /** Star ratings keyed by file path. Version 3, optional. */
+    var ratings: List<BackupRating>? = null,
+    /** Manual track bookmarks. Version 3, optional. */
+    var bookmarks: List<BackupBookmark>? = null,
+    /** Long-track resume spots (PlaybackPersistence). Version 3, optional. */
+    var resumePositions: List<BackupResumePosition>? = null,
 ) {
     companion object {
         const val FORMAT_NAME = "myusiq-backup"
-        const val FORMAT_VERSION = 2
+        /** 3 adds the hardware EQ file and track ratings; older files still read. */
+        const val FORMAT_VERSION = 3
 
         /** Backup written by 1.8.2 and older: no format tag, no version. */
         const val LEGACY_FORMAT_VERSION = 1
@@ -81,6 +90,12 @@ data class BackupOverride(
     var year: String? = null,
     var genre: String? = null,
     var hasManualArtwork: Boolean = false,
+    var albumArtist: String? = null,
+    var extraArtists: String? = null,
+    var extraGenres: String? = null,
+    var trackNumber: Int? = null,
+    var discNumber: Int? = null,
+    var composer: String? = null,
 )
 
 data class BackupLyrics(
@@ -96,6 +111,26 @@ data class BackupSmartPlaylist(
     var addedWithinDays: Int = 0,
     var limitCount: Int = 0,
     var sortMode: String? = null,
+    /** 0 = any rating; missing in older backups, which reads as 0. */
+    var minRating: Int = 0,
+)
+
+data class BackupRating(
+    var path: String? = null,
+    var rating: Int = 0,
+    var updatedAt: Long = 0L,
+)
+
+data class BackupBookmark(
+    var path: String? = null,
+    var positionMs: Long = 0L,
+    var label: String? = null,
+    var createdAt: Long = 0L,
+)
+
+data class BackupResumePosition(
+    var path: String? = null,
+    var positionMs: Long = 0L,
 )
 
 data class BackupMoodProfile(

@@ -24,4 +24,10 @@
     <string name="update_file_missing">अपडेट फ़ाइल गायब है</string>
     <string name="update_allow_unknown_sources">कृपया सेटिंग्स में Myusiq को ऐप्स इंस्टॉल करने की अनुमति दें</string>
     <string name="update_install_error">PackageInstaller शुरू करने में त्रुटि</string>
+
+    <string name="no_track_playing">कोई ट्रैक नहीं चल रहा</string>
+    <string name="default_artist">Myusiq</string>
+    <string name="unknown">अज्ञात</string>
+    <string name="track_number">ट्रैक %1$d</string>
+    <string name="now_playing">अभी चल रहा है</string>
 </resources>

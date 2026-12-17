@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Player guide: what audio focus does. -->
+    <string name="player_guide_audio_focus">Calls and other apps</string>
+    <string name="player_guide_audio_focus_desc">During a call, or when another app speaks, Myusiq lowers the music or pauses it. It resumes when the interruption ends, unless you paused it yourself.</string>
+
+    <!-- Empty library: the database recovery path. -->
+    <string name="empty_library_recovery_hint">A copy of the library database is kept when it cannot be opened.</string>
+    <string name="empty_library_recovery_button">Recover data</string>
+</resources>

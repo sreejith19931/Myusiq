@@ -58,7 +58,14 @@ object BackupCrypto {
         return try {
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
             cipher.init(Cipher.DECRYPT_MODE, key(password, salt), IvParameterSpec(iv))
-            cipher.doFinal(body)
+            val plain = cipher.doFinal(body)
+            // CBC padding is only 1 byte of check: a wrong key can pass it and
+            // return random bytes. A backup body is always a JSON object.
+            val text = String(plain, Charsets.UTF_8).trim()
+            if (!text.startsWith("{") || !text.endsWith("}")) throw WrongPasswordException()
+            plain
+        } catch (e: WrongPasswordException) {
+            throw e
         } catch (e: Exception) {
             throw WrongPasswordException()
         }
@@ -76,7 +83,12 @@ object BackupCrypto {
         return try {
             val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
             cipher.init(Cipher.DECRYPT_MODE, key(password, salt), IvParameterSpec(iv))
-            cipher.doFinal(body)
+            val plain = cipher.doFinal(body)
+            val text = String(plain, Charsets.UTF_8).trim()
+            if (!text.startsWith("{") || !text.endsWith("}")) throw WrongPasswordException()
+            plain
+        } catch (e: WrongPasswordException) {
+            throw e
         } catch (e: Exception) {
             throw WrongPasswordException()
         }

@@ -1,6 +1,7 @@
 package com.music.myusiq.service
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -19,6 +20,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 object EqualizerManager {
     private var equalizer: Equalizer? = null
     private var bassBoost: BassBoost? = null
@@ -60,7 +62,29 @@ object EqualizerManager {
     private val _loudnessGain = MutableStateFlow(0)
     val loudnessGain: StateFlow<Int> = _loudnessGain.asStateFlow()
 
-    private val storageIoScope = CoroutineScope(Dispatchers.IO + Job())
+    // One ordered IO lane for preference writes. Every write captures its
+    // profile before dispatch and uses commit() so a quick app kill cannot
+    // drop the last EQ change.
+    private val storageIoScope = CoroutineScope(Dispatchers.IO.limitedParallelism(1) + Job())
+    private val storageWriteLock = Any()
+
+    private fun persist(context: Context, block: SharedPreferences.Editor.() -> Unit) {
+        val appContext = context.applicationContext
+        storageIoScope.launch {
+            synchronized(storageWriteLock) {
+                try {
+                    val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val editor = prefs.edit()
+                    editor.block()
+                    if (!editor.commit()) {
+                        Log.w("EqualizerManager", "EQ preference commit failed")
+                    }
+                } catch (e: Exception) {
+                    Log.e("EqualizerManager", "Could not save EQ preference", e)
+                }
+            }
+        }
+    }
 
     val TEN_BAND_FREQUENCIES = intArrayOf(31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
     private val currentLoaded10BandGains = ShortArray(10)
@@ -76,6 +100,7 @@ object EqualizerManager {
         "Custom"       to shortArrayOf(0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
     )
 
+    @Synchronized
     fun initEqualizer(context: Context, audioSessionId: Int) {
         if (audioSessionId <= 0) return
 
@@ -318,22 +343,17 @@ object EqualizerManager {
         }
     }
 
-    private fun saveEqualizerEnabledState(context: Context, isEnabled: Boolean) {
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putBoolean("eq_enabled_prof_$currentActiveProfile", isEnabled)
-            }
-        }
+    private fun saveEqualizerEnabledState(context: Context, isEnabled: Boolean, profile: Int = currentActiveProfile) {
+        persist(context) { putBoolean("eq_enabled_prof_$profile", isEnabled) }
     }
 
     fun setBassBoostStrength(context: Context, strength: Short) {
+        val profile = currentActiveProfile
         _bassBoostStrength.value = strength
 
         if (strength > 0 && !_isEqualizerEnabled.value) {
             _isEqualizerEnabled.value = true
-            saveEqualizerEnabledState(context, true)
+            saveEqualizerEnabledState(context, true, profile)
         }
 
         val isEnabled = _isEqualizerEnabled.value
@@ -356,21 +376,18 @@ object EqualizerManager {
         applyTo(bassBoost)
         applyTo(bassBoostSecondary)
 
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putInt("eq_prof_${currentActiveProfile}_bass_boost", strength.toInt())
-            }
+        persist(context) {
+            putInt("eq_prof_${profile}_bass_boost", strength.toInt())
         }
     }
 
     fun setVirtualizerStrength(context: Context, strength: Short) {
+        val profile = currentActiveProfile
         _virtualizerStrength.value = strength
 
         if (strength > 0 && !_isEqualizerEnabled.value) {
             _isEqualizerEnabled.value = true
-            saveEqualizerEnabledState(context, true)
+            saveEqualizerEnabledState(context, true, profile)
         }
 
         val isEnabled = _isEqualizerEnabled.value
@@ -397,20 +414,17 @@ object EqualizerManager {
         applyTo(virtualizer)
         applyTo(virtualizerSecondary)
 
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putInt("eq_prof_${currentActiveProfile}_virtualizer", strength.toInt())
-            }
+        persist(context) {
+            putInt("eq_prof_${profile}_virtualizer", strength.toInt())
         }
     }
 
     fun setPresetReverb(context: Context, preset: Short) {
+        val profile = currentActiveProfile
         _presetReverbPreset.value = preset
         if (preset > 0 && !_isEqualizerEnabled.value) {
             _isEqualizerEnabled.value = true
-            saveEqualizerEnabledState(context, true)
+            saveEqualizerEnabledState(context, true, profile)
         }
 
         val isEnabled = _isEqualizerEnabled.value && preset > 0
@@ -428,20 +442,17 @@ object EqualizerManager {
             Log.e("EqualizerManager", "Error setting PresetReverb", e)
         }
 
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putInt("eq_prof_${currentActiveProfile}_reverb", preset.toInt())
-            }
+        persist(context) {
+            putInt("eq_prof_${profile}_reverb", preset.toInt())
         }
     }
 
     fun setLoudnessGain(context: Context, gainmB: Int) {
+        val profile = currentActiveProfile
         _loudnessGain.value = gainmB
         if (gainmB > 0 && !_isEqualizerEnabled.value) {
             _isEqualizerEnabled.value = true
-            saveEqualizerEnabledState(context, true)
+            saveEqualizerEnabledState(context, true, profile)
         }
 
         val isEnabled = _isEqualizerEnabled.value && gainmB > 0
@@ -459,12 +470,8 @@ object EqualizerManager {
             Log.e("EqualizerManager", "Error setting LoudnessEnhancer gain", e)
         }
 
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putInt("eq_prof_${currentActiveProfile}_loudness", gainmB)
-            }
+        persist(context) {
+            putInt("eq_prof_${profile}_loudness", gainmB)
         }
     }
 
@@ -543,17 +550,26 @@ object EqualizerManager {
         return PROFILE_SPEAKER
     }
 
+    @Synchronized
     fun handleAudioDeviceRouting(context: Context, audioManager: android.media.AudioManager) {
         val detectedProfile = detectActiveAudioProfile(audioManager)
         _activeHardwareRoute.value = detectedProfile
         if (currentActiveProfile != detectedProfile) {
             switchProfile(context, detectedProfile)
             Log.d("EqualizerManager", "Auto-switched EQ profile to $detectedProfile")
+        } else {
+            // Same route as before: still make sure the parametric store is
+            // pointing at it (it may have started on the speaker profile).
+            com.music.myusiq.audio.ParametricEqStore.selectRoute(context.applicationContext, detectedProfile)
         }
     }
 
+    @Synchronized
     fun switchProfile(context: Context, profileIndex: Int) {
         currentActiveProfile = profileIndex
+        // The parametric EQ keeps one profile per route too, so the device
+        // selector switches both equalisers together.
+        com.music.myusiq.audio.ParametricEqStore.selectRoute(context.applicationContext, profileIndex)
         loadProfileSettings(context.applicationContext, profileIndex)
     }
 
@@ -588,12 +604,9 @@ object EqualizerManager {
         )
 
         if (saveState) {
-            val appContext = context.applicationContext
-            storageIoScope.launch {
-                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                prefs.edit(commit = false) {
-                    putString("eq_prof_${currentActiveProfile}_active_preset", presetName)
-                }
+            val profile = currentActiveProfile
+            persist(context) {
+                putString("eq_prof_${profile}_active_preset", presetName)
             }
         }
         return true
@@ -605,6 +618,7 @@ object EqualizerManager {
     }
 
     fun toggleEqualizer(context: Context, isEnabled: Boolean) {
+        val profile = currentActiveProfile
         _isEqualizerEnabled.value = isEnabled
         try {
             if (!isEnabled) {
@@ -644,7 +658,7 @@ object EqualizerManager {
             Log.e("EqualizerManager", "Error toggling equalizer", e)
         }
 
-        saveEqualizerEnabledState(context, isEnabled)
+        saveEqualizerEnabledState(context, isEnabled, profile)
     }
 
     fun getNumberOfBands(): Short = 10.toShort()
@@ -670,12 +684,13 @@ object EqualizerManager {
     fun setBandLevel(context: Context, band: Short, level: Short) {
         val bIndex = band.toInt()
         if (bIndex !in 0 until 10) return
+        val profile = currentActiveProfile
 
         currentLoaded10BandGains[bIndex] = level
 
         if (!_isEqualizerEnabled.value) {
             _isEqualizerEnabled.value = true
-            saveEqualizerEnabledState(context, true)
+            saveEqualizerEnabledState(context, true, profile)
         }
 
         equalizer?.let {
@@ -687,26 +702,19 @@ object EqualizerManager {
             apply10BandLevelsToEqualizer(it, currentLoaded10BandGains)
         }
 
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putInt("eq_prof_${currentActiveProfile}_custom_band_$bIndex", level.toInt())
-                putString("eq_prof_${currentActiveProfile}_active_preset", "Custom")
-            }
+        persist(context) {
+            putInt("eq_prof_${profile}_custom_band_$bIndex", level.toInt())
+            putString("eq_prof_${profile}_active_preset", "Custom")
         }
     }
 
     fun saveCustomPresetSelection(context: Context, profileIndex: Int) {
-        val appContext = context.applicationContext
-        storageIoScope.launch {
-            val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            prefs.edit(commit = false) {
-                putString("eq_prof_${profileIndex}_active_preset", "Custom")
-            }
+        persist(context) {
+            putString("eq_prof_${profileIndex}_active_preset", "Custom")
         }
     }
 
+    @Synchronized
     fun release() {
         runCatching { equalizer?.enabled = false }
         runCatching { equalizer?.release() }

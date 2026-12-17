@@ -40,6 +40,11 @@ class JanitorBackgroundWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): ListenableWorker.Result {
+        // WorkManager can keep an old job after the switch is turned off or a
+        // backup is restored. The setting is the authority.
+        if (!JanitorAutoImprove.isEnabled(context)) {
+            return ListenableWorker.Result.success()
+        }
         return try {
             removeStaleTempArt()
             val rawSongs = AndroidMusicScanner(context).scanAllSongs()
@@ -147,9 +152,12 @@ class JanitorBackgroundWorker(
     private suspend fun downloadAndCacheImage(context: Context, imageUrl: String): Uri? {
         return withContext(Dispatchers.IO) {
             var connection: HttpURLConnection? = null
-            // One fixed file instead of one per artwork: a weekly scan used to
-            // leave a new temp_art_<timestamp>.jpg in the cache for every hit.
-            val tempFile = File(context.cacheDir, TEMP_ART_NAME)
+            // Unique file per download: two scans run in parallel and used to
+            // overwrite one shared file, showing the same cover for every track.
+            val tempFile = File(
+                context.cacheDir,
+                "${TEMP_ART_PREFIX}${System.nanoTime()}_${Thread.currentThread().id}.jpg",
+            )
             try {
                 val url = URL(imageUrl)
                 connection = url.openConnection() as HttpURLConnection

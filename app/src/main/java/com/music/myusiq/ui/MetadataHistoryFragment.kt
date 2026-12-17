@@ -16,7 +16,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.music.myusiq.R
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
-import com.music.myusiq.ui.viewmodels.PendingTrackEdit
 import com.music.myusiq.utils.MetadataBackupUtils
 import com.music.myusiq.utils.TrackEditHistoryItem
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +111,7 @@ class MetadataHistoryFragment : Fragment(R.layout.fragment_metadata_history) {
     private fun performRollback(item: TrackEditHistoryItem) {
         if (!isAdded) return
         Toast.makeText(requireContext(), getString(R.string.metadata_rolling_back, item.oldTitle), Toast.LENGTH_SHORT).show()
+        val oldArtUri = item.oldArtworkUri?.takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) }
         viewModel.permanentUpdateSongMetadata(
             context = requireContext(),
             songId = item.songId,
@@ -120,8 +120,14 @@ class MetadataHistoryFragment : Fragment(R.layout.fragment_metadata_history) {
             album = item.oldAlbum,
             year = item.oldYear,
             genre = item.oldGenre,
-            artUri = null,
-            path = item.path
+            artUri = oldArtUri,
+            path = item.path,
+            albumArtist = item.oldAlbumArtist,
+            extraArtists = item.oldExtraArtists,
+            extraGenres = item.oldExtraGenres,
+            trackNumber = item.oldTrackNumber,
+            discNumber = item.oldDiscNumber,
+            composer = item.oldComposer
         )
         viewLifecycleOwner.lifecycleScope.launch {
             val applied = awaitTitleChange(item)
@@ -146,25 +152,25 @@ class MetadataHistoryFragment : Fragment(R.layout.fragment_metadata_history) {
         }
     }
 
-    /** Waits up to six seconds for the edited title to appear in the library. */
+    /** Waits up to six seconds for every restored field to appear in the library. */
     private suspend fun awaitTitleChange(item: TrackEditHistoryItem): Boolean {
         repeat(12) {
             kotlinx.coroutines.delay(500)
-            val song = viewModel.originalTrackList.find { it.id == item.songId }
-            if (song != null && song.title == item.oldTitle) return true
+            val song = viewModel.originalTrackList.find { it.id == item.songId } ?: return@repeat
+            val yearOk = item.oldYear.isBlank() || (song.year ?: "") == item.oldYear
+            val genreOk = item.oldGenre.isBlank() || song.genre == item.oldGenre
+            if (song.title == item.oldTitle &&
+                song.artist == item.oldArtist &&
+                song.album == item.oldAlbum &&
+                yearOk && genreOk) return true
         }
         return false
     }
 
     private fun removeHistoryEntry(ctx: android.content.Context, item: TrackEditHistoryItem) {
-        val current = MetadataBackupUtils.loadTrackEditHistory(ctx).toMutableList()
-        current.removeAll { it.songId == item.songId && it.timestamp == item.timestamp }
-        MetadataBackupUtils.clearTrackEditHistory(ctx)
-        current.forEach { h ->
-            val fakeEdit = PendingTrackEdit(h.songId, h.newTitle, h.newArtist, h.newAlbum, h.newYear, h.newGenre, null, h.path)
-            val fakeSong = com.music.myusiq.domain.models.Song(h.songId, h.oldTitle, h.oldArtist, h.path, 0, 0L, h.oldAlbum, h.oldGenre, h.oldYear, 0L, 0L)
-            MetadataBackupUtils.logTrackEdit(ctx, fakeSong, fakeEdit)
-        }
+        val current = MetadataBackupUtils.loadTrackEditHistory(ctx)
+        val remaining = MetadataBackupUtils.withoutHistoryEntry(current, item)
+        MetadataBackupUtils.saveTrackEditHistory(ctx, remaining)
     }
 }
 

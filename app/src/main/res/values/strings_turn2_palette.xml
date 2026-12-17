@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The seven palettes that used to be unreachable from the picker. -->
+    <string name="palette_name_red">Red</string>
+    <string name="palette_name_orange">Orange</string>
+    <string name="palette_name_yellow">Yellow</string>
+    <string name="palette_name_green">Green</string>
+    <string name="palette_name_blue">Blue</string>
+    <string name="palette_name_indigo">Indigo</string>
+    <string name="palette_name_violet">Violet</string>
+
+    <!-- Shown under the adaptive-colours switch when a palette is chosen. -->
+    <string name="adaptive_keeps_palette">Adaptive colours use the cover colour. Your palette stays as the fallback.</string>
+</resources>

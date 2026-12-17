@@ -279,6 +279,58 @@ class MusicRepositoryTest {
         assertFalse(items["$storage/Music/Hidden"]!!.isIncluded)
     }
 
+    // ---------------------------------------------------------------- richer tags
+
+    @Test
+    fun `richer tags come from the scan and an override wins only when set`() = runTest {
+        coEvery { scanner.scanAllSongs() } returns listOf(
+            RawSong(
+                id = 1, title = "T", artist = "Primary", path = "$storage/Music/a.mp3",
+                duration = 200_000, albumId = 1L, album = "Album", genre = "Rock",
+                dateAdded = 0L, size = 1_000L,
+                albumArtist = "Album Artist", extraArtists = "Guest", extraGenres = "Pop",
+                trackNumber = 3, discNumber = 1, composer = "Writer",
+            ),
+            RawSong(
+                id = 2, title = "U", artist = "Primary", path = "$storage/Music/b.mp3",
+                duration = 200_000, albumId = 1L, album = "Album", genre = "Rock",
+                dateAdded = 0L, size = 1_000L,
+                albumArtist = "Scanned AA", composer = "Scanned Composer",
+                trackNumber = 5, discNumber = 2,
+                extraArtists = "Scanned Guest", extraGenres = "Scanned Genre",
+            ),
+        )
+        coEvery { songDao.getAllOverrides() } returns listOf(
+            com.music.myusiq.domain.models.SongOverride(
+                path = "$storage/Music/a.mp3", title = "Edited", artist = "Primary", album = "Album",
+                albumArtist = "Override AA", extraArtists = "Override Guest",
+                extraGenres = "Override Genre", trackNumber = 7, discNumber = 3,
+                composer = "Override Writer",
+            ),
+            com.music.myusiq.domain.models.SongOverride(
+                path = "$storage/Music/b.mp3", title = "Edited B", artist = "Primary", album = "Album",
+            ),
+        )
+
+        val result = repository.getSongs(filterShortAudio = false).associateBy { it.id }
+
+        val a = result[1]!!
+        assertEquals("Override AA", a.albumArtist)
+        assertEquals("Override Guest", a.extraArtists)
+        assertEquals("Override Genre", a.extraGenres)
+        assertEquals(7, a.trackNumber)
+        assertEquals(3, a.discNumber)
+        assertEquals("Override Writer", a.composer)
+
+        val b = result[2]!!
+        assertEquals("Scanned AA", b.albumArtist)
+        assertEquals("Scanned Guest", b.extraArtists)
+        assertEquals("Scanned Genre", b.extraGenres)
+        assertEquals(5, b.trackNumber)
+        assertEquals(2, b.discNumber)
+        assertEquals("Scanned Composer", b.composer)
+    }
+
     // ---------------------------------------------------------------- path helpers
 
     @Test

@@ -109,9 +109,25 @@
             app:icon="@drawable/ic_edit"
             app:iconTint="?attr/colorError"
             app:layout_constraintBottom_toBottomOf="@+id/tracksHeader"
-            app:layout_constraintEnd_toStartOf="@id/btnSort"
+            app:layout_constraintEnd_toStartOf="@id/ivSortDirection"
             app:layout_constraintTop_toTopOf="@+id/tracksHeader"
             tools:visibility="visible" />
+
+        <!-- The sort direction stays on the toolbar after the popup closes. -->
+        <ImageView
+            android:id="@+id/ivSortDirection"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:padding="12dp"
+            android:layout_marginEnd="4dp"
+            android:src="@drawable/ic_arrow_upward"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="@string/sort_direction_ascending"
+            app:tint="?attr/colorOnSurfaceVariant"
+            app:layout_constraintBottom_toBottomOf="@+id/tracksHeader"
+            app:layout_constraintEnd_toStartOf="@+id/btnSort"
+            app:layout_constraintTop_toTopOf="@+id/tracksHeader" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSort"
@@ -300,6 +316,7 @@
                         tools:visibility="visible">
 
                         <ImageView
+                            android:id="@+id/ivEmptyIcon"
                             android:layout_width="80dp"
                             android:layout_height="80dp"
                             android:src="@drawable/ic_music_note_2"
@@ -323,6 +340,30 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
                             android:text="@string/refresh" />
+
+                        <!-- The recovery copy is reachable from the empty list. -->
+                        <TextView
+                            android:id="@+id/tvEmptyRecoveryHint"
+                            android:layout_width="280dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="16dp"
+                            android:gravity="center"
+                            android:text="@string/empty_library_recovery_hint"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnEmptyRecoverData"
+                            style="@style/Widget.Material3.Button.TonalButton.Icon"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/empty_library_recovery_button"
+                            android:visibility="gone"
+                            app:icon="@drawable/ic_settings"
+                            app:iconSize="18dp" />
                     </LinearLayout>
                 </FrameLayout>
             </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

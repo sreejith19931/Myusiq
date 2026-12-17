@@ -621,6 +621,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         miniPlayerBar.visibility = View.GONE
                         miniPlayerBar.elevation = 0f
                         miniPlayerBar.background?.alpha = 0
+                        fullPlayerContainer.contentDescription = null
                         fullPlayerContainer.alpha = 1f
                         fullPlayerContainer.visibility = View.VISIBLE
                         (supportFragmentManager.findFragmentByTag("TAB_PLAYER") as? PlayerFragment)?.setTransitionAlpha(1f)
@@ -635,6 +636,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                         miniPlayerBar.elevation = 0f
                         miniPlayerBar.alpha = 1f
                         miniPlayerBar.background?.alpha = 255
+                        fullPlayerContainer.contentDescription = miniPlayerBar.contentDescription
                         fullPlayerContainer.alpha = 1f
                         fullPlayerContainer.elevation = 4 * resources.displayMetrics.density
                         fullPlayerContainer.visibility = View.VISIBLE
@@ -716,6 +718,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun navigateToTab(id: Int, initial: Boolean = false) {
         val currentTab = com.music.myusiq.utils.MyusiqPrefs.lastTab(this, R.id.dest_tracks)
         com.music.myusiq.utils.MyusiqPrefs.setLastTab(this, id)
+        val tag = "TAB_$id"
         
         supportFragmentManager.popBackStack(null, FragmentManager.POP_BACK_STACK_INCLUSIVE)
 
@@ -730,7 +733,6 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         }
         
         val isSettings = id == R.id.dest_settings
-        val tag = "TAB_$id"
         
         val transaction = supportFragmentManager.beginTransaction()
         transaction.setReorderingAllowed(true)
@@ -767,12 +769,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 launch { viewModel.navigateToTab.collect { tabId ->
                     tabId?.let { targetTab ->
                         val navView = findViewById<BottomNavigationView>(R.id.bottomNavigationView)
+                        isNavigating = true
                         if (navView.selectedItemId != targetTab) {
                             navView.selectedItemId = targetTab
                         }
                         if (navigationRail?.selectedItemId != targetTab) {
                             navigationRail?.selectedItemId = targetTab
                         }
+                        isNavigating = false
                         navigateToTab(targetTab)
                         viewModel.consumeNavigateToTab()
                     }
@@ -808,6 +812,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     private fun updatePlayerUI(song: Song?) {
         if (song == null) {
+            // One focus target, and it says what it does.
+            miniPlayerBar.contentDescription = getString(R.string.a11y_open_player_empty)
             if (!bottomSheetBehavior.isHideable) {
                 bottomSheetBehavior.state = BottomSheetBehavior.STATE_COLLAPSED
                 miniPlayerBar.visibility = View.VISIBLE
@@ -827,7 +833,19 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         miniPlayerBar.visibility = View.VISIBLE
         miniPlayerBar.alpha = 1f
         miniPlayerBar.background?.alpha = 255
-        
+        // The whole collapsed bar is one row: its action and the track name.
+        miniPlayerBar.contentDescription = getString(R.string.a11y_open_player, song.title)
+        // The player container lies over the bar, so it is the node a screen
+        // reader reaches while the sheet is collapsed. It carries the same label
+        // and is cleared again when the sheet opens.
+        fullPlayerContainer.contentDescription = if (
+            bottomSheetBehavior.state == BottomSheetBehavior.STATE_COLLAPSED
+        ) {
+            miniPlayerBar.contentDescription
+        } else {
+            null
+        }
+
         fullPlayerContainer.visibility = View.VISIBLE
         fullPlayerContainer.alpha = 1f
 

@@ -24,4 +24,10 @@
     <string name="update_file_missing">புதுப்பிப்பு கோப்பு இல்லை</string>
     <string name="update_allow_unknown_sources">அமைப்புகளில் Myusiq ஆப்களை நிறுவ அனுமதிக்கவும்</string>
     <string name="update_install_error">PackageInstaller-ஐத் தொடங்குவதில் பிழை</string>
+
+    <string name="no_track_playing">எந்த டிராக்கும் இயங்கவில்லை</string>
+    <string name="default_artist">Myusiq</string>
+    <string name="unknown">தெரியாதது</string>
+    <string name="track_number">டிராக் %1$d</string>
+    <string name="now_playing">இப்போது இயங்குகிறது</string>
 </resources>

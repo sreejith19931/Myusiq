@@ -45,6 +45,9 @@ object LibraryGrouping {
     /** Key of the single section that holds the tracks without a value. */
     const val UNKNOWN_KEY = ""
 
+    /** Separates album name from album artist inside an album grouping key. */
+    private const val ALBUM_ARTIST_SEP = '\u0001'
+
     fun group(
         songs: List<Song>,
         mode: TrackGrouping,
@@ -65,14 +68,15 @@ object LibraryGrouping {
 
         val result = ArrayList<TrackGroup>(sortedKeys.size + 1)
         for (key in sortedKeys) {
-            result.add(TrackGroup(label = key, songs = ordered(known.getValue(key), descending)))
+            val label = if (mode == TrackGrouping.ALBUM) key.substringBefore(ALBUM_ARTIST_SEP) else key
+            result.add(TrackGroup(label = label, songs = ordered(known.getValue(key), descending, mode)))
         }
         // Tracks without a value: exactly one section, always at the end.
         buckets[UNKNOWN_KEY]?.let { missing ->
             result.add(
                 TrackGroup(
                     label = "",
-                    songs = ordered(missing, descending = false),
+                    songs = ordered(missing, descending = false, mode),
                     isUnknown = true,
                 ),
             )
@@ -81,19 +85,32 @@ object LibraryGrouping {
     }
 
     /**
-     * Order inside a section: title (case-insensitive), then artist, then path,
-     * then id. The extra keys make the order deterministic when two tracks in
-     * an album share a title, so a rescan does not shuffle them. The arrow
-     * flips the whole list.
+     * Order inside a section, flipped when the arrow points down. An album
+     * section follows disc and track numbers when they are set, then title.
      */
-    private fun ordered(songs: List<Song>, descending: Boolean): List<Song> {
-        val base = songs.sortedWith(
-            compareBy<Song> { it.title.lowercase(Locale.ROOT) }
-                .thenBy { it.artist.lowercase(Locale.ROOT) }
-                .thenBy { it.path.lowercase(Locale.ROOT) }
-                .thenBy { it.id }
-        )
-        return if (descending) base.reversed() else base
+    private fun ordered(songs: List<Song>, descending: Boolean, mode: TrackGrouping): List<Song> {
+        val byTitle = if (mode == TrackGrouping.ALBUM) {
+            songs.sortedWith(
+                compareBy<Song>(
+                    { if (it.discNumber > 0) it.discNumber else Int.MAX_VALUE },
+                    { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE },
+                    { it.title.lowercase(Locale.ROOT) },
+                    { it.artist.lowercase(Locale.ROOT) },
+                    { it.path.lowercase(Locale.ROOT) },
+                    { it.id },
+                ),
+            )
+        } else {
+            songs.sortedWith(
+                compareBy<Song>(
+                    { it.title.lowercase(Locale.ROOT) },
+                    { it.artist.lowercase(Locale.ROOT) },
+                    { it.path.lowercase(Locale.ROOT) },
+                    { it.id },
+                ),
+            )
+        }
+        return if (descending) byTitle.reversed() else byTitle
     }
 
     /** Grouping key for one song; an empty string means "no value". */
@@ -102,7 +119,15 @@ object LibraryGrouping {
         TrackGrouping.YEAR -> YearParser.parse(song.year)?.toString().orEmpty()
         TrackGrouping.GENRE -> GenreNormalizer.normalize(song.genre).orEmpty()
         TrackGrouping.ARTIST -> song.artist.trim().takeUnless { isPlaceholder(it) }.orEmpty()
-        TrackGrouping.ALBUM -> song.album.trim().takeUnless { isPlaceholder(it) }.orEmpty()
+        TrackGrouping.ALBUM -> {
+            val album = song.album.trim().takeUnless { isPlaceholder(it) }.orEmpty()
+            if (album.isEmpty()) {
+                ""
+            } else {
+                val albumArtist = song.albumArtist.trim().takeUnless { isPlaceholder(it) }.orEmpty()
+                if (albumArtist.isEmpty()) album else album + ALBUM_ARTIST_SEP + albumArtist
+            }
+        }
     }
 
     private fun isPlaceholder(value: String): Boolean {

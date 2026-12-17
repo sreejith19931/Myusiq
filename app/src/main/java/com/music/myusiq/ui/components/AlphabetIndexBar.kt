@@ -45,6 +45,31 @@ class AlphabetIndexBar @JvmOverloads constructor(
     private var bubbleCard: MaterialCardView? = null
     private var bubbleText: TextView? = null
 
+    private companion object {
+        /** Letters with no song are quiet, but still readable on both themes. */
+        const val INACTIVE_ALPHA = 0x99
+
+        /** The letters keep this narrow column, so the bar does not cover art. */
+        const val VISIBLE_WIDTH_DP = 24f
+
+        /** The touch area around them, wide enough for a fingertip. */
+        const val TOUCH_WIDTH_DP = 48f
+    }
+
+    /**
+     * The view is the touch area: at least 48 dp wide. Only the 24 dp column at
+     * its edge is drawn, so the bar is still thin on screen but easy to hit.
+     */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val minWidth = (TOUCH_WIDTH_DP * resources.displayMetrics.density).toInt()
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        if (width < minWidth) {
+            setMeasuredDimension(minWidth, MeasureSpec.getSize(heightMeasureSpec))
+        } else {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }
+
     fun updateActivePositions(map: Map<Char, Int>) {
         activePositions.clear()
         activePositions.putAll(map)
@@ -80,12 +105,21 @@ class AlphabetIndexBar @JvmOverloads constructor(
         val density = context.resources.displayMetrics.density
         val itemHeight = height.toFloat() / alphabet.size
         val activeColor = ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)
-        val inactiveColor = Color.parseColor("#4D808080")
+        // The letters that have no song follow the theme instead of a fixed
+        // grey, which read as a dark smudge on a light page.
+        val inactiveColor = com.music.myusiq.utils.PlayerButtonColors.withAlpha(
+            ThemeUtils.getThemeColor(
+                context,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+            ),
+            INACTIVE_ALPHA,
+        )
 
         val baseActiveSize = (itemHeight * 0.65f).coerceIn(10f * density, 14f * density)
         val baseInactiveSize = (itemHeight * 0.55f).coerceIn(8f * density, 12f * density)
 
-        val defaultX = width - (16f * density)
+        // Letters sit in the outer 24 dp column, centred in the 48 dp view.
+        val defaultX = width - ((VISIBLE_WIDTH_DP / 2f) * density)
         val targetIndex = if (selectedFloatIndex >= 0f) selectedFloatIndex else selectedIndex.toFloat()
 
         if (targetIndex >= 0f) {

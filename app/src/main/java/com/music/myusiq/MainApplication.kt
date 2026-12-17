@@ -2,6 +2,7 @@ package com.music.myusiq
 
 import android.app.Application
 import android.content.Context
+import android.content.res.Configuration
 import com.music.myusiq.data.AppDatabase
 import com.music.myusiq.service.PlaybackPersistence
 import com.music.myusiq.ui.ThemeSettingsManager
@@ -34,6 +35,9 @@ class MainApplication : Application() {
         // Only a reference is stored here: the band JSON is read on the first
         // read of the equaliser, not before the first row is drawn.
         com.music.myusiq.audio.ParametricEqStore.attach(this)
+        // Balance and mono are two small values, read once here so the audio
+        // processor has them before the first track starts.
+        com.music.myusiq.audio.BalanceMonoStore.attach(this)
 
         val themeSettingsManager = ThemeSettingsManager(this)
 
@@ -47,21 +51,19 @@ class MainApplication : Application() {
                 themeSettingsManager.applyThemeMode(mode)
             }
         }
+
+        // Keep the nightly metadata pass alive across restarts and restores.
+        com.music.myusiq.service.JanitorAutoImprove.ensureScheduled(this)
+
+        // The home screen widgets follow the phone theme; a start after a theme
+        // switch must not leave them in the old look.
+        com.music.myusiq.service.WidgetThemeSync.syncIfThemeChanged(this)
     }
 
-    /**
-     * With the theme on System, a phone light/dark switch changes the app
-     * theme without any settings write; repaint the widgets to follow it.
-     */
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        val mode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this)
-        if (mode == "system" || mode.isBlank()) {
-            runCatching {
-                com.music.myusiq.service.MyusiqWidgetProvider.refreshAllWidgets(this)
-                com.music.myusiq.service.MyusiqSolidWidgetProvider.refreshAllWidgets(this)
-            }
-        }
+        // A phone switched to light or dark repaints both widget looks at once.
+        com.music.myusiq.service.WidgetThemeSync.syncIfThemeChanged(this)
     }
 
     override fun onTerminate() {

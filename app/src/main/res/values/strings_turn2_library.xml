@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Track info: a value the file does not have. -->
+    <string name="unknown_value">Unknown</string>
+
+    <!-- Library janitor: duplicates. -->
+    <string name="janitor_find_duplicates">Find duplicates</string>
+    <string name="janitor_duplicates_none_short">No duplicates in the library.</string>
+    <string name="janitor_duplicate_group">Group %1$d · %2$s</string>
+    <string name="janitor_duplicate_keep">keep</string>
+    <string name="janitor_duplicate_file">%1$s (%2$s · %3$s)</string>
+
+    <!-- Tracks list: the visible sort direction. -->
+    <string name="sort_direction_ascending">Sorted A to Z. Tap to change.</string>
+    <string name="sort_direction_descending">Sorted Z to A. Tap to change.</string>
+</resources>

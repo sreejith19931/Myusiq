@@ -29,6 +29,7 @@ import android.os.IBinder
 import android.os.Looper
 import com.music.myusiq.utils.AppLog as Log
 import android.provider.MediaStore
+import android.provider.DocumentsContract
 import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.activity.result.IntentSenderRequest
@@ -62,6 +63,7 @@ import kotlin.time.Duration.Companion.seconds
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.session.MediaController
@@ -71,6 +73,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.music.myusiq.R
+import com.music.myusiq.audio.PlaybackTuning
 import com.music.myusiq.DatabaseProvider
 import com.music.myusiq.MainApplication
 // LyricsResponse is now in the same package
@@ -119,6 +122,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     private val metadataUpdateUseCase = MetadataUpdateUseCase(musicRepository, application, viewModelScope)
     private val customSmartPlaylistDao = DatabaseProvider.getDatabase(application).customSmartPlaylistDao()
+    private val trackRatingDao by lazy { DatabaseProvider.getDatabase(application).trackRatingDao() }
+    private val trackBookmarkDao by lazy { DatabaseProvider.getDatabase(application).trackBookmarkDao() }
 
     // User-defined smart playlists (saved rule sets, evaluated live)
     private val _customSmartPlaylists = MutableStateFlow<List<com.music.myusiq.domain.models.CustomSmartPlaylist>>(emptyList())
@@ -144,13 +149,100 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    /** Saves a 1..5 star rating, or deletes it when the value is 0. */
+    fun setTrackRating(path: String, rating: Int) {
+        val key = RatingPaths.key(path)
+        if (key.isBlank()) return
+        val safe = RatingPaths.clamp(rating)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                if (safe <= 0) {
+                    trackRatingDao.delete(key)
+                } else {
+                    trackRatingDao.upsert(
+                        TrackRating(path = key, rating = safe, updatedAt = System.currentTimeMillis()),
+                    )
+                }
+            }
+        }
+    }
+
+    /** The stored rating for [path], or 0 when the track is not rated. */
+    suspend fun getTrackRating(path: String): Int = withContext(Dispatchers.IO) {
+        val key = RatingPaths.key(path)
+        if (key.isBlank()) return@withContext 0
+        runCatching { trackRatingDao.getRating(key) ?: 0 }.getOrDefault(0)
+    }
+
+    /** Every stored rating keyed by its normalised path. */
+    suspend fun getRatingsByPath(): Map<String, Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            trackRatingDao.getAll().associate { it.path to it.rating }
+        }.getOrDefault(emptyMap())
+    }
+
+    /** Every saved bookmark for [path], sorted by position. */
+    suspend fun getBookmarks(path: String): List<TrackBookmark> = withContext(Dispatchers.IO) {
+        val key = RatingPaths.key(path)
+        if (key.isBlank()) {
+            emptyList()
+        } else {
+            runCatching { trackBookmarkDao.getForPath(key) }.getOrDefault(emptyList())
+        }
+    }
+
+    /** Saves a bookmark at [positionMs] with an optional label. */
+    suspend fun addBookmark(
+        path: String,
+        positionMs: Long,
+        label: String = "",
+    ): Boolean = withContext(Dispatchers.IO) {
+        val key = RatingPaths.key(path)
+        if (key.isBlank() || positionMs < 0L) return@withContext false
+        runCatching {
+            trackBookmarkDao.upsert(
+                TrackBookmark(
+                    path = key,
+                    positionMs = positionMs,
+                    label = label.trim().take(TrackBookmark.MAX_LABEL_LENGTH),
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+        }.isSuccess
+    }
+
+    suspend fun deleteBookmark(id: Long) {
+        withContext(Dispatchers.IO) {
+            runCatching { trackBookmarkDao.deleteById(id) }
+        }
+    }
+
+    /** Seeks to a bookmark if this track is playing, else plays the track there. */
+    fun jumpToBookmark(song: Song, positionMs: Long) {
+        val target = positionMs.coerceAtLeast(0L)
+        if (_currentPlayingSong.value?.id == song.id) {
+            seekTo(target.toInt())
+            return
+        }
+        val queue = _currentQueue.value
+        val index = queue.indexOfFirst { it.id == song.id }
+        if (index >= 0) {
+            playSong(queue, index)
+            applyRestoredPosition(index, target)
+        } else {
+            playSong(listOf(song), 0)
+            applyRestoredPosition(0, target)
+        }
+    }
+
     /** Evaluates a custom smart playlist's rules against the current library. */
     suspend fun evaluateCustomSmartPlaylist(id: Long): List<Song> {
         val rules = withContext(Dispatchers.IO) { runCatching { customSmartPlaylistDao.getById(id) }.getOrNull() }
             ?: return emptyList()
         val library = originalTrackList
         val plays = runCatching { musicRepository.getAllPlayCounts().associateBy({ it.songId }, { it.playCount }) }.getOrDefault(emptyMap())
-        return com.music.myusiq.domain.usecase.SmartPlaylistEvaluator.evaluate(rules, library, plays)
+        val ratings = getRatingsByPath()
+        return com.music.myusiq.domain.usecase.SmartPlaylistEvaluator.evaluate(rules, library, plays, ratings)
     }
     private val metadataSanitizerUseCase = MetadataSanitizerUseCase()
     private val audioFingerprintUseCase = AudioFingerprintingUseCase()
@@ -348,6 +440,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     
     private val _currentQueue = MutableStateFlow<List<Song>>(emptyList())
     val currentQueue: StateFlow<List<Song>> = _currentQueue.asStateFlow()
+    /** Index in the logical queue where the controller window starts. */
+    private var queueWindowStart: Int = 0
     
     private val _currentPlayingSong = MutableStateFlow<Song?>(null)
     val currentPlayingSong: StateFlow<Song?> = _currentPlayingSong.asStateFlow()
@@ -941,7 +1035,23 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun permanentUpdateSongMetadata(context: Context, songId: Long, title: String, artist: String, album: String, year: String = "", genre: String = "", artUri: Uri? = null, path: String = "") {
+    fun permanentUpdateSongMetadata(
+        context: Context,
+        songId: Long,
+        title: String,
+        artist: String,
+        album: String,
+        year: String = "",
+        genre: String = "",
+        artUri: Uri? = null,
+        path: String = "",
+        albumArtist: String = "",
+        extraArtists: String = "",
+        extraGenres: String = "",
+        trackNumber: Int = 0,
+        discNumber: Int = 0,
+        composer: String = "",
+    ) {
         metadataUpdateUseCase.permanentUpdateSongMetadata(
             context,
             songId,
@@ -952,7 +1062,13 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             genre,
             artUri,
             path,
-            metadataUpdateListener
+            metadataUpdateListener,
+            albumArtist,
+            extraArtists,
+            extraGenres,
+            trackNumber,
+            discNumber,
+            composer,
         )
     }
 
@@ -1029,6 +1145,17 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     init {
         viewModelScope.launch(Dispatchers.Main) {
             val context = getApplication<Application>().applicationContext
+
+            // The sleep timer runs in the playback service, so it keeps going
+            // when this screen goes away. Mirror its countdown into the flows
+            // the player and the sleep-timer sheet already show.
+            launch {
+                com.music.myusiq.service.SleepTimerState.secondsLeft.collect { seconds ->
+                    _sleepTimerTimeLeft.value = com.music.myusiq.service.SleepTimerState.display(seconds)
+                    _isSleepTimerActive.value = seconds != null
+                    _sleepTimerMinutes.value = if (seconds == null) 0 else (seconds + 59) / 60
+                }
+            }
             
             // 2. Load library in parallel
             withContext(Dispatchers.IO) {
@@ -1105,7 +1232,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             }
             _isLibraryLoading.value = true
             isSongsLoaded = false
-            loadSongsInternal() 
+            // The explicit rescan is the only place that walks the folders.
+            loadSongsInternal(force = true, deep = true)
         } 
     }
 
@@ -1116,15 +1244,54 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     fun deleteTracksFromStorage(context: Context, songs: List<Song>) {
         if (songs.isEmpty()) return
         isPerformingManualUpdate = true
-        pendingDeleteSongs = songs
-        viewModelScope.launch(Dispatchers.IO) {
-            val uris = songs.map { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.id) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val intent = MediaStore.createDeleteRequest(context.contentResolver, uris)
-                _pendingDeleteIntent.value = IntentSenderRequest.Builder(intent.intentSender).build()
+        viewModelScope.launch {
+            val deletedLocal = mutableListOf<Song>()
+            val mediaSongs = mutableListOf<Song>()
+            withContext(Dispatchers.IO) {
+                for (song in songs) {
+                    when (TrackDeleteResolver.kind(song)) {
+                        TrackDeleteResolver.Kind.LOCAL_FILE -> {
+                            val file = File(TrackDeleteResolver.localPath(song))
+                            if (file.exists() && file.delete()) deletedLocal.add(song)
+                        }
+                        TrackDeleteResolver.Kind.CONTENT_URI -> {
+                            val uri = Uri.parse(song.path)
+                            val ok = try {
+                                DocumentsContract.deleteDocument(context.contentResolver, uri)
+                            } catch (_: Exception) {
+                                try { context.contentResolver.delete(uri, null, null) > 0 } catch (_: Exception) { false }
+                            }
+                            if (ok) deletedLocal.add(song)
+                        }
+                        TrackDeleteResolver.Kind.MEDIA_STORE -> mediaSongs.add(song)
+                    }
+                }
+            }
+            if (mediaSongs.isNotEmpty()) {
+                val uris = mediaSongs.map {
+                    ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.id)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pendingDeleteSongs = mediaSongs
+                    try {
+                        val intent = MediaStore.createDeleteRequest(context.contentResolver, uris)
+                        _pendingDeleteIntent.value = IntentSenderRequest.Builder(intent.intentSender).build()
+                    } catch (e: Exception) {
+                        Log.e("PlaybackViewModel", "Could not create delete request", e)
+                        pendingDeleteSongs = emptyList()
+                        isPerformingManualUpdate = false
+                    }
+                    if (deletedLocal.isNotEmpty()) {
+                        cleanupDeletedSongs(deletedLocal, clearPending = false)
+                    }
+                } else {
+                    withContext(Dispatchers.IO) { uris.forEach { uri -> context.contentResolver.delete(uri, null, null) } }
+                    cleanupDeletedSongs(deletedLocal + mediaSongs, clearPending = true)
+                }
+            } else if (deletedLocal.isNotEmpty()) {
+                cleanupDeletedSongs(deletedLocal, clearPending = true)
             } else {
-                uris.forEach { uri -> context.contentResolver.delete(uri, null, null) }
-                withContext(Dispatchers.Main) { processTrackDeletion() }
+                isPerformingManualUpdate = false
             }
         }
     }
@@ -1163,11 +1330,16 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             isPerformingManualUpdate = false
             return
         }
-        val controller = mediaController
-        val q = _currentQueue.value
-        val idsToDelete = songsToDelete.map { it.id }.toSet()
+        viewModelScope.launch {
+            cleanupDeletedSongs(songsToDelete, clearPending = true)
+        }
+    }
 
-        viewModelScope.launch(Dispatchers.IO) {
+    /** Cleans library rows and UI for files that were really deleted. */
+    private suspend fun cleanupDeletedSongs(songsToDelete: List<Song>, clearPending: Boolean) {
+        if (songsToDelete.isEmpty()) return
+        val idsToDelete = songsToDelete.map { it.id }.toSet()
+        withContext(Dispatchers.IO) {
             songsToDelete.forEach { song ->
                 try {
                     deleteLyrics(song.path)
@@ -1179,29 +1351,28 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                     Log.e("PlaybackViewModel", "Error cleaning up deleted track ${song.id}", e)
                 }
             }
-
-            withContext(Dispatchers.Main) {
-                if (controller != null) {
-                    val indicesToRemove = mutableListOf<Int>()
-                    for (i in 0 until controller.mediaItemCount) {
-                        val mediaItem = controller.getMediaItemAt(i)
-                        val mediaIdLong = mediaItem.mediaId.toLongOrNull()
-                        if (mediaIdLong != null && idsToDelete.contains(mediaIdLong)) {
-                            indicesToRemove.add(i)
-                        }
-                    }
-                    indicesToRemove.sortDescending()
-                    for (idx in indicesToRemove) {
-                        try {
-                            if (idx < controller.mediaItemCount) {
-                                controller.removeMediaItem(idx)
-                            }
-                        } catch (e: Exception) {
-                            Log.e("PlaybackViewModel", "Error removing track from controller at index $idx", e)
-                        }
+        }
+        withContext(Dispatchers.Main) {
+            val controller = mediaController
+            if (controller != null) {
+                val indicesToRemove = mutableListOf<Int>()
+                for (i in 0 until controller.mediaItemCount) {
+                    val mediaItem = controller.getMediaItemAt(i)
+                    val mediaIdLong = mediaItem.mediaId.toLongOrNull()
+                    if (mediaIdLong != null && idsToDelete.contains(mediaIdLong)) {
+                        indicesToRemove.add(i)
                     }
                 }
-                val nq = q.filter { !idsToDelete.contains(it.id) }
+                indicesToRemove.sortDescending()
+                for (idx in indicesToRemove) {
+                    try {
+                        if (idx < controller.mediaItemCount) controller.removeMediaItem(idx)
+                    } catch (e: Exception) {
+                        Log.e("PlaybackViewModel", "Error removing track from controller at index $idx", e)
+                    }
+                }
+            }
+            val nq = _currentQueue.value.filter { !idsToDelete.contains(it.id) }
                 _currentQueue.value = nq
                 
                 originalTrackList = originalTrackList.filter { !idsToDelete.contains(it.id) }
@@ -1213,11 +1384,12 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 consumePendingDeleteIntent()
                 syncServiceStateWithLiveData()
 
-                // Keep manual update flag true for 3 seconds to prevent mediaStoreObserver from triggering full rescan/waveform analysis
-                viewModelScope.launch {
-                    delay(3000)
-                    isPerformingManualUpdate = false
-                }
+            // Keep manual update flag true for 3 seconds, then rescan so a
+            // failed delete is not hidden from the library.
+            viewModelScope.launch {
+                delay(3000)
+                if (clearPending) isPerformingManualUpdate = false
+                forceScanMediaLibrary(getApplication())
             }
         }
     }
@@ -1411,14 +1583,16 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         val controller = mediaController ?: return
         if (isUserChangingTrack) return
         
-        // 1. Sync queue with controller if items or size differ
+        // 1. Map the controller window to the full logical queue. A queue
+        // over 1000 tracks gives the controller only a window around the
+        // current track; never replace the full logical queue with it.
         if (controller.mediaItemCount > 0) {
             val controllerItemIds = (0 until controller.mediaItemCount).map { i ->
                 controller.getMediaItemAt(i).mediaId
             }
-            val currentQueueIds = _currentQueue.value.map { it.id.toString() }
-
-            if (controllerItemIds != currentQueueIds) {
+            val logicalIds = _currentQueue.value.map { it.id.toString() }
+            val foundStart = QueueWindow.windowStart(logicalIds, controllerItemIds)
+            if (foundStart == null) {
                 val restoredQueue = mutableListOf<Song>()
                 for (i in 0 until controller.mediaItemCount) {
                     val item = controller.getMediaItemAt(i)
@@ -1429,7 +1603,6 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                         ?: item.requestMetadata.mediaUri?.path
                         ?: item.localConfiguration?.uri?.path
                         ?: ""
-
                     val matchedSong = originalTrackList.find {
                         it.id == songId || (path.isNotBlank() && PlatformUtils.normalizePath(it.path) == PlatformUtils.normalizePath(path))
                     }
@@ -1448,6 +1621,9 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
                 _currentQueue.value = restoredQueue
+                queueWindowStart = 0
+            } else {
+                queueWindowStart = foundStart
             }
         }
 
@@ -1468,7 +1644,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             _currentPlayingSong.value = null
         }
         
-        _currentSongIndex.value = controller.currentMediaItemIndex
+        _currentSongIndex.value = QueueWindow.logicalIndex(
+            queueWindowStart,
+            controller.currentMediaItemIndex,
+        )
         _isPlaying.value = controller.isPlaying
         _shuffleModeEnabled.value = controller.shuffleModeEnabled
         _playbackSpeed.value = controller.playbackParameters.speed
@@ -1543,21 +1722,12 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        // Window large lists to prevent OutOfMemoryError in ExoPlayer
-        val maxPlayerQueueSize = 1000
-        val effectiveList: List<Song>
-        val effectiveIndex: Int
-
-        if (list.size > maxPlayerQueueSize) {
-            val halfWindow = maxPlayerQueueSize / 2
-            val startIndex = (index - halfWindow).coerceAtLeast(0)
-            val endIndex = (index + halfWindow).coerceAtMost(list.size)
-            effectiveList = list.subList(startIndex, endIndex)
-            effectiveIndex = index - startIndex
-        } else {
-            effectiveList = list
-            effectiveIndex = index
-        }
+        // Window large lists to prevent OutOfMemoryError in ExoPlayer.
+        // The logical queue above keeps all tracks and the saved state stores it.
+        val window = QueueWindow.around(list, index)
+        queueWindowStart = window.startIndex
+        val effectiveList = window.items
+        val effectiveIndex = window.currentIndex
 
         // 2. Optimization: Check if the new list matches the existing controller queue
         val matchesController = controller.mediaItemCount == effectiveList.size &&
@@ -1705,7 +1875,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     private fun restoreLastPlayedTrack() {
         val controller = mediaController ?: return
-        if (controller.mediaItemCount > 0 || hasUserStartedPlayback) {
+        if (hasUserStartedPlayback || (controller.mediaItemCount > 0 && _currentQueue.value.isNotEmpty())) {
             syncServiceStateWithLiveData()
             return
         }
@@ -1870,8 +2040,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     fun setPlaybackSpeed(speed: Float) {
         mediaController?.let {
-            it.setPlaybackSpeed(speed)
-            _playbackSpeed.value = speed
+            val safeSpeed = PlaybackTuning.sanitizeSpeed(speed)
+            val pitch = PlaybackTuning.sanitizePitch(MyusiqPrefs.playbackPitch(getApplication()))
+            it.setPlaybackParameters(PlaybackParameters(safeSpeed, pitch))
+            _playbackSpeed.value = safeSpeed
         }
     }
 
@@ -1947,30 +2119,19 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     fun startSleepTimer(min: Int) {
         cancelSleepTimer() // Cancel any existing timer before starting a new one
-        
+
+        // If starting a countdown timer, disable "Stop after current track" to avoid confusion
+        if (_stopAfterCurrentTrack.value) {
+            disableStopAfterCurrentTrack()
+        }
+
         _isSleepTimerActive.value = true
         _sleepTimerMinutes.value = min
-        sleepTimerJob = viewModelScope.launch {
-            var s = min * 60
-            var fadeTriggered = false
-            while (s > 0) {
-                _sleepTimerTimeLeft.value = String.format(Locale.getDefault(), "%02d:%02d", s / 60, s % 60)
-                
-                if (s == 60 && !fadeTriggered) {
-                    fadeTriggered = true
-                    mediaController?.sendCustomCommand(SessionCommand("START_SLEEP_FADE", Bundle.EMPTY), Bundle.EMPTY)
-                }
-
-                delay(1000)
-                s--
-            }
-            _isSleepTimerActive.value = false
-            _sleepTimerMinutes.value = 0
-            _sleepTimerTimeLeft.value = ""
-            // Sleep timer must stop playback, never start it: if the user
-            // already paused (or playback never started), leave it paused.
-            mediaController?.let { if (it.isPlaying) it.pause() }
-        }
+        _sleepTimerTimeLeft.value = com.music.myusiq.service.SleepTimerState.display(min * 60)
+        mediaController?.sendCustomCommand(
+            SessionCommand("START_SLEEP_TIMER", Bundle.EMPTY),
+            Bundle().apply { putInt("MINUTES", min) },
+        )
     }
 
     fun cancelSleepTimer() {
@@ -1980,9 +2141,18 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         _sleepTimerTimeLeft.value = ""
         _sleepEndMode.value = SleepEndMode.OFF
         _stopAfterCurrentTrack.value = false
+        mediaController?.sendCustomCommand(SessionCommand("CANCEL_SLEEP_TIMER", Bundle.EMPTY), Bundle.EMPTY)
         mediaController?.sendCustomCommand(SessionCommand("CANCEL_SLEEP_FADE", Bundle.EMPTY), Bundle.EMPTY)
         val bundle = Bundle().apply { putString("MODE", SleepTimerPolicy.modeName(SleepEndMode.OFF)) }
         mediaController?.sendCustomCommand(SessionCommand("SET_SLEEP_END_MODE", Bundle.EMPTY), bundle)
+    }
+
+    private fun disableStopAfterCurrentTrack() {
+        mediaController?.let { controller ->
+            val bundle = Bundle().apply { putBoolean("ENABLED", false) }
+            controller.sendCustomCommand(SessionCommand("SET_STOP_AFTER_CURRENT", Bundle.EMPTY), bundle)
+            _stopAfterCurrentTrack.value = false
+        }
     }
 
     // ---------------------------------------------------- focus/session playlists
@@ -2077,20 +2247,28 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadFolders(force: Boolean = false) { viewModelScope.launch(Dispatchers.IO) { loadFoldersInternal(force) } }
-    private suspend fun loadFoldersInternal(force: Boolean = false) { 
+    private suspend fun loadFoldersInternal(force: Boolean = false, deep: Boolean = false) {
         if (!force && _allFolderItems.value.isNotEmpty()) return
-        val items = musicRepository.getFolderItems()
+        val items = musicRepository.getFolderItems(deep)
         _allFolderItems.value = items
         refreshLibraryDisplay()
     }
 
     fun loadSongs(force: Boolean = false) { viewModelScope.launch(Dispatchers.IO) { loadSongsInternal(force) } }
-    private suspend fun loadSongsInternal(force: Boolean = false) {
+
+    /**
+     * [deep] adds the folder walk. Only the manual rescan asks for it; a plain
+     * refresh reads MediaStore, so a big card does not slow every load.
+     */
+    private suspend fun loadSongsInternal(force: Boolean = false, deep: Boolean = false) {
         if (!force && isSongsLoaded && originalTrackList.isNotEmpty()) return
         _isLibraryLoading.value = true
         try {
             com.music.myusiq.utils.MetadataBackupUtils.restoreOverridesIfEmpty(getApplication(), musicRepository)
-            val s = musicRepository.getSongs(com.music.myusiq.utils.MyusiqPrefs.isFilterShortAudioEnabled(getApplication()))
+            val s = musicRepository.getSongs(
+                com.music.myusiq.utils.MyusiqPrefs.isFilterShortAudioEnabled(getApplication()),
+                deep = deep,
+            )
             originalTrackList = s
             withContext(Dispatchers.Main) { 
                 _songsLibrary.value = s
@@ -2099,7 +2277,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         } finally { 
             isSongsLoaded = true
             _isLibraryLoading.value = false
-            loadFoldersInternal(force = true)
+            loadFoldersInternal(force = true, deep = deep)
             startAutoMetadataImprovement()
             startBackgroundWaveformAnalysis()
         }
@@ -2520,9 +2698,9 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             Log.e("PlaybackViewModel", "Error unregistering observer", e)
         }
         
-        // 4. Cancel Jobs
+        // 4. Cancel Jobs. The sleep timer is not cancelled here on purpose:
+        // it belongs to the playback service and must survive this screen.
         progressJob?.cancel()
-        sleepTimerJob?.cancel()
         focusSessionJob?.cancel()
         
         // The equalizer and the FFT engine belong to PlaybackService now:

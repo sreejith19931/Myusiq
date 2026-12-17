@@ -83,7 +83,7 @@ class BugReportFragment : Fragment(R.layout.fragment_bug_report) {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, getString(R.string.report_bug_subject))
             putExtra(Intent.EXTRA_TEXT, text)
-            writeLogFile()?.let { file ->
+            writeLogFile(text)?.let { file ->
                 val uri = FileProvider.getUriForFile(
                     requireContext(),
                     requireContext().packageName + ".fileprovider",
@@ -102,12 +102,12 @@ class BugReportFragment : Fragment(R.layout.fragment_bug_report) {
         }
     }
 
-    /** The log as a `.txt` attachment, so a reader gets the raw lines. */
-    private fun writeLogFile(): File? = try {
+    /** The log as a `.txt` attachment, so a reader gets the same text the user saw. */
+    private fun writeLogFile(content: String = reportText): File? = try {
         val dir = File(requireContext().cacheDir, "bug_reports")
         dir.mkdirs()
         File(dir, "myusiq-log.txt").apply {
-            writeText(logText.ifBlank { getString(R.string.report_bug_no_log) })
+            writeText(content.ifBlank { getString(R.string.report_bug_no_log) })
         }
     } catch (_: Exception) {
         null

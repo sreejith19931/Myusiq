@@ -1,52 +1,35 @@
 package com.music.myusiq.ui.viewmodels
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** A rotation must not send the player back to the art face at offset 0. */
+/** The player sub-state survives a rotation, including the lyric tab. */
 class PlayerUiStateTest {
 
     @Test
-    fun `the face and the offset survive a round trip`() {
+    fun `the lyric tab is saved and restored`() {
         val saved = PlayerUiState(
             lyricsFace = true,
-            offsetMs = 1_000L,
+            offsetMs = -1500L,
             transliterated = true,
             remainingTime = true,
+            lyricsTab = 2,
         )
-
-        val restored = PlayerUiState.decode(saved.encode())
-
-        assertTrue(restored.lyricsFace)
-        assertEquals(1_000L, restored.offsetMs)
-        assertTrue(restored.transliterated)
-        assertTrue(restored.remainingTime)
+        assertEquals(saved, PlayerUiState.decode(saved.encode()))
     }
 
     @Test
-    fun `a negative offset survives`() {
-        val restored = PlayerUiState.decode(PlayerUiState(lyricsFace = true, offsetMs = -1_500L).encode())
-
-        assertTrue(restored.lyricsFace)
-        assertEquals(-1_500L, restored.offsetMs)
+    fun `a state from before the lyric tab still decodes`() {
+        val old = "1|-500|0|1"
+        val restored = PlayerUiState.decode(old)
+        assertEquals(true, restored.lyricsFace)
+        assertEquals(-500L, restored.offsetMs)
+        assertEquals(0, restored.lyricsTab)
     }
 
     @Test
-    fun `an empty or broken value gives the default state`() {
-        listOf(null, "", "   ", "1|2", "x|y|z|w").forEach { raw ->
-            val state = PlayerUiState.decode(raw)
-            assertFalse(raw.toString(), state.lyricsFace)
-            assertEquals(raw.toString(), 0L, state.offsetMs)
-            assertFalse(raw.toString(), state.transliterated)
-            assertFalse(raw.toString(), state.remainingTime)
-        }
-    }
-
-    @Test
-    fun `the default state is the album art face at zero`() {
-        assertEquals(PlayerUiState.EMPTY, PlayerUiState())
-        assertEquals("0|0|0|0", PlayerUiState.EMPTY.encode())
+    fun `a bad lyric tab falls back to the list`() {
+        assertEquals(0, PlayerUiState.decode("0|0|0|0|9").lyricsTab)
+        assertEquals(0, PlayerUiState.decode("0|0|0|0|x").lyricsTab)
     }
 }

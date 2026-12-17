@@ -22,6 +22,14 @@ object FileTagEditor {
         /** True when the LYRICS field must be empty after the write. */
         val lyricsEmpty: Boolean = false,
         val artworkExpected: Boolean = false,
+        val albumArtist: String? = null,
+        val composer: String? = null,
+        val trackNumber: Int? = null,
+        val discNumber: Int? = null,
+        /** Full artist list; written as a multi-value tag when the format allows. */
+        val artists: List<String>? = null,
+        /** Full genre list; written as a multi-value tag when the format allows. */
+        val genres: List<String>? = null,
     )
 
     fun compressArtworkForEmbedding(
@@ -105,6 +113,12 @@ object FileTagEditor {
         genre: String? = null,
         artworkBytes: ByteArray? = null,
         artworkFile: File? = null,
+        albumArtist: String? = null,
+        extraArtists: String? = null,
+        extraGenres: String? = null,
+        trackNumber: Int? = null,
+        discNumber: Int? = null,
+        composer: String? = null,
     ): TagWriteOutcome {
         if (!file.exists()) {
             Log.e("FileTagEditor", "File does not exist: ${file.absolutePath}")
@@ -123,6 +137,16 @@ object FileTagEditor {
             year = year?.takeIf { it.isNotBlank() && it != "Unknown" },
             genre = genre?.takeIf { it.isNotBlank() && it != "Unknown" },
             artworkExpected = bytesToEmbed != null && bytesToEmbed.isNotEmpty(),
+            albumArtist = albumArtist,
+            composer = composer,
+            trackNumber = trackNumber,
+            discNumber = discNumber,
+            artists = if (artist != null || extraArtists != null) {
+                TagValues.allValues(artist.orEmpty(), extraArtists.orEmpty())
+            } else null,
+            genres = if (genre != null || extraGenres != null) {
+                TagValues.allValues(genre.orEmpty(), extraGenres.orEmpty())
+            } else null,
         )
 
         return AtomicTagWrite.write(
@@ -150,6 +174,12 @@ object FileTagEditor {
         year: String,
         genre: String,
         newArtworkUri: Uri? = null,
+        albumArtist: String? = null,
+        extraArtists: String? = null,
+        extraGenres: String? = null,
+        trackNumber: Int? = null,
+        discNumber: Int? = null,
+        composer: String? = null,
     ): TagWriteOutcome {
         var artworkBytes: ByteArray? = null
         if (newArtworkUri != null) {
@@ -172,12 +202,26 @@ object FileTagEditor {
                 year = year,
                 genre = genre,
                 artworkBytes = artworkBytes,
+                albumArtist = albumArtist,
+                extraArtists = extraArtists,
+                extraGenres = extraGenres,
+                trackNumber = trackNumber,
+                discNumber = discNumber,
+                composer = composer,
             )
-            if (local.saved) return local
+            if (local.saved) {
+                // A successful local write still has to tell MediaStore about
+                // the new tags, or other apps and the next scan read old data.
+                try { MediaScannerScans.scan(context, filePath) } catch (_: Exception) {}
+                return local
+            }
             Log.w("FileTagEditor", "Local atomic write did not save ${local.failure}; trying the MediaStore entry")
         }
 
-        return editThroughUri(context, trackUri, filePath, title, artist, album, year, genre, artworkBytes)
+        return editThroughUri(
+            context, trackUri, filePath, title, artist, album, year, genre, artworkBytes,
+            albumArtist, extraArtists, extraGenres, trackNumber, discNumber, composer,
+        )
     }
 
     /**
@@ -195,6 +239,12 @@ object FileTagEditor {
         year: String,
         genre: String,
         artworkBytes: ByteArray?,
+        albumArtist: String?,
+        extraArtists: String?,
+        extraGenres: String?,
+        trackNumber: Int?,
+        discNumber: Int?,
+        composer: String?,
     ): TagWriteOutcome {
         val ext = File(filePath).extension.ifBlank { "mp3" }
         val stamp = System.currentTimeMillis()
@@ -217,6 +267,15 @@ object FileTagEditor {
                 year = year.takeIf { it.isNotBlank() && it != "Unknown" },
                 genre = genre.takeIf { it.isNotBlank() && it != "Unknown" },
                 artworkExpected = artworkBytes != null && artworkBytes.isNotEmpty(),
+                albumArtist = albumArtist,
+                composer = composer,
+                trackNumber = trackNumber,
+                discNumber = discNumber,
+                artists = TagValues.allValues(artist, extraArtists.orEmpty()),
+                genres = TagValues.allValues(
+                    genre.takeIf { it.isNotBlank() && it != "Unknown" }.orEmpty(),
+                    extraGenres.orEmpty(),
+                ),
             )
 
             if (!setTags(working, expected, artworkBytes)) {
@@ -300,10 +359,34 @@ object FileTagEditor {
         val tag = audioFile.tag ?: audioFile.createDefaultTag().also { audioFile.tag = it }
 
         expected.title?.let { tag.setField(FieldKey.TITLE, it) }
-        expected.artist?.let { tag.setField(FieldKey.ARTIST, it) }
+        if (expected.artists != null) {
+            writeMulti(tag, FieldKey.ARTIST, expected.artists)
+        } else {
+            expected.artist?.let { tag.setField(FieldKey.ARTIST, it) }
+        }
         expected.album?.let { tag.setField(FieldKey.ALBUM, it) }
         expected.year?.let { tag.setField(FieldKey.YEAR, it) }
-        expected.genre?.let { tag.setField(FieldKey.GENRE, it) }
+        if (expected.genres != null) {
+            writeMulti(tag, FieldKey.GENRE, expected.genres)
+        } else {
+            expected.genre?.let { tag.setField(FieldKey.GENRE, it) }
+        }
+        expected.albumArtist?.let { value ->
+            if (value.isBlank()) runCatching { tag.deleteField(FieldKey.ALBUM_ARTIST) }
+            else tag.setField(FieldKey.ALBUM_ARTIST, value.trim())
+        }
+        expected.composer?.let { value ->
+            if (value.isBlank()) runCatching { tag.deleteField(FieldKey.COMPOSER) }
+            else tag.setField(FieldKey.COMPOSER, value.trim())
+        }
+        expected.trackNumber?.let { value ->
+            if (value <= 0) runCatching { tag.deleteField(FieldKey.TRACK) }
+            else tag.setField(FieldKey.TRACK, value.toString())
+        }
+        expected.discNumber?.let { value ->
+            if (value <= 0) runCatching { tag.deleteField(FieldKey.DISC_NO) }
+            else tag.setField(FieldKey.DISC_NO, value.toString())
+        }
 
         if (artworkBytes != null && artworkBytes.isNotEmpty()) {
             val artwork = ArtworkFactory.getNew()
@@ -330,11 +413,31 @@ object FileTagEditor {
         }
         val lyricsCleared = !expected.lyricsEmpty ||
             runCatching { tag.getFirst(FieldKey.LYRICS) }.getOrNull().isNullOrBlank()
+        fun sameOrEmpty(key: FieldKey, want: String?): Boolean {
+            if (want == null) return true
+            val have = runCatching { tag.getFirst(key) }.getOrNull().orEmpty().trim()
+            return have.equals(want.trim(), ignoreCase = false)
+        }
+        fun sameMulti(key: FieldKey, want: List<String>?): Boolean {
+            if (want == null) return true
+            val wanted = want.map { it.trim() }.filter { it.isNotEmpty() }
+            val have = readMulti(tag, key)
+            return have.map { it.lowercase() } == wanted.map { it.lowercase() }
+        }
+        fun sameNumber(key: FieldKey, want: Int?): Boolean {
+            if (want == null) return true
+            val have = TagValues.parseNumber(runCatching { tag.getFirst(key) }.getOrNull())
+            return have == want.coerceAtLeast(0)
+        }
         same(FieldKey.TITLE, expected.title) &&
-            same(FieldKey.ARTIST, expected.artist) &&
+            sameMulti(FieldKey.ARTIST, expected.artists ?: expected.artist?.let { listOf(it) }) &&
+            sameMulti(FieldKey.GENRE, expected.genres ?: expected.genre?.let { listOf(it) }) &&
             same(FieldKey.ALBUM, expected.album) &&
             same(FieldKey.YEAR, expected.year) &&
-            same(FieldKey.GENRE, expected.genre) &&
+            sameOrEmpty(FieldKey.ALBUM_ARTIST, expected.albumArtist) &&
+            sameOrEmpty(FieldKey.COMPOSER, expected.composer) &&
+            sameNumber(FieldKey.TRACK, expected.trackNumber) &&
+            sameNumber(FieldKey.DISC_NO, expected.discNumber) &&
             same(FieldKey.LYRICS, expected.lyrics) &&
             lyricsCleared &&
             (!expected.artworkExpected || runCatching { tag.firstArtwork != null }.getOrDefault(false))
@@ -359,6 +462,31 @@ object FileTagEditor {
         Log.e("FileTagEditor", "Error embedding lyrics into ${file.absolutePath}", e)
         false
     }
+
+    /** Writes every name into one field; falls back to "; " when the format has room for one. */
+    private fun writeMulti(tag: Tag, key: FieldKey, values: List<String>) {
+        val clean = values.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        if (clean.isEmpty()) {
+            runCatching { tag.deleteField(key) }
+            return
+        }
+        val wrote = runCatching {
+            tag.setField(key, *clean.toTypedArray())
+        }.isSuccess
+        if (!wrote || readMulti(tag, key).size < clean.size) {
+            runCatching { tag.setField(key, clean.joinToString("; ")) }
+        }
+    }
+
+    /** Reads a possibly multi-value field, also splitting one "; "-joined value. */
+    private fun readMulti(tag: Tag, key: FieldKey): List<String> =
+        runCatching { tag.getAll(key) }.getOrDefault(emptyList())
+            .flatMap { it.split(';', '|') }
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
 
     /**
      * Embeds lyrics text directly into the ID3/FLAC tag, through the atomic

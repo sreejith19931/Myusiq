@@ -18,6 +18,13 @@
         <include layout="@layout/item_palette_option" android:id="@+id/paletteForest" />
         <include layout="@layout/item_palette_option" android:id="@+id/paletteCharcoal" />
         <include layout="@layout/item_palette_option" android:id="@+id/paletteRoyal" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteRed" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteOrange" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteYellow" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteGreen" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteBlue" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteIndigo" />
+        <include layout="@layout/item_palette_option" android:id="@+id/paletteViolet" />
 
     </LinearLayout>
 </HorizontalScrollView>

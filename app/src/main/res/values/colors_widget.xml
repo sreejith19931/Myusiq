@@ -4,4 +4,8 @@
     <color name="widget_solid_text_primary">#1C1B1F</color>
     <color name="widget_solid_text_secondary">#49454F</color>
     <color name="widget_solid_icon_tint">#6750A4</color>
+
+    <!-- The glass widget progress bar: dark ink on the light theme. -->
+    <color name="widget_progress_track">#33000000</color>
+    <color name="widget_progress_fill">#1F1F1F</color>
 </resources>

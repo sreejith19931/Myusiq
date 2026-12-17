@@ -25,6 +25,7 @@ class PermissionManager(private val activity: AppCompatActivity) {
     var onStoragePermissionGranted: (() -> Unit)? = null
     var onStoragePermissionDenied: (() -> Unit)? = null
     var onNotificationPermissionResult: ((Boolean) -> Unit)? = null
+    var onBluetoothPermissionResult: ((Boolean) -> Unit)? = null
 
     private val storageWriteLauncher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -57,6 +58,12 @@ class PermissionManager(private val activity: AppCompatActivity) {
         ActivityResultContracts.RequestPermission(),
     ) { isGranted ->
         onNotificationPermissionResult?.invoke(isGranted)
+    }
+
+    val bluetoothPermissionLauncher = activity.registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { isGranted ->
+        onBluetoothPermissionResult?.invoke(isGranted)
     }
 
     fun mediaPermission(): String =

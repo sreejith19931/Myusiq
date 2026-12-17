@@ -60,7 +60,15 @@ class AudioFingerprintingUseCase {
                         val mean = samples.average()
                         val maxPeak = samples.maxOrNull() ?: 0f
                         val minPeak = samples.minOrNull() ?: 0f
-                        "mean:%.2f|max:%.2f|min:%.2f|samples:%d".format(java.util.Locale.US, mean, maxPeak, minPeak, samples.size)
+                        // Keep a compact sampled envelope. Duration, energy and
+                        // mean alone made two different songs of the same length
+                        // look like duplicates; the shape is what tells them
+                        // apart.
+                        val envelope = downsampleEnvelope(samples, FINGERPRINT_ENVELOPE_SIZE)
+                        val envelopeText = envelope.joinToString(",") { String.format(java.util.Locale.US, "%.3f", it) }
+                        "mean:%.2f|max:%.2f|min:%.2f|samples:%d|wave:%s".format(
+                            java.util.Locale.US, mean, maxPeak, minPeak, samples.size, envelopeText,
+                        )
                     } else {
                         "p:none"
                     }
@@ -90,11 +98,30 @@ class AudioFingerprintingUseCase {
         // If duration difference > 4 seconds, they cannot be identical acoustic recordings
         if (durDiffMs > 4000L) return 0.0f
 
-        var score = 1.0f - (durDiffMs.toFloat() / 4000L * 0.3f)
-
         val energy1 = extractValue(fp1, "energy")?.toIntOrNull() ?: 5
         val energy2 = extractValue(fp2, "energy")?.toIntOrNull() ?: 5
         val energyDiff = abs(energy1 - energy2)
+
+        val wave1 = parseEnvelope(extractValue(fp1, "wave"))
+        val wave2 = parseEnvelope(extractValue(fp2, "wave"))
+        if (wave1 != null && wave2 != null) {
+            // Compare the sampled RMS envelope shape. Unrelated tracks with the
+            // same duration and loudness have a low or negative correlation, so
+            // they no longer pass the duplicate threshold (0.82); the same
+            // recording keeps a high positive correlation.
+            val shape = envelopeCorrelation(wave1, wave2)
+            if (shape != null) {
+                val shapeScore = shape.coerceIn(0f, 1f)
+                val durationScore = (1f - durDiffMs.toFloat() / 4000f).coerceIn(0f, 1f)
+                val energyScore = (1f - energyDiff / 20f).coerceIn(0f, 1f)
+                return (shapeScore * 0.80f + durationScore * 0.12f + energyScore * 0.08f)
+                    .coerceIn(0f, 1f)
+            }
+        }
+
+        // Older fingerprints have no sampled envelope: keep the previous
+        // coarse score so old data still loads.
+        var score = 1.0f - (durDiffMs.toFloat() / 4000L * 0.3f)
         score -= (energyDiff * 0.05f)
 
         val mean1 = extractValue(fp1, "mean")?.toFloatOrNull() ?: 0f
@@ -122,5 +149,58 @@ class AudioFingerprintingUseCase {
             }
         }
         return null
+    }
+
+    private fun downsampleEnvelope(samples: List<Float>, targetSize: Int): List<Float> {
+        if (samples.size <= targetSize) return samples
+        val out = ArrayList<Float>(targetSize)
+        for (i in 0 until targetSize) {
+            val start = (i * samples.size) / targetSize
+            val end = (((i + 1) * samples.size) / targetSize).coerceAtLeast(start + 1)
+            var sum = 0.0
+            var count = 0
+            for (j in start until end.coerceAtMost(samples.size)) {
+                sum += samples[j]
+                count++
+            }
+            out.add(if (count > 0) (sum / count).toFloat() else 0f)
+        }
+        return out
+    }
+
+    private fun parseEnvelope(raw: String?): FloatArray? {
+        if (raw.isNullOrBlank()) return null
+        val values = raw.split(",").mapNotNull { it.toFloatOrNull() }
+        return if (values.size >= 2) values.toFloatArray() else null
+    }
+
+    /** Normalised Pearson correlation of two sampled envelopes, or null if flat. */
+    private fun envelopeCorrelation(a: FloatArray, b: FloatArray): Float? {
+        val n = minOf(a.size, b.size)
+        if (n < 2) return null
+        var meanA = 0.0
+        var meanB = 0.0
+        for (i in 0 until n) {
+            meanA += a[i]
+            meanB += b[i]
+        }
+        meanA /= n
+        meanB /= n
+        var cov = 0.0
+        var varA = 0.0
+        var varB = 0.0
+        for (i in 0 until n) {
+            val da = a[i] - meanA
+            val db = b[i] - meanB
+            cov += da * db
+            varA += da * da
+            varB += db * db
+        }
+        if (varA <= 1e-9 || varB <= 1e-9) return null
+        return (cov / kotlin.math.sqrt(varA * varB)).toFloat().coerceIn(-1f, 1f)
+    }
+
+    private companion object {
+        const val FINGERPRINT_ENVELOPE_SIZE = 32
     }
 }

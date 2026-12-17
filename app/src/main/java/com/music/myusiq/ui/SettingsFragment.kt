@@ -28,6 +28,18 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             view.findViewById<View>(R.id.hubReportBug),
         )
         if (rows.size < 8) return
+        // Keywords make sub-setting concepts findable from the hub without
+        // turning every subpage into a separate search index.
+        val keywords = mapOf(
+            R.id.hubAudio to "equalizer eq preset bass boost virtualizer reverb loudness crossfade gapless replaygain replay gain speed tempo pitch balance mono ducking volume sleep timer fade bluetooth audio",
+            R.id.hubAppearance to "theme light dark system palette colors colour font typography blur adaptive album art visualizer fft mini player",
+            R.id.hubLyrics to "lyrics lyric offset sync transliterate editor single line overlay focus blur tap seek",
+            R.id.hubLibrary to "library folders scan storage short audio filter auto improve janitor duplicates",
+            R.id.hubMaintenance to "backup restore export import recovery history maintenance",
+            R.id.hubAbout to "about version update changelog privacy",
+            R.id.hubWhatsNew to "whats new changelog release notes",
+            R.id.hubReportBug to "report bug log crash feedback",
+        )
         val section1 = view.findViewById<View>(R.id.sectionSound)
         val card1 = rows[0].parent?.parent as? android.view.ViewGroup ?: return // card holding rows 0..2
         val section2 = view.findViewById<View>(R.id.sectionLibrary)
@@ -47,7 +59,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
                 if (q.isEmpty()) return true
                 val title = row.findViewById<TextView>(R.id.tvHubTitle).text.toString()
                 val subtitle = row.findViewById<TextView>(R.id.tvHubSubtitle).text.toString()
-                return title.contains(q, ignoreCase = true) || subtitle.contains(q, ignoreCase = true)
+                val extra = keywords[row.id].orEmpty()
+                return title.contains(q, ignoreCase = true) ||
+                    subtitle.contains(q, ignoreCase = true) ||
+                    extra.contains(q, ignoreCase = true)
             }
             val vis1 = rows.take(3).map { matches(it) }
             rows.take(3).forEachIndexed { i, row -> row.visibility = if (vis1[i]) View.VISIBLE else View.GONE }
@@ -71,7 +86,7 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             divLibraryMaintenance.visibility = if (vis2[0] && vis2[1]) View.VISIBLE else View.GONE
             val showS3 = q.isEmpty() || vis3 || vis4 || vis5
             section3.visibility = if (showS3) View.VISIBLE else View.GONE
-            card3.visibility = if (showS3) View.VISIBLE else View.GONE
+            card3.visibility = if (q.isEmpty() || vis3) View.VISIBLE else View.GONE
             card4.visibility = if (q.isEmpty() || vis4) View.VISIBLE else View.GONE
             // An empty card under a badge looks like a bug; hide it too.
             view.findViewById<View>(R.id.cardReportBug).visibility =

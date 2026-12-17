@@ -99,6 +99,12 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
 
         val switchFadeIn = view.findViewById<MaterialSwitch>(R.id.switchFadeIn)
         val switchFadeOut = view.findViewById<MaterialSwitch>(R.id.switchFadeOut)
+        // Packet copy cannot apply a gain fade. Disable the switches instead of
+        // offering a control that silently does nothing.
+        switchFadeIn.isEnabled = false
+        switchFadeOut.isEnabled = false
+        switchFadeIn.alpha = 0.5f
+        switchFadeOut.alpha = 0.5f
         val waveformView = view.findViewById<TrimmerWaveformView>(R.id.trimmerWaveformView)
 
         localPlayer = ExoPlayer.Builder(requireContext()).build()
@@ -351,7 +357,11 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
 
     private fun executeTrim(song: Song, startMs: Int, endMs: Int, replace: Boolean, newName: String, fadeIn: Boolean, fadeOut: Boolean) {
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val appContext = requireContext().applicationContext
             var temp: File? = null
+            var replaceBackup: File? = null
+            var replaceUri: android.net.Uri? = null
+            var replaced = false
             try {
                 val originalFile = File(song.path)
                 if (!originalFile.exists()) {
@@ -360,9 +370,12 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
                     }
                     return@launch
                 }
+                if (fadeIn || fadeOut) {
+                    throw java.io.IOException("fade in/out is not supported")
+                }
 
                 val ext = if (originalFile.extension.isNotBlank()) originalFile.extension else "mp3"
-                val tempFile = File(requireContext().cacheDir, "trim_${System.currentTimeMillis()}.$ext")
+                val tempFile = File(appContext.cacheDir, "trim_${System.currentTimeMillis()}.$ext")
                 temp = tempFile
 
                 val success = AudioTrimmerUtil.trimAudio(
@@ -375,14 +388,26 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
                 var publishedFile: File? = null
                 if (replace) {
                     val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+                    replaceUri = uri
+                    // Keep a rollback copy before touching the only song file.
+                    replaceBackup = File(appContext.cacheDir, "trim_backup_${System.currentTimeMillis()}.$ext").also { backup ->
+                        originalFile.inputStream().use { input -> backup.outputStream().use { out -> input.copyTo(out) } }
+                    }
                     try {
-                        requireContext().contentResolver.openOutputStream(uri, "rwt")?.use { output ->
-                            tempFile.inputStream().use { input -> input.copyTo(output) }
+                        val output = appContext.contentResolver.openOutputStream(uri, "rwt")
+                            ?: throw java.io.IOException("cannot open output for replace")
+                        output.use { out ->
+                            tempFile.inputStream().use { input -> input.copyTo(out) }
                         }
+                        replaced = true
                         tempFile.delete()
+                        replaceBackup?.delete()
+                        replaceBackup = null
                     } catch (e: SecurityException) {
+                        replaceBackup?.delete()
+                        replaceBackup = null
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            val pendingIntent = MediaStore.createWriteRequest(requireContext().contentResolver, listOf(uri))
+                            val pendingIntent = MediaStore.createWriteRequest(appContext.contentResolver, listOf(uri))
                             withContext(Dispatchers.Main) {
                                 if (isAdded) {
                                     Toast.makeText(requireContext(), R.string.trim_error_no_permission, Toast.LENGTH_LONG).show()
@@ -391,6 +416,18 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
                             }
                         }
                         return@launch
+                    } catch (e: Exception) {
+                        // Put the original bytes back on any failure.
+                        try {
+                            replaceBackup?.let { backup ->
+                                appContext.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
+                                    backup.inputStream().use { input -> input.copyTo(out) }
+                                }
+                            }
+                        } catch (_: Exception) {}
+                        replaceBackup?.delete()
+                        replaceBackup = null
+                        throw e
                     }
                 } else {
                     publishedFile = publishTrimmedCopy(tempFile, newName, ext)
@@ -415,6 +452,18 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
                     }
                 }
             } catch (e: Exception) {
+                if (replace && replaced) {
+                    try {
+                        replaceBackup?.let { backup ->
+                            replaceUri?.let { uri ->
+                                appContext.contentResolver.openOutputStream(uri, "rwt")?.use { out ->
+                                    backup.inputStream().use { input -> input.copyTo(out) }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {}
+                }
+                replaceBackup?.delete()
                 temp?.delete()
                 withContext(Dispatchers.Main) {
                     showTrimError(e, song, startMs, endMs, replace, newName, fadeIn, fadeOut)

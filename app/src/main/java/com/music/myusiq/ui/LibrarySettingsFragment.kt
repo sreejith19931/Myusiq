@@ -26,13 +26,16 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
             setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
         }
 
+        val appContext = requireContext().applicationContext
+        val sharedPreferences = com.music.myusiq.utils.MyusiqPrefs.get(requireContext())
+
         view.findViewById<View>(R.id.rowRescanLibrary).setOnClickListener {
             viewModel.forceScanMediaLibrary(requireContext())
             Toast.makeText(requireContext(), getString(R.string.i18n_rescan_started), Toast.LENGTH_SHORT).show()
         }
 
         view.findViewById<View>(R.id.rowResetFolderRestrictions)?.setOnClickListener {
-            com.music.myusiq.utils.FolderPreferences(requireContext()).clearAllowedFolderUris()
+            com.music.myusiq.utils.FolderPreferences(requireContext()).resetFolderRestrictions()
             viewModel.forceScanMediaLibrary(requireContext())
             Toast.makeText(requireContext(), getString(R.string.i18n_folder_restrictions_cleared), Toast.LENGTH_SHORT).show()
         }
@@ -40,14 +43,18 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
         val switchFilter = view.findViewById<MaterialSwitch>(R.id.switchFilterShort)
         switchFilter.isChecked = com.music.myusiq.utils.MyusiqPrefs.isFilterShortAudioEnabled(requireContext())
         switchFilter.setOnCheckedChangeListener { _, isChecked ->
-            com.music.myusiq.utils.MyusiqPrefs.setFilterShortAudioEnabled(requireContext(), isChecked)
-            Toast.makeText(requireContext(), getString(R.string.i18n_rescan_to_apply), Toast.LENGTH_SHORT).show()
+            sharedPreferences.edit {
+                putBoolean(com.music.myusiq.utils.MyusiqPrefs.KEY_FILTER_SHORT_AUDIO, isChecked)
+            }
+            Toast.makeText(requireContext(), R.string.library_rescan_to_apply, Toast.LENGTH_SHORT).show()
         }
 
         val switchAutoImprove = view.findViewById<MaterialSwitch>(R.id.switchAutoImprove)
-        val isAutoImproveEnabled = com.music.myusiq.utils.MyusiqPrefs
-            .isAutoImproveOrBackgroundScanEnabled(requireContext())
+        val isAutoImproveEnabled = com.music.myusiq.utils.MyusiqPrefs.isAutoImproveEnabled(requireContext())
         switchAutoImprove.isChecked = isAutoImproveEnabled
+        // Restored settings can have the switch on while the periodic work is
+        // missing (a restore does not copy WorkManager's database).
+        com.music.myusiq.service.JanitorAutoImprove.ensureScheduled(appContext)
 
         fun launchJanitorAutoFixIfUnfixedExist() {
             val songs = viewModel.songsLibrary.value
@@ -78,29 +85,17 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
         }
 
         switchAutoImprove.setOnCheckedChangeListener { _, isChecked ->
-            com.music.myusiq.utils.MyusiqPrefs
-                .setAutoImproveMetadataEnabled(requireContext(), isChecked)
-            com.music.myusiq.utils.MyusiqPrefs
-                .setBackgroundAutoScanEnabled(requireContext(), isChecked)
-            val ctx = requireContext().applicationContext
+            sharedPreferences.edit {
+                putBoolean(com.music.myusiq.utils.MyusiqPrefs.KEY_AUTO_IMPROVE, isChecked)
+                putBoolean(com.music.myusiq.utils.MyusiqPrefs.KEY_BACKGROUND_AUTO_SCAN, isChecked)
+            }
             if (isChecked) {
-                val constraints = androidx.work.Constraints.Builder()
-                    .setRequiredNetworkType(androidx.work.NetworkType.UNMETERED)
-                    .setRequiresCharging(true)
-                    .build()
-                val request = androidx.work.PeriodicWorkRequestBuilder<com.music.myusiq.service.JanitorBackgroundWorker>(24, java.util.concurrent.TimeUnit.HOURS)
-                    .setConstraints(constraints)
-                    .build()
-                androidx.work.WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(
-                    "JanitorBackgroundScan",
-                    androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-                    request
-                )
-                Toast.makeText(requireContext(), getString(R.string.i18n_auto_improve_enabled), Toast.LENGTH_SHORT).show()
+                com.music.myusiq.service.JanitorAutoImprove.ensureScheduled(appContext)
+                Toast.makeText(requireContext(), R.string.i18n_auto_improve_enabled, Toast.LENGTH_SHORT).show()
                 launchJanitorAutoFixIfUnfixedExist()
             } else {
-                androidx.work.WorkManager.getInstance(ctx).cancelUniqueWork("JanitorBackgroundScan")
-                Toast.makeText(requireContext(), getString(R.string.i18n_auto_improve_disabled), Toast.LENGTH_SHORT).show()
+                com.music.myusiq.service.JanitorAutoImprove.cancel(appContext)
+                Toast.makeText(requireContext(), R.string.i18n_auto_improve_disabled, Toast.LENGTH_SHORT).show()
             }
         }
 

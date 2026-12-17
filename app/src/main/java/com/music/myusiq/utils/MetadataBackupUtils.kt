@@ -12,9 +12,34 @@ import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.domain.models.SongOverride
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.room.withTransaction
+import com.music.myusiq.DatabaseProvider
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 object MetadataBackupUtils {
+
+    /** Writes through a same-folder temp file and never deletes the old file first. */
+    private fun atomicWriteText(target: File, text: String) {
+        try {
+            target.parentFile?.mkdirs()
+            val temp = File(target.parentFile, "${target.name}.tmp")
+            temp.writeText(text)
+            try {
+                Files.move(
+                    temp.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING,
+                )
+            } catch (_: Exception) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        } catch (e: Exception) {
+            Log.d("MetadataBackupUtils", "Atomic write failed for ${target.absolutePath}: ${e.message}")
+        }
+    }
 
     private fun getPublicBackupFile(): File? {
         val dirs = listOfNotNull(
@@ -125,6 +150,7 @@ object MetadataBackupUtils {
         return null
     }
 
+    @Synchronized
     fun saveOverrideToBackup(context: Context, override: SongOverride) {
         try {
             val appFile = getAppBackupFile(context)
@@ -143,29 +169,20 @@ object MetadataBackupUtils {
                     put("album", item.album)
                     put("genre", item.genre)
                     put("year", item.year)
+                    put("hasManualArtwork", item.hasManualArtwork)
+                    put("albumArtist", item.albumArtist)
+                    put("extraArtists", item.extraArtists)
+                    put("extraGenres", item.extraGenres)
+                    put("trackNumber", item.trackNumber)
+                    put("discNumber", item.discNumber)
+                    put("composer", item.composer)
                 }
                 jsonArray.put(obj)
             }
 
             val jsonString = jsonArray.toString()
-            try {
-                val tempFile = File(appFile.parentFile, "${appFile.name}.tmp")
-                tempFile.writeText(jsonString)
-                if (appFile.exists()) appFile.delete()
-                tempFile.renameTo(appFile)
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "App file write failed: ${e.message}")
-            }
-            try {
-                publicFile?.let { pub ->
-                    val tempPubFile = File(pub.parentFile, "${pub.name}.tmp")
-                    tempPubFile.writeText(jsonString)
-                    if (pub.exists()) pub.delete()
-                    tempPubFile.renameTo(pub)
-                }
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "Public file write failed: ${e.message}")
-            }
+            atomicWriteText(appFile, jsonString)
+            publicFile?.let { pub -> atomicWriteText(pub, jsonString) }
             saveToPublicMediaStore(context, jsonString)
 
             Log.d("MetadataBackupUtils", "Saved metadata override backup for ${override.path}")
@@ -174,6 +191,7 @@ object MetadataBackupUtils {
         }
     }
 
+    @Synchronized
     fun loadOverridesFromBackup(context: Context): List<SongOverride> {
         val appFile = getAppBackupFile(context)
         val publicFile = getPublicBackupFile()
@@ -231,7 +249,14 @@ object MetadataBackupUtils {
                         artist = obj.optString("artist", ""),
                         album = obj.optString("album", ""),
                         genre = obj.optString("genre", ""),
-                        year = obj.optString("year", "")
+                        year = obj.optString("year", ""),
+                        hasManualArtwork = obj.optBoolean("hasManualArtwork", false),
+                        albumArtist = obj.optString("albumArtist", ""),
+                        extraArtists = obj.optString("extraArtists", ""),
+                        extraGenres = obj.optString("extraGenres", ""),
+                        trackNumber = obj.optInt("trackNumber", 0),
+                        discNumber = obj.optInt("discNumber", 0),
+                        composer = obj.optString("composer", ""),
                     )
                 )
             }
@@ -247,10 +272,10 @@ object MetadataBackupUtils {
             val dbOverrides = repository.getAllOverrides()
             if (dbOverrides.isEmpty()) {
                 val backupOverrides = loadOverridesFromBackup(context)
-                backupOverrides.forEach { override ->
-                    repository.upsertOverride(override)
-                }
                 if (backupOverrides.isNotEmpty()) {
+                    // One transaction: a failure restores all rows and the next launch retries.
+                    val db = DatabaseProvider.getDatabase(context)
+                    db.withTransaction { db.songDao().insertSongOverrides(backupOverrides) }
                     Log.d("MetadataBackupUtils", "Restored ${backupOverrides.size} metadata overrides from backup")
                 }
             }
@@ -259,6 +284,7 @@ object MetadataBackupUtils {
         }
     }
 
+    @Synchronized
     fun savePreEditSnapshots(context: Context, snapshots: List<com.music.myusiq.ui.viewmodels.PendingTrackEdit>) {
         try {
             val snapshotFile = File(context.getExternalFilesDir(null), "pre_edit_snapshots.json")
@@ -274,10 +300,16 @@ object MetadataBackupUtils {
                     put("path", edit.path)
                     put("artworkUri", edit.artworkUri?.toString() ?: "")
                     put("lyrics", edit.lyrics ?: "")
+                    put("albumArtist", edit.albumArtist)
+                    put("extraArtists", edit.extraArtists)
+                    put("extraGenres", edit.extraGenres)
+                    put("trackNumber", edit.trackNumber)
+                    put("discNumber", edit.discNumber)
+                    put("composer", edit.composer)
                 }
                 jsonArray.put(obj)
             }
-            snapshotFile.writeText(jsonArray.toString())
+            atomicWriteText(snapshotFile, jsonArray.toString())
             Log.d("MetadataBackupUtils", "Saved pre-edit snapshots for ${snapshots.size} tracks")
         } catch (e: Exception) {
             Log.e("MetadataBackupUtils", "Failed to save pre-edit snapshots", e)
@@ -306,7 +338,13 @@ object MetadataBackupUtils {
                         genre = obj.optString("genre", ""),
                         path = obj.optString("path", ""),
                         artworkUri = artUri,
-                        lyrics = lyrics
+                        lyrics = lyrics,
+                        albumArtist = obj.optString("albumArtist", ""),
+                        extraArtists = obj.optString("extraArtists", ""),
+                        extraGenres = obj.optString("extraGenres", ""),
+                        trackNumber = obj.optInt("trackNumber", 0),
+                        discNumber = obj.optInt("discNumber", 0),
+                        composer = obj.optString("composer", "")
                     )
                 )
             }
@@ -417,12 +455,15 @@ object MetadataBackupUtils {
         return null
     }
 
+    @Synchronized
     fun logTrackEdit(context: Context, oldSong: com.music.myusiq.domain.models.Song, newEdit: com.music.myusiq.ui.viewmodels.PendingTrackEdit) {
         try {
-            val historyFile = getAppHistoryFile(context)
-            val publicFile = getPublicHistoryFile()
             val existing = loadTrackEditHistory(context).toMutableList()
             existing.removeAll { it.songId == oldSong.id }
+            val existingArt = try {
+                ArtworkUtils.getArtworkFile(context, oldSong.id, oldSong.path, oldSong.album)
+                    ?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
+            } catch (_: Exception) { null }
             val item = TrackEditHistoryItem(
                 songId = oldSong.id,
                 path = oldSong.path,
@@ -436,12 +477,45 @@ object MetadataBackupUtils {
                 newArtist = newEdit.artist,
                 newAlbum = newEdit.album,
                 newYear = newEdit.year,
-                newGenre = newEdit.genre
+                newGenre = newEdit.genre,
+                oldAlbumArtist = oldSong.albumArtist,
+                oldExtraArtists = oldSong.extraArtists,
+                oldExtraGenres = oldSong.extraGenres,
+                oldTrackNumber = oldSong.trackNumber,
+                oldDiscNumber = oldSong.discNumber,
+                oldComposer = oldSong.composer,
+                oldArtworkUri = existingArt,
+                newAlbumArtist = newEdit.albumArtist,
+                newExtraArtists = newEdit.extraArtists,
+                newExtraGenres = newEdit.extraGenres,
+                newTrackNumber = newEdit.trackNumber,
+                newDiscNumber = newEdit.discNumber,
+                newComposer = newEdit.composer,
+                newArtworkUri = newEdit.artworkUri?.toString()
             )
             existing.add(0, item)
+            saveTrackEditHistory(context, existing)
+        } catch (e: Exception) {
+            Log.e("MetadataBackupUtils", "Failed to log track edit history", e)
+        }
+    }
 
+    /** The history list after one entry is removed, keeping order and timestamps. */
+    fun withoutHistoryEntry(
+        history: List<TrackEditHistoryItem>,
+        item: TrackEditHistoryItem,
+    ): List<TrackEditHistoryItem> = history.filterNot {
+        it.songId == item.songId && it.timestamp == item.timestamp
+    }
+
+    /** Writes the given history as it is; used by single-entry removal and logging. */
+    @Synchronized
+    fun saveTrackEditHistory(context: Context, history: List<TrackEditHistoryItem>) {
+        try {
+            val historyFile = getAppHistoryFile(context)
+            val publicFile = getPublicHistoryFile()
             val jsonArray = JSONArray()
-            existing.take(100).forEach { h ->
+            history.take(100).forEach { h ->
                 val obj = JSONObject().apply {
                     put("songId", h.songId)
                     put("path", h.path)
@@ -456,26 +530,33 @@ object MetadataBackupUtils {
                     put("newAlbum", h.newAlbum)
                     put("newYear", h.newYear)
                     put("newGenre", h.newGenre)
+                    put("oldAlbumArtist", h.oldAlbumArtist)
+                    put("oldExtraArtists", h.oldExtraArtists)
+                    put("oldExtraGenres", h.oldExtraGenres)
+                    put("oldTrackNumber", h.oldTrackNumber)
+                    put("oldDiscNumber", h.oldDiscNumber)
+                    put("oldComposer", h.oldComposer)
+                    put("oldArtworkUri", h.oldArtworkUri ?: "")
+                    put("newAlbumArtist", h.newAlbumArtist)
+                    put("newExtraArtists", h.newExtraArtists)
+                    put("newExtraGenres", h.newExtraGenres)
+                    put("newTrackNumber", h.newTrackNumber)
+                    put("newDiscNumber", h.newDiscNumber)
+                    put("newComposer", h.newComposer)
+                    put("newArtworkUri", h.newArtworkUri ?: "")
                 }
                 jsonArray.put(obj)
             }
             val jsonString = jsonArray.toString()
-            try {
-                historyFile.writeText(jsonString)
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "App history write failed: ${e.message}")
-            }
-            try {
-                publicFile?.writeText(jsonString)
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "Public history write failed: ${e.message}")
-            }
+            atomicWriteText(historyFile, jsonString)
+            publicFile?.let { atomicWriteText(it, jsonString) }
             saveHistoryToPublicMediaStore(context, jsonString)
         } catch (e: Exception) {
-            Log.e("MetadataBackupUtils", "Failed to log track edit history", e)
+            Log.e("MetadataBackupUtils", "Failed to save track edit history", e)
         }
     }
 
+    @Synchronized
     fun loadTrackEditHistory(context: Context): List<TrackEditHistoryItem> {
         val appFile = getAppHistoryFile(context)
         val publicFile = getPublicHistoryFile()
@@ -518,7 +599,21 @@ object MetadataBackupUtils {
                         newArtist = obj.optString("newArtist", ""),
                         newAlbum = obj.optString("newAlbum", ""),
                         newYear = obj.optString("newYear", ""),
-                        newGenre = obj.optString("newGenre", "")
+                        newGenre = obj.optString("newGenre", ""),
+                        oldAlbumArtist = obj.optString("oldAlbumArtist", ""),
+                        oldExtraArtists = obj.optString("oldExtraArtists", ""),
+                        oldExtraGenres = obj.optString("oldExtraGenres", ""),
+                        oldTrackNumber = obj.optInt("oldTrackNumber", 0),
+                        oldDiscNumber = obj.optInt("oldDiscNumber", 0),
+                        oldComposer = obj.optString("oldComposer", ""),
+                        oldArtworkUri = obj.optString("oldArtworkUri", "").ifBlank { null },
+                        newAlbumArtist = obj.optString("newAlbumArtist", ""),
+                        newExtraArtists = obj.optString("newExtraArtists", ""),
+                        newExtraGenres = obj.optString("newExtraGenres", ""),
+                        newTrackNumber = obj.optInt("newTrackNumber", 0),
+                        newDiscNumber = obj.optInt("newDiscNumber", 0),
+                        newComposer = obj.optString("newComposer", ""),
+                        newArtworkUri = obj.optString("newArtworkUri", "").ifBlank { null }
                     )
                 )
             }
@@ -529,12 +624,32 @@ object MetadataBackupUtils {
         }
     }
 
+    @Synchronized
     fun clearTrackEditHistory(context: Context) {
         try {
             val appFile = getAppHistoryFile(context)
             val publicFile = getPublicHistoryFile()
             if (appFile.exists()) appFile.delete()
             if (publicFile != null && publicFile.exists()) publicFile.delete()
+            // The history is also mirrored to Downloads/.myusiq_backup through
+            // MediaStore. Delete those rows too, or the next load brings them back.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val queryUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
+                val selectionArgs = arrayOf("track_edit_history.json")
+                val ids = mutableListOf<Long>()
+                try {
+                    resolver.query(queryUri, arrayOf(MediaStore.MediaColumns._ID), selection, selectionArgs, null)?.use { cursor ->
+                        while (cursor.moveToNext()) ids.add(cursor.getLong(0))
+                    }
+                } catch (_: Exception) {}
+                ids.forEach { id ->
+                    try {
+                        resolver.delete(ContentUris.withAppendedId(queryUri, id), null, null)
+                    } catch (_: Exception) {}
+                }
+            }
         } catch (_: Exception) {}
     }
 }
@@ -552,5 +667,19 @@ data class TrackEditHistoryItem(
     val newArtist: String,
     val newAlbum: String,
     val newYear: String,
-    val newGenre: String
+    val newGenre: String,
+    val oldAlbumArtist: String = "",
+    val oldExtraArtists: String = "",
+    val oldExtraGenres: String = "",
+    val oldTrackNumber: Int = 0,
+    val oldDiscNumber: Int = 0,
+    val oldComposer: String = "",
+    val oldArtworkUri: String? = null,
+    val newAlbumArtist: String = "",
+    val newExtraArtists: String = "",
+    val newExtraGenres: String = "",
+    val newTrackNumber: Int = 0,
+    val newDiscNumber: Int = 0,
+    val newComposer: String = "",
+    val newArtworkUri: String? = null,
 )

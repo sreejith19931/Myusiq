@@ -119,9 +119,30 @@ object DatabaseProvider {
         }
     }
 
+    /** 19 → 20 adds star ratings and the smart-playlist minimum rating. */
+    val MIGRATION_19_20 = object : Migration(19, 20) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            LibrarySchema.migrate19to20(SupportSchemaSession(db))
+        }
+    }
+
+    /** 20 → 21 adds manual track bookmarks. */
+    val MIGRATION_20_21 = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            LibrarySchema.migrate20to21(SupportSchemaSession(db))
+        }
+    }
+
+    /** 21 → 22 adds the richer tag columns to song_overrides. */
+    val MIGRATION_21_22 = object : Migration(21, 22) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            LibrarySchema.migrate21to22(SupportSchemaSession(db))
+        }
+    }
+
     private val ORDERED_MIGRATIONS: Array<Migration> by lazy {
         val legacy = (1..12).map { startVersion -> catchUpMigration(startVersion) }
-        (legacy + MIGRATION_13_14 + MIGRATION_14_15 + MIGRATION_15_16 + MIGRATION_16_17 + MIGRATION_17_18 + MIGRATION_18_19)
+        (legacy + MIGRATION_13_14 + MIGRATION_14_15 + MIGRATION_15_16 + MIGRATION_16_17 + MIGRATION_17_18 + MIGRATION_18_19 + MIGRATION_19_20 + MIGRATION_20_21 + MIGRATION_21_22)
             .toTypedArray()
     }
 
@@ -193,6 +214,10 @@ object DatabaseProvider {
                 Log.i(TAG, "Copied the database before migrating schema $onDisk to $appSchema")
             } else {
                 Log.w(TAG, "Could not copy the database before migrating schema $onDisk")
+                runCatching { copy.delete() }
+                for (suffix in listOf("-wal", "-shm")) {
+                    File(folder, copy.name + suffix).delete()
+                }
             }
         }
         prunePreMigrationCopies(folder)
@@ -245,7 +270,11 @@ object DatabaseProvider {
         if (versions.size <= keep) return 0
         var deleted = 0
         versions.drop(keep).forEach { version ->
-            if (File(folder, "$PRE_MIGRATION_PREFIX$version").delete()) deleted++
+            val main = File(folder, "$PRE_MIGRATION_PREFIX$version")
+            if (main.delete()) deleted++
+            for (suffix in listOf("-wal", "-shm", "-journal")) {
+                File(folder, main.name + suffix).delete()
+            }
         }
         return deleted
     }
@@ -290,6 +319,7 @@ object DatabaseProvider {
         val folder = context.getDatabasePath(DATABASE_NAME).parentFile ?: return emptyList()
         return folder.listFiles().orEmpty()
             .filter { it.isFile && it.length() > 0L }
+            .filterNot { it.name.endsWith("-wal") || it.name.endsWith("-shm") || it.name.endsWith("-journal") }
             .filter {
                 it.name.startsWith("$DATABASE_NAME.recovery-") ||
                     it.name.startsWith(PRE_MIGRATION_PREFIX)
@@ -335,13 +365,20 @@ object DatabaseProvider {
             val target = File(dir, "$DATABASE_NAME.recovery-$stamp$suffix")
             val ok = runCatching { source.renameTo(target) }.getOrDefault(false)
             if (!ok) {
-                // Rename can fail across volumes; copy then remove the original.
-                runCatching {
+                // Rename can fail across volumes; copy, verify, then remove the
+                // original. Never delete the source if the copy did not land.
+                val copied = runCatching {
                     source.copyTo(target, overwrite = true)
-                    source.delete()
+                    target.exists() && target.length() == source.length()
+                }.getOrDefault(false)
+                if (copied) {
+                    runCatching { source.delete() }
+                } else {
+                    Log.w(TAG, "Could not move $source to recovery file $target")
+                    continue
                 }
             }
-            if (suffix.isEmpty()) moved = target
+            if (suffix.isEmpty() && target.exists()) moved = target
         }
 
         if (moved != null) {

@@ -27,6 +27,7 @@ import com.music.myusiq.utils.applyAppTypography
 import com.music.myusiq.utils.PathMatch
 import com.music.myusiq.utils.PlatformUtils
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -39,7 +40,8 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
     private lateinit var customFolderAdapter: CustomFolderAdapter
 
     private var discoveredFoldersList = listOf<FolderItem>()
-    private var cachedFolderMap: Map<String, Int>? = null
+    @Volatile private var cachedFolderMap: Map<String, Int>? = null
+    private var folderScanJob: Job? = null
 
     // Scan-all selection snapshot. The default is NOTHING selected: users opt
     // folders in by toggling them on. The blacklist is only written when the
@@ -190,11 +192,13 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
             return
         }
 
+        folderScanJob?.cancel()
         binding.pbLoadingFolders.visibility = View.VISIBLE
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            val ctx = context ?: return@launch
+        folderScanJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            val ctx = context?.applicationContext ?: return@launch
             val scanner = AndroidMusicScanner(ctx)
-            val songs = scanner.scanAllSongs()
+            // Setup lists folders before any rescan exists, so it walks too.
+            val songs = scanner.scanAllSongs(deep = true)
 
             val folderMap = mutableMapOf<String, Int>()
             songs.forEach { song ->
@@ -220,9 +224,9 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
                 }
             }
 
-            cachedFolderMap = folderMap
-
             withContext(Dispatchers.Main) {
+                // Publish on Main only, after the scan is complete.
+                cachedFolderMap = folderMap
                 _binding?.let { b ->
                     b.pbLoadingFolders.visibility = View.GONE
                     refreshFolderInclusions()
@@ -230,6 +234,7 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
             }
         }
     }
+
 
     private fun refreshFolderInclusions() {
         val folderMap = cachedFolderMap
@@ -406,6 +411,8 @@ class SetupFoldersFragment : Fragment(R.layout.fragment_setup_folders) {
     }
 
     override fun onDestroyView() {
+        folderScanJob?.cancel()
+        folderScanJob = null
         super.onDestroyView()
         (activity as? SetupActivity)?.registerFoldersFragment(null)
         _binding = null

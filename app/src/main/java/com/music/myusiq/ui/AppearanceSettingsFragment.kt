@@ -63,6 +63,15 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         val switchFftVisualizer = view.findViewById<MaterialSwitch>(R.id.switchFftVisualizer)
         val switchAppTypography = view.findViewById<MaterialSwitch>(R.id.switchAppTypography)
 
+        // Wait for the saved values before accepting taps, so a fast tap cannot
+        // write a default over the stored theme or palette.
+        toggleThemeMode.isEnabled = false
+        switchColorPalette.isEnabled = false
+        switchAlbumArtTheming.isEnabled = false
+        switchBlurredBackground.isEnabled = false
+        switchFftVisualizer.isEnabled = false
+        switchAppTypography.isEnabled = false
+
         val swatches = mapOf(
             "system_colors" to view.findViewById<View>(R.id.paletteDefault),
             "palette_midnight" to view.findViewById<View>(R.id.paletteMidnight),
@@ -123,21 +132,16 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             switchBlurredBackground.isChecked = useBlurredBg
             switchAppTypography.isChecked = useCustomFont
 
-            val switchGlassmorphism = view.findViewById<MaterialSwitch>(R.id.switchGlassmorphismPlayer)
-            val useGlass = themeManager.useGlassmorphismPlayerFlow.first()
-            switchGlassmorphism?.isChecked = useGlass
-            switchGlassmorphism?.setOnCheckedChangeListener { _, isChecked ->
-                if (isInitialSetup) return@setOnCheckedChangeListener
-                viewLifecycleOwner.lifecycleScope.launch {
-                    themeManager.saveUseGlassmorphismPlayer(isChecked)
-                    viewModel.notifySettingsChanged()
-                }
-            }
-
             // FFT
             switchFftVisualizer.isChecked =
-                com.music.myusiq.utils.MyusiqPrefs.isFftVisualizerEnabled(requireContext())
+                com.music.myusiq.utils.MyusiqPrefs.bool(com.music.myusiq.utils.MyusiqPrefs.get(requireContext()), com.music.myusiq.utils.MyusiqPrefs.KEY_FFT_VISUALIZER, false)
 
+            toggleThemeMode.isEnabled = true
+            switchColorPalette.isEnabled = true
+            switchAlbumArtTheming.isEnabled = true
+            switchBlurredBackground.isEnabled = true
+            switchFftVisualizer.isEnabled = true
+            switchAppTypography.isEnabled = true
             isInitialSetup = false
         }
 
@@ -168,6 +172,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 viewLifecycleOwner.lifecycleScope.launch {
                     themeManager.saveThemeMode(selection)
                     themeManager.applyThemeMode(selection)
+                    com.music.myusiq.service.WidgetThemeSync.syncIfThemeChanged(requireContext())
                     // The Activity handles the uiMode change itself and repaints
                     // the page, the player and the chrome in place.
                 }
@@ -228,6 +233,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         }
 
         switchFftVisualizer.setOnCheckedChangeListener { _, isChecked ->
+            if (isInitialSetup) return@setOnCheckedChangeListener
             if (isChecked) {
                 if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     updateFftVisualizerPref(true)

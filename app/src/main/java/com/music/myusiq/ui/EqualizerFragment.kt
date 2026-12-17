@@ -68,9 +68,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             return@registerForActivityResult
         }
         com.music.myusiq.audio.ParametricEqStore.setBands(ctx, bands.first, bands.second)
-        view?.findViewById<MaterialSwitch>(R.id.switchPeq)?.isChecked = true
         com.music.myusiq.audio.ParametricEqStore.setEnabled(ctx, true)
-        rebuildPeqBands()
+        view?.findViewById<MaterialSwitch>(R.id.switchPeq)?.isChecked = true
+        refreshPeqUi()
         android.widget.Toast.makeText(
             ctx,
             getString(R.string.peq_import_ok, bands.first.size, formatDb(bands.second)),
@@ -94,6 +94,19 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
 
     private fun refreshPeqCurve() {
         view?.findViewById<com.music.myusiq.ui.components.PeqResponseView>(R.id.peqResponseView)?.refresh()
+    }
+
+    /** Redraws the parametric controls after the device route changes. */
+    private fun refreshPeqUi() {
+        val ctx = context ?: return
+        view?.findViewById<MaterialSwitch>(R.id.switchPeq)?.isChecked =
+            com.music.myusiq.audio.ParametricEqStore.enabled
+        val preamp = com.music.myusiq.audio.ParametricEqStore.preampDb
+        view?.findViewById<com.google.android.material.slider.Slider>(R.id.sliderPeqPreamp)?.value =
+            com.music.myusiq.audio.ParametricEqStore.snapPreamp(preamp).toFloat()
+        view?.findViewById<TextView>(R.id.tvPeqPreamp)?.text =
+            String.format(java.util.Locale.US, "%+.1f dB", preamp)
+        rebuildPeqBands()
     }
 
     private fun updatePeqSummary() {
@@ -143,7 +156,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             layoutParams = LinearLayout.LayoutParams(dp(110), LinearLayout.LayoutParams.WRAP_CONTENT)
             hint = getString(R.string.peq_band_freq_hint)
             inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(if (band.freqHz == band.freqHz.toLong().toDouble()) band.freqHz.toLong().toString() else String.format(java.util.Locale.US, "%.1f", band.freqHz))
+            setText(formatFrequency(band.freqHz))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setSimpleItems(freqPresets)
             setOnItemClickListener { _, _, position, _ ->
@@ -173,11 +186,13 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         header.addView(delete)
         row.addView(header)
 
-        val freq = { f: Double -> f.coerceIn(10.0, 24000.0) }
+        val freq = { f: Double -> com.music.myusiq.audio.ParametricEqStore.sanitizeFrequency(f) }
         freqInput.setOnFocusChangeListener { _, hasFocus ->
             if (!hasFocus) {
                 val parsed = freqInput.text?.toString()?.toDoubleOrNull() ?: currentBand.freqHz
                 commitBand { it.copy(freqHz = freq(parsed)) }
+                // Show the value that was really saved, not the rejected text.
+                freqInput.setText(formatFrequency(currentBand.freqHz))
             }
         }
 
@@ -209,10 +224,10 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
 
         val gainLabel = ctx.getString(R.string.a11y_peq_gain)
         val gainSlider = com.google.android.material.slider.Slider(ctx).apply {
-            valueFrom = -12f
-            valueTo = 12f
-            stepSize = 0.5f
-            value = band.gainDb.toFloat()
+            valueFrom = com.music.myusiq.audio.ParametricEqStore.MIN_GAIN_DB.toFloat()
+            valueTo = com.music.myusiq.audio.ParametricEqStore.MAX_GAIN_DB.toFloat()
+            stepSize = com.music.myusiq.audio.ParametricEqStore.GAIN_STEP_DB.toFloat()
+            value = com.music.myusiq.audio.ParametricEqStore.snapGain(band.gainDb).toFloat()
             contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
                 gainLabel,
                 String.format(java.util.Locale.US, "%+.1f dB", value),
@@ -229,15 +244,16 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         }
         row.addView(labeledSliderRow(ctx.getString(R.string.peq_gain_label), gainSlider))
 
+        val initialQ = com.music.myusiq.audio.ParametricEqStore.snapQ(band.q)
         val qText = TextView(ctx).apply {
-            text = String.format(java.util.Locale.US, "%.1f", band.q)
+            text = String.format(java.util.Locale.US, "%.1f", initialQ)
         }
         val qLabel = ctx.getString(R.string.a11y_peq_q)
         val qSlider = com.google.android.material.slider.Slider(ctx).apply {
-            valueFrom = 0.2f
-            valueTo = 16f
-            stepSize = 0.1f
-            value = band.q.toFloat()
+            valueFrom = com.music.myusiq.audio.ParametricEqStore.MIN_Q.toFloat()
+            valueTo = com.music.myusiq.audio.ParametricEqStore.MAX_Q.toFloat()
+            stepSize = com.music.myusiq.audio.ParametricEqStore.Q_STEP.toFloat()
+            value = com.music.myusiq.audio.ParametricEqStore.snapQ(band.q).toFloat()
             contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
                 qLabel,
                 String.format(java.util.Locale.US, "%.1f", value),
@@ -270,6 +286,10 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         "16k" -> "16000"
         else -> preset
     }
+
+    private fun formatFrequency(value: Double): String =
+        if (value == value.toLong().toDouble()) value.toLong().toString()
+        else String.format(java.util.Locale.US, "%.1f", value)
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -317,6 +337,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                             spinnerDeviceProfile?.setText(profiles[activeRouteIndex], false)
                             EqualizerManager.switchProfile(safeAppContext, activeRouteIndex)
                             buildPresetInterfaceList()
+                            refreshPeqUi()
                         }
                     }
                 }
@@ -425,6 +446,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         spinnerDeviceProfile?.setOnItemClickListener { _, _, position, _ ->
             EqualizerManager.switchProfile(safeAppContext, position)
             buildPresetInterfaceList()
+            refreshPeqUi()
         }
         buildPresetInterfaceList()
 
@@ -435,14 +457,12 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                 for (i in 0 until numBands) {
                     bands[i] = EqualizerManager.getBandLevel(i.toShort())
                 }
-                val presetJson = """
-                    {
-                      "profile": "${spinnerDeviceProfile?.text ?: "Custom"}",
-                      "bands": $bands,
-                      "bassBoost": ${EqualizerManager.bassBoostStrength.value},
-                      "virtualizer": ${EqualizerManager.virtualizerStrength.value}
-                    }
-                """.trimIndent()
+                val presetJson = com.music.myusiq.utils.EqualizerPresetJson.build(
+                    profileName = spinnerDeviceProfile?.text?.toString() ?: "Custom",
+                    bands = bands,
+                    bassBoost = EqualizerManager.bassBoostStrength.value.toInt(),
+                    virtualizer = EqualizerManager.virtualizerStrength.value.toInt(),
+                )
 
                 val file = File(requireContext().cacheDir, "myusiq_eq_preset_${System.currentTimeMillis()}.json")
                 file.writeText(presetJson)
@@ -516,7 +536,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         // Manual preamp control (e.g. after hand-tuning loud bands).
         view.findViewById<com.google.android.material.slider.Slider>(R.id.sliderPeqPreamp)?.apply {
             val preampLabel = getString(R.string.a11y_peq_preamp)
-            value = com.music.myusiq.audio.ParametricEqStore.preampDb.toFloat().coerceIn(valueFrom, valueTo)
+            value = com.music.myusiq.audio.ParametricEqStore.snapPreamp(
+                com.music.myusiq.audio.ParametricEqStore.preampDb
+            ).toFloat().coerceIn(valueFrom, valueTo)
             contentDescription = com.music.myusiq.utils.SeekAccessibility.sliderValue(
                 preampLabel,
                 String.format(java.util.Locale.US, "%+.1f dB", value),

@@ -181,6 +181,34 @@ open class MyusiqWidgetProvider : AppWidgetProvider() {
             WidgetRendering.applyTheme(views, palette, isGlass = true, shuffleOn = shuffleOn)
         }
 
+        /** Average opaque cover colour, used only when adaptive colours are on. */
+        private fun coverAccent(bitmap: android.graphics.Bitmap, fallback: Int): Int {
+            if (bitmap.width <= 0 || bitmap.height <= 0) return fallback
+            val grid = 8
+            var red = 0L
+            var green = 0L
+            var blue = 0L
+            var count = 0
+            for (gy in 0 until grid) {
+                val y = gy * (bitmap.height - 1) / (grid - 1)
+                for (gx in 0 until grid) {
+                    val x = gx * (bitmap.width - 1) / (grid - 1)
+                    val pixel = bitmap.getPixel(x, y)
+                    if (android.graphics.Color.alpha(pixel) < 128) continue
+                    red += android.graphics.Color.red(pixel)
+                    green += android.graphics.Color.green(pixel)
+                    blue += android.graphics.Color.blue(pixel)
+                    count++
+                }
+            }
+            if (count == 0) return fallback
+            return android.graphics.Color.rgb(
+                (red / count).toInt(),
+                (green / count).toInt(),
+                (blue / count).toInt(),
+            )
+        }
+
         private fun loadAlbumArt(
             context: Context,
             appWidgetManager: AppWidgetManager,
@@ -203,8 +231,15 @@ open class MyusiqWidgetProvider : AppWidgetProvider() {
                     standardViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
                     expandedViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
                 }
-                updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, palette, shuffleOn)
-                updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, palette, shuffleOn)
+                val activePalette = if (bitmap != null &&
+                    com.music.myusiq.utils.AdaptiveColorPolicy.isAlbumArtThemingEnabled(context)
+                ) {
+                    palette.copy(accent = coverAccent(bitmap, palette.accent))
+                } else {
+                    palette
+                }
+                updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, activePalette, shuffleOn)
+                updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, activePalette, shuffleOn)
 
                 val combinedViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     RemoteViews(

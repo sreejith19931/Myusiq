@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Row state, appended to the spoken label. -->
+    <string name="a11y_state_playing">Playing</string>
+    <string name="a11y_state_selected">Selected</string>
+
+    <!-- The collapsed mini player is one row. -->
+    <string name="a11y_open_player">Open player, %1$s</string>
+    <string name="a11y_open_player_empty">Open player</string>
+
+    <!-- Queue row menu. -->
+    <string name="queue_remove_track">Remove from queue</string>
+
+    <!-- Home screen widget buttons. -->
+    <string name="widget_play_or_pause">Play or pause</string>
+    <string name="widget_play">Play</string>
+    <string name="widget_pause">Pause</string>
+</resources>

@@ -75,11 +75,13 @@ class WearSyncDelegate(
                 "/myusiq/play_pause", "/play_pause" -> bridge.playOrPause()
                 "/myusiq/next", "/next" -> bridge.next()
                 "/myusiq/prev", "/prev" -> bridge.prev()
+                // No FLAG_SHOW_UI: a volume press on the watch must not pop a
+                // panel on the phone. The step is applied silently.
                 "/myusiq/vol_up", "/vol_up" -> context.getSystemService(AudioManager::class.java)?.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, VolumeFlags
                 )
                 "/myusiq/vol_down", "/vol_down" -> context.getSystemService(AudioManager::class.java)?.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, VolumeFlags
                 )
                 "/myusiq/play_index", "/play_index" -> {
                     payload?.let { bytes ->
@@ -95,6 +97,11 @@ class WearSyncDelegate(
                     bridge.setSleepEndMode(payload?.let { String(it).trim() } ?: "off")
                 }
                 "/myusiq/sleep_cancel", "/sleep_cancel" -> bridge.cancelSleep()
+                "/myusiq/request_sync", "/request_sync" -> {
+                    lastArtworkTrackKey = null
+                    lastArtworkSentTrackKey = null
+                    syncState(force = true, urgent = true)
+                }
             }
             // A command reply is a direct answer to the watch: send it now.
             syncState(force = true, urgent = true)
@@ -264,5 +271,10 @@ class WearSyncDelegate(
                 Log.e("PlaybackService", "Error syncing playlists to wearables", e)
             }
         }
+    }
+
+    private companion object {
+        /** No panel or sound on the phone for a volume press on the watch. */
+        val VolumeFlags = AudioManager.FLAG_REMOVE_SOUND_AND_VIBRATE
     }
 }

@@ -65,12 +65,15 @@ class TracksFragment : Fragment(), BackPressHandler {
     private var tvHeaderTitle: TextView? = null
     private var tvHeaderSubtitle: TextView? = null
     private var btnSort: MaterialButton? = null
+    private var ivSortDirection: ImageView? = null
     private var btnBatchEdit: MaterialButton? = null
     private var fabShuffleAll: ExtendedFloatingActionButton? = null
     private var fabGoToTop: View? = null
     private var layoutShimmer: View? = null
     private var btnBack: View? = null
     private var isSelectionMode = false
+    /** Cached once per view: a file listing on every empty update would stall. */
+    private var recoveryCopyCount: Int? = null
     private var activeAlphabetMap: Map<Char, Int> = emptyMap()
     private val selectedSongs = MutableStateFlow<Set<Long>>(emptySet())
 
@@ -96,6 +99,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         const val UI_PREFS = "ui_prefs"
         const val KEY_GROUPING = "tracks_grouping"
         const val KEY_GROUPING_DIRECTION = "tracks_grouping_direction"
+        const val STATE_SELECTION = "tracks_selection_state"
     }
 
     override fun onBackPressed(): Boolean {
@@ -144,6 +148,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         }
         
         btnSort = view.findViewById(R.id.btnSort)
+        ivSortDirection = view.findViewById(R.id.ivSortDirection)
         btnBatchEdit = view.findViewById(R.id.btnBatchEdit)
         fabShuffleAll = view.findViewById(R.id.fabShuffleAll)
         fabGoToTop = view.findViewById(R.id.fabGoToTop)
@@ -176,6 +181,16 @@ class TracksFragment : Fragment(), BackPressHandler {
         setupObservers()
         setupSearch()
 
+        // A rotation keeps the batch selection and its action bar.
+        com.music.myusiq.utils.SelectionSnapshot
+            .decode(savedInstanceState?.getString(STATE_SELECTION))
+            ?.takeIf { it.selectionMode }
+            ?.let { saved ->
+                isSelectionMode = true
+                selectedSongs.value = saved.ids
+                btnBatchEdit?.visibility = View.VISIBLE
+            }
+
         swipeRefresh?.setOnRefreshListener { viewModel.forceScanMediaLibrary() }
         btnEmptyAction?.setOnClickListener { viewModel.forceScanMediaLibrary() }
         fabShuffleAll?.setOnClickListener {
@@ -190,8 +205,10 @@ class TracksFragment : Fragment(), BackPressHandler {
         
         btnBatchEdit?.setOnClickListener { toggleSelectionMode() }
 
-        // Sorting dialog logic
+        // Sorting dialog logic. The arrow shows the direction after it closes.
         btnSort?.setOnClickListener { showSortPopup() }
+        ivSortDirection?.setOnClickListener { showSortPopup() }
+        updateSortArrow()
 
         context?.let { ctx ->
             PageGuideManager.showGuideIfNeeded(
@@ -263,7 +280,7 @@ class TracksFragment : Fragment(), BackPressHandler {
                             title = song.title,
                             artist = artist.ifBlank { song.artist },
                             album = album.ifBlank { song.album },
-                            genre = genre,
+                            genre = genre.ifBlank { song.genre },
                             path = song.path
                         )
                     }
@@ -503,6 +520,7 @@ class TracksFragment : Fragment(), BackPressHandler {
 
         updateActiveAlphabetIndexes(songs)
         buildGroupChips(groups, anchors)
+        updateSortArrow()
         val first = (rvTracks?.layoutManager as? LinearLayoutManager)?.findFirstVisibleItemPosition() ?: 0
         updateStickyHeader(first)
     }
@@ -554,12 +572,15 @@ class TracksFragment : Fragment(), BackPressHandler {
             val chip = TextView(requireContext()).apply {
                 text = label
                 contentDescription = label
-                textSize = 12f
+                textSize = GroupChip.TEXT_SP
                 maxLines = 1
+                gravity = Gravity.CENTER
+                // A real 48 dp touch target instead of the old 30 dp strip.
+                minHeight = (GroupChip.MIN_HEIGHT_DP * density).toInt()
                 setTextColor(textColor)
                 setPadding(
-                    (12 * density).toInt(), (6 * density).toInt(),
-                    (12 * density).toInt(), (6 * density).toInt()
+                    (16 * density).toInt(), 0,
+                    (16 * density).toInt(), 0
                 )
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE
@@ -857,8 +878,14 @@ class TracksFragment : Fragment(), BackPressHandler {
         } else {
             getString(R.string.no_songs_found)
         }
+        // A search that finds nothing shows a search icon and a Clear button,
+        // so the way back to the full list is on the same screen.
+        view?.findViewById<ImageView>(R.id.ivEmptyIcon)?.setImageResource(
+            if (searching) R.drawable.ic_search else R.drawable.ic_music_note_2
+        )
         (btnEmptyAction as? MaterialButton)?.apply {
             text = getString(if (searching) R.string.clear_search else R.string.refresh)
+            setIconResource(if (searching) R.drawable.ic_close else R.drawable.ic_refresh)
             setOnClickListener {
                 if (searching) {
                     etSearch?.setText("")
@@ -867,6 +894,20 @@ class TracksFragment : Fragment(), BackPressHandler {
                     viewModel.forceScanMediaLibrary()
                 }
             }
+        }
+
+        // The recovery copy is offered only on a real empty library with a copy.
+        val recoveryCopies = if (searching) 0 else recoveryCopyCount()
+        val showRecovery = com.music.myusiq.utils.RecoveryPrompt.shouldShow(
+            isEmpty = true,
+            searching = searching,
+            copies = recoveryCopies,
+        )
+        view?.findViewById<TextView>(R.id.tvEmptyRecoveryHint)?.visibility =
+            if (showRecovery) View.VISIBLE else View.GONE
+        view?.findViewById<MaterialButton>(R.id.btnEmptyRecoverData)?.apply {
+            visibility = if (showRecovery) View.VISIBLE else View.GONE
+            setOnClickListener { openRecoveryScreen() }
         }
     }
 
@@ -904,6 +945,19 @@ class TracksFragment : Fragment(), BackPressHandler {
             }
             false
         }
+    }
+
+    /**
+     * Keeps the current sort direction on the toolbar. Without it the order was
+     * only visible inside the popup, which closes after every choice.
+     */
+    private fun updateSortArrow() {
+        val arrow = ivSortDirection ?: return
+        val descending = viewModel.currentSortDirection == PlaybackViewModel.SortDirection.DESCENDING
+        arrow.setImageResource(if (descending) R.drawable.ic_arrow_downward else R.drawable.ic_arrow_upward)
+        arrow.contentDescription = getString(
+            if (descending) R.string.sort_direction_descending else R.string.sort_direction_ascending
+        )
     }
 
     private fun showSortPopup() {
@@ -1095,7 +1149,39 @@ class TracksFragment : Fragment(), BackPressHandler {
         }
     }
 
+    /** Opens the Backup & Maintenance screen, where the recovery copies live. */
+    private fun openRecoveryScreen() {
+        val fragment = MaintenanceSettingsFragment()
+        parentFragmentManager.beginTransaction()
+            .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
+            .add(R.id.navHostFragment, fragment)
+            .hide(this)
+            .addToBackStack(null)
+            .commit()
+    }
+
+    /** The number of database copies kept for recovery, read once per view. */
+    private fun recoveryCopyCount(): Int {
+        recoveryCopyCount?.let { return it }
+        val count = runCatching {
+            com.music.myusiq.DatabaseProvider.recoveryCopies(requireContext()).size
+        }.getOrDefault(0)
+        recoveryCopyCount = count
+        return count
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // The multi-select state is not in the view model, so a rotation would
+        // clear the action bar and the ticks without this.
+        outState.putString(
+            STATE_SELECTION,
+            com.music.myusiq.utils.SelectionSnapshot(isSelectionMode, selectedSongs.value).encode(),
+        )
+    }
+
     override fun onDestroyView() {
+        recoveryCopyCount = null
         rvTracks = null
         etSearch = null
         layoutEmptyState = null
@@ -1104,6 +1190,7 @@ class TracksFragment : Fragment(), BackPressHandler {
         tvHeaderTitle = null
         tvHeaderSubtitle = null
         btnSort = null
+        ivSortDirection = null
         btnBatchEdit = null
         fabShuffleAll = null
         fabGoToTop = null

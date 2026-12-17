@@ -23,11 +23,17 @@ import android.graphics.Typeface
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.util.Size
+import android.content.res.ColorStateList
+import android.widget.ImageButton
 import android.widget.ImageView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import android.net.Uri
+import android.text.InputType
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -35,7 +41,9 @@ import com.google.android.material.color.MaterialColors
 import com.music.myusiq.R
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.domain.models.Song
+import com.music.myusiq.domain.models.TrackBookmark
 import com.music.myusiq.domain.usecase.MoodClassifier
+import com.music.myusiq.utils.TagValues
 import com.music.myusiq.utils.fetchTrackDetailedInfo
 import com.music.myusiq.MainApplication
 import com.music.myusiq.service.SeriesResumePlanner
@@ -92,6 +100,15 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
         val progressBar = view.findViewById<ProgressBar>(R.id.infoProgressBar)
         val ivInfoAlbumArt = view.findViewById<ImageView>(R.id.ivInfoAlbumArt)
         val btnEdit = view.findViewById<MaterialButton>(R.id.btnEditFromInfo)
+        val ratingSection = view.findViewById<View>(R.id.ratingSection)
+        val tvRatingValue = view.findViewById<TextView>(R.id.tvRatingValue)
+        val starButtons = listOf(
+            R.id.btnRate1, R.id.btnRate2, R.id.btnRate3, R.id.btnRate4, R.id.btnRate5,
+        ).map { view.findViewById<ImageButton>(it) }
+        val bookmarksSection = view.findViewById<View>(R.id.bookmarksSection)
+        val btnAddBookmark = view.findViewById<MaterialButton>(R.id.btnAddBookmark)
+        val tvNoBookmarks = view.findViewById<TextView>(R.id.tvNoBookmarks)
+        val bookmarksContainer = view.findViewById<LinearLayout>(R.id.bookmarksContainer)
 
         // The lookup runs in the view lifecycle, so closing the sheet cancels
         // it. It also holds the application context, so a slow answer cannot
@@ -104,6 +121,8 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
 
             val details = fetchTrackDetailedInfo(appContext, song)
             val bitmap = loadArtwork(appContext, song)
+            val rating = viewModel.getTrackRating(song.path)
+            val bookmarks = viewModel.getBookmarks(song.path)
 
             withContext(Dispatchers.Main) {
                 if (!isAdded || view == null) return@withContext
@@ -128,14 +147,147 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                 addPropertyRow(container, getString(R.string.field_album), details.album)
                 addPropertyRow(container, getString(R.string.field_year), details.year)
                 addPropertyRow(container, getString(R.string.field_genre), details.genre)
+                if (details.albumArtist.isNotBlank()) {
+                    addPropertyRow(container, getString(R.string.field_album_artist), details.albumArtist)
+                }
+                if (details.composer.isNotBlank()) {
+                    addPropertyRow(container, getString(R.string.field_composer), details.composer)
+                }
+                if (details.trackNumber > 0) {
+                    addPropertyRow(container, getString(R.string.field_track_number), details.trackNumber.toString())
+                }
+                if (details.discNumber > 0) {
+                    addPropertyRow(container, getString(R.string.field_disc_number), details.discNumber.toString())
+                }
+                if (details.extraArtists.isNotBlank()) {
+                    addPropertyRow(container, getString(R.string.field_extra_artists), details.extraArtists)
+                }
+                if (details.extraGenres.isNotBlank()) {
+                    addPropertyRow(container, getString(R.string.field_extra_genres), details.extraGenres)
+                }
                 addPropertyRow(container, getString(R.string.track_info_format), details.format)
                 addPropertyRow(container, getString(R.string.track_info_bitrate), details.bitrate)
                 addPropertyRow(container, getString(R.string.track_info_duration), details.duration)
                 addPropertyRow(container, getString(R.string.track_info_size), details.size)
                 addPropertyRow(container, getString(R.string.track_info_path), details.path)
 
-                addRatingSection(container, song)
-                addBookmarksSection(container, song)
+                val filledColor = MaterialColors.getColor(
+                    ratingSection,
+                    androidx.appcompat.R.attr.colorPrimary,
+                    0xFF6750A4.toInt(),
+                )
+                val emptyColor = MaterialColors.getColor(
+                    ratingSection,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant,
+                    0xFF757575.toInt(),
+                )
+                var currentRating = rating
+                fun renderRating(value: Int) {
+                    currentRating = value
+                    tvRatingValue.text = if (value <= 0) {
+                        getString(R.string.rating_none)
+                    } else {
+                        getString(R.string.rating_value, value)
+                    }
+                    starButtons.forEachIndexed { index, button ->
+                        val filled = index < value
+                        button.setImageResource(if (filled) R.drawable.ic_star else R.drawable.ic_star_border)
+                        button.imageTintList = ColorStateList.valueOf(if (filled) filledColor else emptyColor)
+                        button.contentDescription = getString(R.string.rating_star_desc, index + 1)
+                    }
+                }
+                ratingSection.visibility = View.VISIBLE
+                renderRating(rating)
+                starButtons.forEachIndexed { index, button ->
+                    button.setOnClickListener {
+                        val tapped = index + 1
+                        val next = if (currentRating == tapped) 0 else tapped
+                        renderRating(next)
+                        viewModel.setTrackRating(song.path, next)
+                    }
+                }
+
+                fun renderBookmarks(list: List<TrackBookmark>) {
+                    val ctx = context ?: return
+                    val density = resources.displayMetrics.density
+                    val timeColor = MaterialColors.getColor(
+                        bookmarksSection,
+                        com.google.android.material.R.attr.colorOnSurface,
+                        0xFF212121.toInt(),
+                    )
+                    val subColor = MaterialColors.getColor(
+                        bookmarksSection,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant,
+                        0xFF757575.toInt(),
+                    )
+                    bookmarksContainer.removeAllViews()
+                    val sorted = list.sortedBy { it.positionMs }
+                    tvNoBookmarks.visibility = if (sorted.isEmpty()) View.VISIBLE else View.GONE
+                    sorted.forEach { bookmark ->
+                        val row = LinearLayout(ctx).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            minimumHeight = (48 * density).toInt()
+                            isClickable = true
+                            setOnClickListener {
+                                viewModel.jumpToBookmark(song, bookmark.positionMs)
+                                dismiss()
+                            }
+                        }
+                        val timeTv = TextView(ctx).apply {
+                            text = DateUtils.formatElapsedTime(bookmark.positionMs / 1000)
+                            textSize = 15f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(timeColor)
+                            setPadding(0, 0, (12 * density).toInt(), 0)
+                        }
+                        val labelTv = TextView(ctx).apply {
+                            text = bookmark.label
+                            textSize = 14f
+                            setTextColor(subColor)
+                            maxLines = 1
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                        }
+                        val deleteBtn = ImageButton(ctx).apply {
+                            setImageResource(R.drawable.ic_close)
+                            imageTintList = ColorStateList.valueOf(subColor)
+                            contentDescription = getString(R.string.bookmark_delete)
+                            setPadding((12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (12 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams((48 * density).toInt(), (48 * density).toInt())
+                            setOnClickListener {
+                                viewLifecycleOwner.lifecycleScope.launch {
+                                    viewModel.deleteBookmark(bookmark.id)
+                                    val updated = viewModel.getBookmarks(song.path)
+                                    if (isAdded) renderBookmarks(updated)
+                                }
+                            }
+                        }
+                        row.addView(timeTv)
+                        row.addView(labelTv, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                        row.addView(deleteBtn)
+                        bookmarksContainer.addView(row)
+                    }
+                }
+
+                bookmarksSection.visibility = View.VISIBLE
+                renderBookmarks(bookmarks)
+                btnAddBookmark.setOnClickListener {
+                    val current = viewModel.currentPlayingSong.value
+                    if (current?.id != song.id) {
+                        Toast.makeText(requireContext(), R.string.bookmark_not_playing, Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    val positionMs = viewModel.currentPosition.value.toLong()
+                    showAddBookmarkDialog { label ->
+                        viewLifecycleOwner.lifecycleScope.launch {
+                            viewModel.addBookmark(song.path, positionMs, label)
+                            val updated = viewModel.getBookmarks(song.path)
+                            if (!isAdded) return@launch
+                            renderBookmarks(updated)
+                            Toast.makeText(requireContext(), R.string.bookmark_added, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
 
                 btnEdit.setOnClickListener {
                     displayEditTagsDialog(song)
@@ -239,12 +391,24 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
         val etAlbum = dialogView.findViewById<TextInputEditText>(R.id.etAlbum)
         val etYear = dialogView.findViewById<TextInputEditText>(R.id.etYear)
         val etGenre = dialogView.findViewById<TextInputEditText>(R.id.etGenre)
+        val etAlbumArtist = dialogView.findViewById<TextInputEditText>(R.id.etAlbumArtist)
+        val etComposer = dialogView.findViewById<TextInputEditText>(R.id.etComposer)
+        val etTrackNumber = dialogView.findViewById<TextInputEditText>(R.id.etTrackNumber)
+        val etDiscNumber = dialogView.findViewById<TextInputEditText>(R.id.etDiscNumber)
+        val etExtraArtists = dialogView.findViewById<TextInputEditText>(R.id.etExtraArtists)
+        val etExtraGenres = dialogView.findViewById<TextInputEditText>(R.id.etExtraGenres)
 
         selectedArtworkUri = null
         ivEditAlbumArtRef = ivEditAlbumArt
         etTitle.setText(song.title)
         etArtist.setText(song.artist)
         etAlbum.setText(song.album)
+        etAlbumArtist.setText(song.albumArtist)
+        etComposer.setText(song.composer)
+        if (song.trackNumber > 0) etTrackNumber.setText(song.trackNumber.toString())
+        if (song.discNumber > 0) etDiscNumber.setText(song.discNumber.toString())
+        etExtraArtists.setText(song.extraArtists)
+        etExtraGenres.setText(song.extraGenres)
 
         // Year and genre used to be cleared when the field took focus, so
         // editing one field could wipe another. The value stays; a focus only
@@ -327,12 +491,50 @@ class TrackInfoBottomSheet : BottomSheetDialogFragment() {
                 val newAlbum = etAlbum.text?.toString()?.trim().orEmpty().ifBlank { song.album }
                 val newYear = etYear.text?.toString()?.trim().orEmpty()
                 val newGenre = etGenre.text?.toString()?.trim().orEmpty()
+                val newAlbumArtist = etAlbumArtist.text?.toString()?.trim().orEmpty()
+                val newComposer = etComposer.text?.toString()?.trim().orEmpty()
+                val newTrack = TagValues.parseNumber(etTrackNumber.text?.toString())
+                val newDisc = TagValues.parseNumber(etDiscNumber.text?.toString())
+                val newExtraArtists = TagValues.joinMulti(TagValues.splitMulti(etExtraArtists.text?.toString()))
+                val newExtraGenres = TagValues.joinMulti(TagValues.splitMulti(etExtraGenres.text?.toString()))
 
                 viewModel.permanentUpdateSongMetadata(
                     appContext, song.id, newTitle, newArtist, newAlbum,
                     newYear, newGenre, selectedArtworkUri, song.path,
+                    albumArtist = newAlbumArtist,
+                    extraArtists = newExtraArtists,
+                    extraGenres = newExtraGenres,
+                    trackNumber = newTrack,
+                    discNumber = newDisc,
+                    composer = newComposer,
                 )
                 if (isAdded) dismiss() // Close info sheet after saving
+            }
+            .show()
+    }
+
+    /** Asks for an optional label, then hands it to [onSave]. */
+    private fun showAddBookmarkDialog(onSave: (String) -> Unit) {
+        val ctx = context ?: return
+        val pad = (24 * resources.displayMetrics.density).toInt()
+        val input = TextInputEditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_TEXT
+            maxLines = 1
+        }
+        val field = com.google.android.material.textfield.TextInputLayout(ctx).apply {
+            hint = getString(R.string.bookmark_label_hint)
+            addView(input)
+        }
+        val wrapper = FrameLayout(ctx).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(field)
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.bookmark_add)
+            .setView(wrapper)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save) { _, _ ->
+                onSave(input.text?.toString()?.trim().orEmpty())
             }
             .show()
     }

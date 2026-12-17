@@ -21,8 +21,11 @@ import androidx.lifecycle.lifecycleScope
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.google.android.material.color.DynamicColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.music.myusiq.databinding.ActivitySetupBinding
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.music.myusiq.R
 import com.music.myusiq.utils.*
 
@@ -33,21 +36,11 @@ class SetupActivity : AppCompatActivity() {
     private val setupRestoreLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
-        uri?.let {
-            lifecycleScope.launch {
-                val stream = runCatching { contentResolver.openInputStream(it) }.getOrNull()
-                    ?: return@launch
-                // Fresh install: nothing to keep, so the backup replaces the empty state.
-                val result = BackupManager.restoreBackup(
-                    this@SetupActivity,
-                    stream,
-                    mode = BackupManager.RestoreMode.REPLACE,
-                )
-                Toast.makeText(this@SetupActivity, BackupMessages.of(this@SetupActivity, result), Toast.LENGTH_LONG).show()
-            }
-        }
+        uri?.let { startSetupRestore(it) }
     }
-    
+
+    private var setupRestoreDialog: androidx.appcompat.app.AlertDialog? = null
+    @Volatile private var setupRestoreCancelled = false
     private var hasPermission = false
     private var selectedFolders = listOf<Uri>()
     private var chosenThemeMode = "system"
@@ -316,14 +309,111 @@ class SetupActivity : AppCompatActivity() {
         }
     }
 
+    /** Fresh-install restore with its own file progress bar and password prompt. */
+    private fun startSetupRestore(uri: Uri, password: String? = null) {
+        setupRestoreCancelled = false
+        val fileName = uri.lastPathSegment ?: "myusiq_backup.json"
+        val content = layoutInflater.inflate(R.layout.dialog_transfer_progress, null)
+        content.findViewById<android.widget.TextView>(R.id.tvTransferMessage).text = getString(R.string.restore_in_progress)
+        val mainBar = content.findViewById<android.widget.ProgressBar>(R.id.progressTransfer)
+        val filesBox = content.findViewById<android.widget.LinearLayout>(R.id.layoutFileProgress)
+        val label = android.widget.TextView(this).apply { text = fileName }
+        val fileBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+        }
+        filesBox.addView(label)
+        filesBox.addView(fileBar)
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(content)
+            .setCancelable(false)
+            .setNegativeButton(R.string.cancel) { _, _ ->
+                setupRestoreCancelled = true
+            }
+            .show()
+        setupRestoreDialog = dialog
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                try {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        BackupManager.restoreBackup(
+                            this@SetupActivity,
+                            stream,
+                            password = password,
+                            mode = BackupManager.RestoreMode.REPLACE,
+                            onProgress = { fraction ->
+                                val percent = (fraction * 100f).toInt().coerceIn(0, 100)
+                                runOnUiThread {
+                                    if (!isDestroyed) {
+                                        mainBar.progress = percent
+                                        fileBar.progress = percent
+                                    }
+                                }
+                            },
+                            shouldContinue = { !setupRestoreCancelled },
+                        )
+                    } ?: BackupManager.RestoreResult.NotABackup
+                } catch (e: Exception) {
+                    BackupManager.RestoreResult.Failed(e.message ?: e.javaClass.simpleName)
+                }
+            }
+            if (!isFinishing && !isDestroyed) {
+                dialog.dismiss()
+                setupRestoreDialog = null
+                if (result is BackupManager.RestoreResult.PasswordRequired) {
+                    askSetupRestorePassword(uri)
+                    return@launch
+                }
+                if (result is BackupManager.RestoreResult.Success) {
+                    // Setup keeps the restored theme and palette instead of the
+                    // values read before the restore.
+                    chosenThemeMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this@SetupActivity, chosenThemeMode)
+                    chosenPalette = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this@SetupActivity, chosenPalette)
+                    themeSettingsManager.applyThemeMode(chosenThemeMode)
+                    themeSettingsManager.applyColorStyle(this@SetupActivity, chosenPalette)
+                }
+                Toast.makeText(this@SetupActivity, BackupMessages.of(this@SetupActivity, result), Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun askSetupRestorePassword(uri: Uri) {
+        val density = resources.displayMetrics.density
+        val input = android.widget.EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+            hint = getString(R.string.backup_password_hint)
+        }
+        val wrap = android.widget.FrameLayout(this).apply {
+            val pad = (24 * density).toInt()
+            setPadding(pad, (8 * density).toInt(), pad, 0)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.backup_password_restore_title)
+            .setMessage(R.string.backup_password_restore_message)
+            .setView(wrap)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.restore_data) { _, _ ->
+                startSetupRestore(uri, input.text?.toString().orEmpty())
+            }
+            .show()
+    }
+
+    override fun onDestroy() {
+        setupRestoreDialog?.dismiss()
+        setupRestoreDialog = null
+        super.onDestroy()
+    }
+
     fun onPaletteChanged(palette: String) {
         if (chosenPalette == palette) return
         chosenPalette = palette
         com.music.myusiq.utils.MyusiqPrefs.setCachedColorStyle(this, palette)
         lifecycleScope.launch {
-            themeSettingsManager.saveColorStyle(palette)
+            runCatching { themeSettingsManager.saveColorStyle(palette) }
+            if (!isFinishing && !isDestroyed) recreate()
         }
-        recreate()
     }
 
     private fun finishSetup() {

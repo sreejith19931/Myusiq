@@ -56,11 +56,16 @@ class TrackAdapter(
     private val onTrackLongClicked: ((Song) -> Unit)? = null,
     private val onOptionSelected: ((Song, itemId: Int) -> Unit)? = null,
     private val menuCustomizer: ((Song, Menu) -> Unit)? = null,
+    /** Queue mode only: removes the row through the normal queue path. */
+    private val onQueueRemove: ((Song) -> Unit)? = null,
 ) : ListAdapter<TrackUiModel, RecyclerView.ViewHolder>(TrackDiffCallback()), android.widget.SectionIndexer {
 
     private companion object {
         const val VIEW_TYPE_TRACK = 0
         const val VIEW_TYPE_SECTION = 1
+
+        /** A local menu id: the queue menu is built in code, not from XML. */
+        const val QUEUE_REMOVE_ITEM_ID = 1
     }
 
     var onOrderChangedListener: ((List<Song>) -> Unit)? = null
@@ -155,7 +160,7 @@ class TrackAdapter(
         val model = getItem(position)
         when (holder) {
             is SectionHeaderViewHolder -> holder.bind(model)
-            is TrackViewHolder -> holder.bind(model, isQueueMode, model.artworkSignature, onTrackClicked, onTrackLongClicked, onOptionSelected, menuCustomizer)
+            is TrackViewHolder -> holder.bind(model, isQueueMode, model.artworkSignature, onTrackClicked, onTrackLongClicked, onOptionSelected, menuCustomizer, onQueueRemove)
         }
     }
 
@@ -208,6 +213,7 @@ class TrackAdapter(
         }
 
         fun updateSelectionState(model: TrackUiModel) {
+            updateSpokenLabel(model)
             if (model.isSelected) {
                 itemView.setBackgroundColor(ColorUtils.setAlphaComponent(colorPrimary, 40))
                 ivSelectionIndicator.visibility = View.VISIBLE
@@ -224,6 +230,7 @@ class TrackAdapter(
         }
 
         fun updatePlaybackState(model: TrackUiModel, isQueueMode: Boolean) {
+            updateSpokenLabel(model)
             val isCurrentlyActive = model.isActive
             val isCurrentlyPlaying = model.isPlaying
 
@@ -280,6 +287,7 @@ class TrackAdapter(
             onTrackLongClicked: ((Song) -> Unit)?,
             onOptionSelected: ((Song, itemId: Int) -> Unit)?,
             menuCustomizer: ((Song, Menu) -> Unit)?,
+            onQueueRemove: ((Song) -> Unit)?,
         ) {
             val song = model.song
             tvTitle.text = song.title
@@ -309,7 +317,27 @@ class TrackAdapter(
                 viewSelectionOverlay.visibility = View.GONE
             }
             
-            if (isQueueMode || (onOptionSelected == null)) {
+            if (isQueueMode) {
+                // The queue row has a menu too: Remove, so a track can go
+                // without a swipe. It uses the queue's own removal path.
+                btnTrackOptions.visibility = View.VISIBLE
+                btnTrackOptions.setOnClickListener { v ->
+                    if (onQueueRemove == null) {
+                        return@setOnClickListener
+                    }
+                    val popup = PopupMenu(v.context, v)
+                    popup.menu.add(Menu.NONE, QUEUE_REMOVE_ITEM_ID, 0, v.context.getString(R.string.queue_remove_track))
+                    popup.setOnMenuItemClickListener { menuItem ->
+                        if (menuItem.itemId == QUEUE_REMOVE_ITEM_ID) {
+                            onQueueRemove.invoke(song)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    popup.show()
+                }
+            } else if (onOptionSelected == null) {
                 btnTrackOptions.visibility = View.GONE
                 btnTrackOptions.setOnClickListener(null)
             } else {
@@ -428,6 +456,8 @@ class TrackAdapter(
                 }
             }
 
+            updateSpokenLabel(model)
+
             itemView.setOnClickListener {
                 val position = bindingAdapterPosition
                 if (position != RecyclerView.NO_POSITION) {
@@ -448,6 +478,21 @@ class TrackAdapter(
                 onTrackLongClicked?.invoke(song)
                 true
             }
+        }
+
+        /**
+         * One label for the whole row, with its state appended, so a ticked row
+         * and the playing row do not sound like every other row.
+         */
+        fun updateSpokenLabel(model: TrackUiModel) {
+            itemView.contentDescription = com.music.myusiq.utils.RowSpokenLabel.of(
+                title = model.song.title,
+                artist = model.song.artist,
+                playing = model.isActive && model.isPlaying,
+                selected = model.isSelected,
+                playingLabel = itemView.context.getString(R.string.a11y_state_playing),
+                selectedLabel = itemView.context.getString(R.string.a11y_state_selected),
+            )
         }
 
         private fun startVisualizerAnimation() {

@@ -31,6 +31,7 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
     private lateinit var tvEmptyQueue: TextView
     private lateinit var llEmptyQueueContainer: View
     private var pendingRemovalIndex = RecyclerView.NO_POSITION
+    private var pendingRemovalSongId: String? = null
     private lateinit var queueAdapter: TrackAdapter
     private lateinit var tvHeaderSubtitle: TextView
     private var lastProgressShown = -1f
@@ -65,6 +66,15 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
                 val clickedIndex = completeQueue.indexOfFirst { it.id == selectedSong.id }
                 if (clickedIndex != -1) {
                     (activity as? MainActivity)?.playFromView(completeQueue, clickedIndex, imageView, shouldExpand = false)
+                }
+            },
+            // The row menu's Remove goes through the same queue path as a swipe.
+            onQueueRemove = { song ->
+                val index = viewModel.currentQueue.value.indexOfFirst { it.id == song.id }
+                if (index != -1) {
+                    clearPendingRemoval()
+                    viewModel.deleteTrackFromQueue(index)
+                    updateQueueDisplay()
                 }
             }
         )
@@ -130,8 +140,14 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
             tvEmptyQueue.viewVisibility(isVisible = true)
             tvHeaderSubtitle.text = getString(R.string.queue_empty)
             queueWasEmpty = true
-            pendingRemovalIndex = RecyclerView.NO_POSITION
+            clearPendingRemoval()
         } else {
+            // Re-resolve the hidden row by song id if the queue changed under
+            // the Undo snackbar.
+            if (pendingRemovalIndex != RecyclerView.NO_POSITION) {
+                val found = completeQueue.indexOfFirst { it.id.toString() == pendingRemovalSongId }
+                if (found == -1) clearPendingRemoval() else pendingRemovalIndex = found
+            }
             // Play the fall-in stagger only when the queue transitions from empty
             // to populated (first bind on opening the screen).
             if (queueWasEmpty) {
@@ -192,16 +208,48 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
      * Rebinds the current row with the new progress and nothing else. The row
      * payload is a Float, which the adapter turns into one guideline move.
      */
+    /** Maps the hidden-row adapter list back to the full queue positions. */
+    private fun adapterToQueuePosition(adapterPosition: Int): Int =
+        if (pendingRemovalIndex != RecyclerView.NO_POSITION && adapterPosition >= pendingRemovalIndex) {
+            adapterPosition + 1
+        } else {
+            adapterPosition
+        }
+
+    /** Maps a full queue position to its visible adapter row, or null if hidden. */
+    private fun queueToAdapterPosition(queueIndex: Int): Int? = when {
+        queueIndex < 0 -> null
+        pendingRemovalIndex == RecyclerView.NO_POSITION -> queueIndex
+        queueIndex == pendingRemovalIndex -> null
+        queueIndex > pendingRemovalIndex -> queueIndex - 1
+        else -> queueIndex
+    }
+
+    private fun clearPendingRemoval() {
+        pendingRemovalIndex = RecyclerView.NO_POSITION
+        pendingRemovalSongId = null
+    }
+
+    private fun resolvePendingRemovalIndex(): Int {
+        val queue = viewModel.currentQueue.value
+        val id = pendingRemovalSongId
+        if (id != null) {
+            val found = queue.indexOfFirst { it.id.toString() == id }
+            if (found != -1) return found
+        }
+        return if (pendingRemovalIndex in queue.indices) pendingRemovalIndex else RecyclerView.NO_POSITION
+    }
+
     private fun updateQueueProgressOnly() {
         if (!isAdded || !::queueAdapter.isInitialized) return
         val models = queueAdapter.currentList
         if (models.isEmpty()) return
-        val index = viewModel.currentSongIndex.value
-        if (index !in models.indices) {
+        val adapterIndex = queueToAdapterPosition(viewModel.currentSongIndex.value) ?: return
+        if (adapterIndex !in models.indices) {
             updateQueueDisplay()
             return
         }
-        val duration = models[index].song.duration
+        val duration = models[adapterIndex].song.duration
         val progress = if (duration > 0) {
             (viewModel.currentPosition.value.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
         } else {
@@ -210,7 +258,7 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
         // Only a visible move is worth a rebind (half a percent of the track).
         if (lastProgressShown >= 0f && kotlin.math.abs(progress - lastProgressShown) < 0.005f) return
         lastProgressShown = progress
-        queueAdapter.notifyItemChanged(index, progress)
+        queueAdapter.notifyItemChanged(adapterIndex, progress)
     }
 
     private fun setupQueueTouchActions() {
@@ -223,14 +271,22 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
             private var dragFromPosition = RecyclerView.NO_POSITION
             private var dragToPosition = RecyclerView.NO_POSITION
 
+            override fun isLongPressDragEnabled(): Boolean =
+                pendingRemovalIndex == RecyclerView.NO_POSITION
+
             override fun onMove(
                 rv: RecyclerView,
                 vh: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder
             ): Boolean {
-                val fromPos = vh.bindingAdapterPosition
-                val toPos = target.bindingAdapterPosition
-                if (fromPos == RecyclerView.NO_POSITION || toPos == RecyclerView.NO_POSITION) return false
+                if (pendingRemovalIndex != RecyclerView.NO_POSITION) return false
+                val fromAdapter = vh.bindingAdapterPosition
+                val toAdapter = target.bindingAdapterPosition
+                if (fromAdapter == RecyclerView.NO_POSITION || toAdapter == RecyclerView.NO_POSITION) return false
+                val fromPos = adapterToQueuePosition(fromAdapter)
+                val toPos = adapterToQueuePosition(toAdapter)
+                val queueSize = viewModel.currentQueue.value.size
+                if (fromPos !in 0 until queueSize || toPos !in 0 until queueSize) return false
 
                 if (dragFromPosition == RecyclerView.NO_POSITION) {
                     dragFromPosition = fromPos
@@ -248,18 +304,26 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
                     updateQueueDisplay()
                     return
                 }
+                val completeQueue = viewModel.currentQueue.value
+                val queuePosition = adapterToQueuePosition(adapterPosition)
+                if (queuePosition !in completeQueue.indices) {
+                    updateQueueDisplay()
+                    return
+                }
                 if (pendingRemovalIndex != RecyclerView.NO_POSITION) {
                     // Finish the earlier removal before a new one can start, so
                     // only one row is ever in the undo window.
-                    val previous = pendingRemovalIndex
-                    pendingRemovalIndex = RecyclerView.NO_POSITION
-                    viewModel.deleteTrackFromQueue(previous)
+                    val previous = resolvePendingRemovalIndex()
+                    clearPendingRemoval()
+                    if (previous != RecyclerView.NO_POSITION) viewModel.deleteTrackFromQueue(previous)
                     updateQueueDisplay()
                     return
                 }
                 // The row is hidden now, but the queue is only changed when the
-                // undo window ends. Undo puts the row back at its old place.
-                pendingRemovalIndex = adapterPosition
+                // undo window ends. Keep the song id so a queue change cannot
+                // make the positional index delete a different track.
+                pendingRemovalIndex = queuePosition
+                pendingRemovalSongId = completeQueue[queuePosition].id.toString()
                 updateQueueDisplay()
                 val snackbar = Snackbar.make(
                     requireView(),
@@ -267,14 +331,14 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
                     Snackbar.LENGTH_LONG,
                 )
                 snackbar.setAction(R.string.queue_undo) {
-                    pendingRemovalIndex = RecyclerView.NO_POSITION
+                    clearPendingRemoval()
                     updateQueueDisplay()
                 }
                 snackbar.addCallback(object : Snackbar.Callback() {
                     override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
                         if (event == DISMISS_EVENT_ACTION) return
-                        val index = pendingRemovalIndex
-                        pendingRemovalIndex = RecyclerView.NO_POSITION
+                        val index = resolvePendingRemovalIndex()
+                        clearPendingRemoval()
                         if (index != RecyclerView.NO_POSITION) {
                             viewModel.deleteTrackFromQueue(index)
                         }

@@ -82,6 +82,37 @@
     <color name="palette_error">#F87171</color>
     <color name="palette_error_container">#7F1D1D</color>
     <color name="palette_on_error_container">#FCA5A5</color>
+
+    <!-- Containers and outlines for the seven rainbow palettes. -->
+    <color name="palette_container_red">#2D1515</color>
+    <color name="palette_container_high_red">#441D1D</color>
+    <color name="palette_container_highest_red">#5A2A2A</color>
+    <color name="palette_outline_red">#6B3A3A</color>
+    <color name="palette_container_orange">#2D1A0B</color>
+    <color name="palette_container_high_orange">#44290F</color>
+    <color name="palette_container_highest_orange">#5A3714</color>
+    <color name="palette_outline_orange">#6B4520</color>
+    <color name="palette_container_yellow">#2D2A05</color>
+    <color name="palette_container_high_yellow">#444009</color>
+    <color name="palette_container_highest_yellow">#5A540D</color>
+    <color name="palette_outline_yellow">#6B6515</color>
+    <color name="palette_container_green">#0F2D12</color>
+    <color name="palette_container_high_green">#16441B</color>
+    <color name="palette_container_highest_green">#1D5A24</color>
+    <color name="palette_outline_green">#256B2C</color>
+    <color name="palette_container_blue">#0B1F2D</color>
+    <color name="palette_container_high_blue">#0F2F44</color>
+    <color name="palette_container_highest_blue">#143E5A</color>
+    <color name="palette_outline_blue">#1C4D6B</color>
+    <color name="palette_container_indigo">#12142D</color>
+    <color name="palette_container_high_indigo">#191C44</color>
+    <color name="palette_container_highest_indigo">#20245A</color>
+    <color name="palette_outline_indigo">#282E6B</color>
+    <color name="palette_container_violet">#22102D</color>
+    <color name="palette_container_high_violet">#321844</color>
+    <color name="palette_container_highest_violet">#42205A</color>
+    <color name="palette_outline_violet">#52286B</color>
+
     <!-- Splash surface: the colour the first frame paints, per mode. -->
     <color name="splash_background">#FFFFFF</color>
 </resources>

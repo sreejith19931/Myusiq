@@ -107,6 +107,24 @@ object ResumeCodec {
         return out
     }
 
+    /**
+     * MERGE keeps the further spot for tracks present in both maps and adds
+     * every track only one side knows. Pure Kotlin, so a JVM test covers it.
+     */
+    fun merge(existing: Map<String, Long>, incoming: Map<String, Long>): Map<String, Long> {
+        val out = LinkedHashMap(existing)
+        incoming.forEach { (path, ms) ->
+            if (path.isNotBlank() && ms > 0L) {
+                val old = out[path] ?: 0L
+                if (ms > old) {
+                    out.remove(path)
+                    out[path] = ms
+                }
+            }
+        }
+        return out
+    }
+
     private fun escape(path: String): String = buildString {
         path.forEach { ch ->
             when (ch) {
@@ -261,6 +279,32 @@ class PlaybackPersistence(private val context: Context) {
             preferences[KEY_BOOKMARKS] = BookmarkCodec.encode(current)
         }
         return updated
+    }
+
+    /** REPLACE restore: the saved spots become exactly [positions]. */
+    suspend fun replaceResumePositions(positions: Map<String, Long>) {
+        val clean = positions.entries
+            .filter { it.key.isNotBlank() && it.value > 0L }
+            .associate { PlatformUtils.normalizePath(it.key) to it.value }
+        context.playbackDataStore.edit { preferences ->
+            if (clean.isEmpty()) {
+                preferences.remove(KEY_RESUME_POSITIONS)
+            } else {
+                preferences[KEY_RESUME_POSITIONS] = ResumeCodec.encode(clean)
+            }
+        }
+    }
+
+    /** MERGE restore: keeps the further saved spot for each track. */
+    suspend fun mergeResumePositions(positions: Map<String, Long>) {
+        val incoming = positions.entries
+            .filter { it.key.isNotBlank() && it.value > 0L }
+            .associate { PlatformUtils.normalizePath(it.key) to it.value }
+        if (incoming.isEmpty()) return
+        context.playbackDataStore.edit { preferences ->
+            val current = ResumeCodec.decode(preferences[KEY_RESUME_POSITIONS].orEmpty())
+            preferences[KEY_RESUME_POSITIONS] = ResumeCodec.encode(ResumeCodec.merge(current, incoming))
+        }
     }
 
 }

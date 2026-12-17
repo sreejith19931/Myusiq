@@ -62,11 +62,25 @@ class MetadataUpdateUseCase(
         genre: String = "",
         artUri: Uri? = null,
         path: String = "",
-        listener: MetadataUpdateListener
+        listener: MetadataUpdateListener,
+        albumArtist: String = "",
+        extraArtists: String = "",
+        extraGenres: String = "",
+        trackNumber: Int = 0,
+        discNumber: Int = 0,
+        composer: String = "",
     ) {
         scope.launch(Dispatchers.IO) {
             val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
-            val pendingData = PendingTrackEdit(songId, title, artist, album, year, genre, artUri, path)
+            val pendingData = PendingTrackEdit(
+                songId, title, artist, album, year, genre, artUri, path,
+                albumArtist = albumArtist,
+                extraArtists = extraArtists,
+                extraGenres = extraGenres,
+                trackNumber = trackNumber,
+                discNumber = discNumber,
+                composer = composer,
+            )
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
                     val intent = MediaStore.createWriteRequest(context.contentResolver, listOf(trackUri))
@@ -98,9 +112,6 @@ class MetadataUpdateUseCase(
         }
 
         val originalSong = listener.getOriginalTrackList().find { it.id == data.songId }
-        if (originalSong != null) {
-            com.music.myusiq.utils.MetadataBackupUtils.logTrackEdit(context, originalSong, data)
-        }
         
         val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, data.songId)
         try {
@@ -153,6 +164,12 @@ class MetadataUpdateUseCase(
                         data.year,
                         data.genre,
                         data.artworkUri,
+                        albumArtist = data.albumArtist,
+                        extraArtists = data.extraArtists,
+                        extraGenres = data.extraGenres,
+                        trackNumber = data.trackNumber,
+                        discNumber = data.discNumber,
+                        composer = data.composer,
                     )
                     if (!tagResult.saved) {
                         // Undo a move that already happened: a failed edit leaves the file where it was.
@@ -199,38 +216,42 @@ class MetadataUpdateUseCase(
                         }
                     }
 
-                    // Rename/migrate corresponding .lrc files so old lrc files do not get orphaned in lyrics folder
+                    // Rename/migrate only app-owned .lrc files. A user .txt or unowned
+                    // .lrc sidecar must survive a tag edit untouched.
                     val oldBase = originalFile.nameWithoutExtension
                     val newBase = File(newFilePath).nameWithoutExtension
                     if (oldBase.isNotBlank() && newBase.isNotBlank() && !oldBase.equals(newBase, ignoreCase = true)) {
                         val lyricsDir = File(parentDir, "lyrics")
                         if (!lyricsDir.exists()) lyricsDir.mkdirs()
                         val appLyricsDir = File(context.getExternalFilesDir(null), "lyrics")
-                        listOf(lyricsDir, parentDir, appLyricsDir).forEach { dir ->
-                            if (dir != null && dir.exists()) {
-                                listOf("lrc", "txt").forEach { ext ->
-                                    val oldLrc = File(dir, "$oldBase.$ext")
-                                    if (oldLrc.exists()) {
-                                        try {
-                                            val lyricsText = oldLrc.readText()
-                                            // Write migrated file ONLY into lyrics subfolder
-                                            val newLrc = File(lyricsDir, "$newBase.lrc")
-                                            newLrc.writeText(lyricsText)
-                                            LyricsFileRegistry.forApp(context).record(newLrc.absolutePath)
-                                            if (appLyricsDir != null && appLyricsDir.exists()) {
-                                                val migrated = File(appLyricsDir, "$newBase.lrc")
-                                                migrated.writeText(lyricsText)
-                                                LyricsFileRegistry.forApp(context).record(migrated.absolutePath)
-                                            }
-                                            FileTagEditor.embedLyrics(context, File(newFilePath), lyricsText)
-                                        } catch (_: Exception) {}
-                                        try {
-                                            if (!oldLrc.delete()) oldLrc.writeText("")
-                                        } catch (_: Exception) {}
+                        val registry = LyricsFileRegistry.forApp(context)
+                        val recorded = registry.recorded()
+                        var migratedLyrics: String? = null
+                        listOfNotNull(lyricsDir, parentDir, appLyricsDir).filter { it.exists() }.forEach { dir ->
+                            val oldLrc = File(dir, "$oldBase.lrc")
+                            if (oldLrc.exists() && oldLrc.absolutePath in recorded && LyricsFileRegistry.isLyricFile(oldLrc.absolutePath)) {
+                                try {
+                                    val text = oldLrc.readText()
+                                    val newLrc = File(lyricsDir, "$newBase.lrc")
+                                    newLrc.writeText(text)
+                                    registry.record(newLrc.absolutePath)
+                                    if (appLyricsDir != null) {
+                                        if (!appLyricsDir.exists()) appLyricsDir.mkdirs()
+                                        val migrated = File(appLyricsDir, "$newBase.lrc")
+                                        migrated.writeText(text)
+                                        registry.record(migrated.absolutePath)
                                     }
+                                    migratedLyrics = text
+                                    // Delete only after the copy is written; never truncate.
+                                    if (oldLrc.exists() && !oldLrc.delete()) {
+                                        Log.w("MetadataUpdateUseCase", "Old lyric file could not be deleted: ${oldLrc.absolutePath}")
+                                    }
+                                } catch (e: Exception) {
+                                    Log.e("MetadataUpdateUseCase", "Lyric migration failed", e)
                                 }
                             }
                         }
+                        migratedLyrics?.let { try { FileTagEditor.embedLyrics(File(newFilePath), it) } catch (_: Exception) {} }
                     }
 
                     com.music.myusiq.utils.ArtworkUtils.copyArtworkCache(context, data.songId, data.path, newFilePath)
@@ -251,31 +272,30 @@ class MetadataUpdateUseCase(
                     val normOldPath = PlatformUtils.normalizePath(data.path)
                     val normNewPath = PlatformUtils.normalizePath(newFilePath)
 
-                    val overrideNew = SongOverride(
-                        path = normNewPath,
-                        title = data.title,
-                        artist = data.artist,
-                        album = data.album,
-                        year = data.year,
-                        genre = data.genre
-                    )
+                    val overrideNew = overrideFrom(normNewPath, data)
                     musicRepository.upsertOverride(overrideNew)
                     com.music.myusiq.utils.MetadataBackupUtils.saveOverrideToBackup(context, overrideNew)
 
                     if (normOldPath != normNewPath) {
-                        val overrideOld = SongOverride(
-                            path = normOldPath,
-                            title = data.title,
-                            artist = data.artist,
-                            album = data.album,
-                            year = data.year,
-                            genre = data.genre
-                        )
+                        val overrideOld = overrideFrom(normOldPath, data)
                         musicRepository.upsertOverride(overrideOld)
                         com.music.myusiq.utils.MetadataBackupUtils.saveOverrideToBackup(context, overrideOld)
                     }
+                    // History is written only after the file and overrides are saved.
+                    if (originalSong != null) {
+                        com.music.myusiq.utils.MetadataBackupUtils.logTrackEdit(context, originalSong, data)
+                    }
                 } catch (e: Exception) {
                     Log.e("MetadataUpdateUseCase", "Tag update failed", e)
+                    appliedMove?.let { FileMover.undo(it) }
+                    newFilePath = data.path
+                    withContext(Dispatchers.Main) {
+                        if (showToast) {
+                            Toast.makeText(context, R.string.update_pending_scan, Toast.LENGTH_LONG).show()
+                        }
+                        listener.onUpdateFinished(data, refreshLibrary)
+                    }
+                    return false
                 }
             }
 
@@ -319,26 +339,12 @@ class MetadataUpdateUseCase(
                     val normOldPath = PlatformUtils.normalizePath(oldPathBeforeRename)
                     val normNewPath = PlatformUtils.normalizePath(newFilePath)
 
-                    val overrideNew = SongOverride(
-                        path = normNewPath,
-                        title = data.title,
-                        artist = data.artist,
-                        album = data.album,
-                        year = data.year,
-                        genre = data.genre
-                    )
+                    val overrideNew = overrideFrom(normNewPath, data)
                     musicRepository.upsertOverride(overrideNew)
                     com.music.myusiq.utils.MetadataBackupUtils.saveOverrideToBackup(context, overrideNew)
 
                     if (normOldPath != normNewPath) {
-                        val overrideOld = SongOverride(
-                            path = normOldPath,
-                            title = data.title,
-                            artist = data.artist,
-                            album = data.album,
-                            year = data.year,
-                            genre = data.genre
-                        )
+                        val overrideOld = overrideFrom(normOldPath, data)
                         musicRepository.upsertOverride(overrideOld)
                         com.music.myusiq.utils.MetadataBackupUtils.saveOverrideToBackup(context, overrideOld)
                     }
@@ -382,6 +388,21 @@ class MetadataUpdateUseCase(
             return false
         }
     }
+
+    private fun overrideFrom(path: String, data: PendingTrackEdit) = SongOverride(
+        path = path,
+        title = data.title,
+        artist = data.artist,
+        album = data.album,
+        year = data.year,
+        genre = data.genre,
+        albumArtist = data.albumArtist,
+        extraArtists = data.extraArtists,
+        extraGenres = data.extraGenres,
+        trackNumber = data.trackNumber,
+        discNumber = data.discNumber,
+        composer = data.composer,
+    )
 
     fun repairUnknownMetadata(
         context: Context,
@@ -550,11 +571,17 @@ class MetadataUpdateUseCase(
                         title = song.title,
                         artist = song.artist,
                         album = song.album,
-                        year = "",
+                        year = song.year.orEmpty(),
                         genre = song.genre,
                         artworkUri = artUri,
                         path = song.path,
-                        lyrics = existingLyrics
+                        lyrics = existingLyrics,
+                        albumArtist = song.albumArtist,
+                        extraArtists = song.extraArtists,
+                        extraGenres = song.extraGenres,
+                        trackNumber = song.trackNumber,
+                        discNumber = song.discNumber,
+                        composer = song.composer,
                     )
                 } else null
             }
@@ -694,18 +721,25 @@ class MetadataUpdateUseCase(
                 return@launch
             }
 
+            val failed = mutableListOf<PendingTrackEdit>()
+            var restored = 0
             snapshots.forEachIndexed { index, snapshot ->
                 withContext(Dispatchers.Main) {
                     listener.onBulkProgress(index + 1, snapshots.size, snapshot.title)
                 }
-                executeMediaStoreUpdate(context, snapshot, refreshLibrary = false, showToast = false, listener = listener)
+                val ok = executeMediaStoreUpdate(context, snapshot, refreshLibrary = false, showToast = false, listener = listener)
+                if (ok) restored++ else failed.add(snapshot)
             }
 
-            com.music.myusiq.utils.MetadataBackupUtils.clearPreEditSnapshots(context)
+            if (failed.isEmpty()) {
+                com.music.myusiq.utils.MetadataBackupUtils.clearPreEditSnapshots(context)
+            } else {
+                com.music.myusiq.utils.MetadataBackupUtils.savePreEditSnapshots(context, failed)
+            }
 
             withContext(Dispatchers.Main) {
                 listener.onBulkFinished()
-                onComplete(snapshots.size)
+                onComplete(restored)
             }
         }
     }

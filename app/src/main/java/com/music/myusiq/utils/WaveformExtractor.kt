@@ -66,6 +66,7 @@ object WaveformExtractor {
                 var inputDone = false
                 var outputDone = false
                 var sawPcm = false
+                var sawFloatPcm = false
 
                 while (!outputDone) {
                     // Feed input
@@ -105,7 +106,13 @@ object WaveformExtractor {
                             } else {
                                 (windowCounts.count { it > 0 }.coerceAtMost(WINDOW_COUNT - 1))
                             }
-                            out.position(0)
+                            // BufferInfo.offset/size describe the valid PCM bytes;
+                            // reading from position 0 included stale bytes from the
+                            // previous output buffer and padding.
+                            val start = info.offset.coerceIn(0, out.capacity())
+                            val end = (info.offset + info.size).coerceIn(start, out.capacity())
+                            out.position(start)
+                            out.limit(end)
                             // MediaFormat.getInteger(key, default) needs API 29; on 26-28
                             // fall back to the single-arg form wrapped for a missing key.
                             val isFloatPcm = if (Build.VERSION.SDK_INT >= 29) {
@@ -139,6 +146,7 @@ object WaveformExtractor {
                             }
                             if (count > 0) {
                                 sawPcm = true
+                                if (isFloatPcm) sawFloatPcm = true
                                 windowSumSq[windowIndex] += sumSq
                                 windowCounts[windowIndex] += count
                             }
@@ -156,9 +164,12 @@ object WaveformExtractor {
                 if (!sawPcm) {
                     return@withContext syntheticFallback(uri)
                 }
+                // Float PCM samples are already in -1..1. Short PCM uses the
+                // signed 16-bit range, so it keeps the /32768 scale.
+                val pcmScale = if (sawFloatPcm) 1f else 32768f
                 val amplitudeList = (0 until WINDOW_COUNT).map { i ->
                     if (windowCounts[i] == 0) 0f
-                    else sqrt(windowSumSq[i] / windowCounts[i]).toFloat() / 32768f
+                    else (sqrt(windowSumSq[i] / windowCounts[i]).toFloat() / pcmScale).coerceIn(0f, 1f)
                 }
 
                 amplitudeList.joinToString(",") { String.format(Locale.US, "%.3f", it) }

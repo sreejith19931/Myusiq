@@ -18,6 +18,19 @@ object AlbumUtils {
         return if (cleaned.isNotBlank()) cleaned else "Unknown Album"
     }
 
+    /**
+     * Key for the Albums page: the album name, plus the album artist when the
+     * tag is set, so two artists with an album of the same name stay apart.
+     */
+    fun getGroupingKey(albumTag: String?, albumArtist: String?): String {
+        val base = getGroupingKey(albumTag)
+        val artist = albumArtist?.trim().orEmpty()
+        if (artist.isEmpty() || artist.equals("unknown", ignoreCase = true) ||
+            artist.equals("<unknown>", ignoreCase = true)
+        ) return base
+        return base + "\u0001" + artist.lowercase()
+    }
+
     fun getSortKey(name: String): String {
         val clean = name.replace(Regex("""^[^a-zA-Z0-9]+"""), "").trim().lowercase()
         return clean.ifBlank { name.lowercase() }

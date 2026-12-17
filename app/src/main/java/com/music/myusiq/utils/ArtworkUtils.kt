@@ -382,6 +382,8 @@ object ArtworkUtils {
                 }
             }
             invalidateMemoryArtworkCache()
+            // The cache had no size limit. Keep it at 64 MB from now on.
+            pruneArtworkCacheAsync(context)
             Log.d("ArtworkUtils", "Saved optimized shared artwork cache for song $songId album $albumName")
         } catch (e: Exception) {
             Log.e("ArtworkUtils", "Error saving artwork cache", e)
@@ -414,6 +416,44 @@ object ArtworkUtils {
             Log.d("ArtworkUtils", "Cleared artwork cache for song $songId path $songPath")
         } catch (e: Exception) {
             Log.e("ArtworkUtils", "Error clearing artwork cache", e)
+        }
+    }
+
+    /** One thread for pruning, so a save never waits for the list of files. */
+    private val cachePruneExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    fun pruneArtworkCacheAsync(context: Context) {
+        val appContext = context.applicationContext
+        try {
+            cachePruneExecutor.execute { pruneArtworkCache(appContext) }
+        } catch (_: Exception) {}
+    }
+
+    /**
+     * Keeps the cache under [limitBytes] (64 MB by default). The oldest files
+     * go first; a cover that is needed again is written back from the file tag.
+     * Returns the number of deleted files.
+     */
+    fun pruneArtworkCache(context: Context, limitBytes: Long = ArtworkCachePruner.LIMIT_BYTES): Int {
+        return try {
+            val cacheDir = File(context.filesDir, "artwork_cache")
+            if (!cacheDir.exists()) return 0
+            val entries = cacheDir.listFiles()
+                ?.filter { it.isFile }
+                ?.map { ArtworkCacheEntry(it.name, it.length(), it.lastModified()) }
+                ?: return 0
+            var deleted = 0
+            ArtworkCachePruner.filesToDelete(entries, limitBytes).forEach { name ->
+                if (File(cacheDir, name).delete()) deleted++
+            }
+            if (deleted > 0) {
+                invalidateMemoryArtworkCache()
+                Log.d("ArtworkUtils", "Pruned $deleted old artwork files")
+            }
+            deleted
+        } catch (e: Exception) {
+            Log.d("ArtworkUtils", "Artwork cache prune skipped: ${e.message}")
+            0
         }
     }
 

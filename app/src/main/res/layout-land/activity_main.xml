@@ -132,7 +132,15 @@
         android:background="#B3000000"
         android:elevation="45dp"
         android:clickable="true"
-        android:focusable="true" />
+        android:focusable="true">
+
+        <include
+            layout="@layout/layout_replay_banner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_margin="32dp" />
+    </FrameLayout>
 
     <FrameLayout
         android:id="@+id/fullScreenOverlayContainer"

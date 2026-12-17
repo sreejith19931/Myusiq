@@ -159,13 +159,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private lateinit var btnSuggestionDismiss: MaterialButton
     
     private var isLyricsShowing: Boolean = false
+    /** The face currently painted, updated at the flip midpoint and at flip end. */
+    private var lyricsFaceShowing: Boolean = false
     private var lastAnimatedSongId: Long = -1L
     private var isShowingRemainingTime = false
     private var isBlurredModeCached: Boolean = false
     /** The adaptive colours switch, kept so the lyrics repaint at once. */
     private var useAdaptiveCached: Boolean = true
-    /** The lightest colour of the blurred cover, for the control contrast check. */
-    private var blurSurfaceColor: Int? = null
     private var artworkRequestGeneration: Int = 0
     /** True while the player page folds down into the mini bar, or opens again. */
     private var isPlayerFolding = false
@@ -196,6 +196,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         if (alpha < animationHelper.getCurrentAlphaOffset() - 0.05f) {
             if (isLyricsShowing) {
                 isLyricsShowing = false
+                lyricsFaceShowing = false
                 updateLyricsVisibility(false)
             }
             animationHelper.cancelFlip()
@@ -266,6 +267,12 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
      * ready, so the buttons never flash back to the theme colour.
      */
     private var artButtonColor: Int? = null
+    /**
+     * The lightest colour of the blurred cover. This is the worst case behind
+     * the controls while the blurred background is on, so the contrast check
+     * uses it instead of the flat page colour.
+     */
+    private var blurSurfaceColor: Int? = null
     // Kept so a switch of the adaptive colours can be applied without a reload.
     private var lastPalette: androidx.palette.graphics.Palette? = null
 
@@ -326,6 +333,16 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         )
 
         setupListeners()
+        parentFragmentManager.setFragmentResultListener(
+            com.music.myusiq.ui.components.LyricEditorBottomSheet.RESULT_LYRICS_SAVED,
+            viewLifecycleOwner,
+        ) { _, result ->
+            val savedPath = result.getString(com.music.myusiq.ui.components.LyricEditorBottomSheet.ARG_SONG_PATH)
+            val current = viewModel.currentPlayingSong.value
+            if (current != null && (savedPath == null || savedPath == current.path)) {
+                loadLyrics(current)
+            }
+        }
         setupViewModelObservers()
         setupVolumeControl()
         
@@ -569,11 +586,15 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         btnLyricsPlus.setOnClickListener {
             lyricOffsetMs += 500
             updateOffsetUI()
+            persistLyricOffset()
+            updateActiveLyric(viewModel.currentPosition.value)
             syncPlayerState()
         }
         btnLyricsMinus.setOnClickListener {
             lyricOffsetMs -= 500
             updateOffsetUI()
+            persistLyricOffset()
+            updateActiveLyric(viewModel.currentPosition.value)
             syncPlayerState()
         }
         btnLyricsTransliterate.setOnClickListener {
@@ -914,6 +935,14 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album)
             val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
             val modelToLoad: Any = cachedArtFile ?: artworkUri
+
+            // The old cover must not stay behind a track that has no art.
+            // There is nothing to load, so show the no-art tile at once.
+            if (cachedArtFile == null && song.albumId <= 0L) {
+                lastAnimatedSongId = song.id
+                showNoArtTile()
+                return
+            }
             val normPath = PlatformUtils.normalizePath(song.path)
             val signature = viewModel.artworkRefreshSignatures.value[normPath] ?: viewModel.artworkRefreshSignatures.value[song.id.toString()] ?: 0L
             val requestSongId = song.id
@@ -1027,6 +1056,64 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         }
     }
 
+    /** Two-pass box blur for Android 11 and older, where RenderEffect is absent. */
+    private fun blurBitmapSoftware(source: Bitmap): Bitmap {
+        val w = source.width
+        val h = source.height
+        if (w < 2 || h < 2) return source
+        val input = IntArray(w * h)
+        source.getPixels(input, 0, w, 0, 0, w, h)
+        val radius = (minOf(w, h) / 16).coerceIn(6, 30)
+        val window = radius * 2 + 1
+        val horizontal = IntArray(w * h)
+        val output = IntArray(w * h)
+
+        for (y in 0 until h) {
+            val row = y * w
+            var a = 0; var r = 0; var g = 0; var b = 0
+            for (i in -radius..radius) {
+                val p = input[row + i.coerceIn(0, w - 1)]
+                a += p ushr 24 and 0xFF
+                r += p ushr 16 and 0xFF
+                g += p ushr 8 and 0xFF
+                b += p and 0xFF
+            }
+            for (x in 0 until w) {
+                horizontal[row + x] = ((a / window) shl 24) or
+                    ((r / window) shl 16) or ((g / window) shl 8) or (b / window)
+                val outP = input[row + (x - radius).coerceIn(0, w - 1)]
+                val inP = input[row + (x + radius + 1).coerceIn(0, w - 1)]
+                a += (inP ushr 24 and 0xFF) - (outP ushr 24 and 0xFF)
+                r += (inP ushr 16 and 0xFF) - (outP ushr 16 and 0xFF)
+                g += (inP ushr 8 and 0xFF) - (outP ushr 8 and 0xFF)
+                b += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+
+        for (x in 0 until w) {
+            var a = 0; var r = 0; var g = 0; var b = 0
+            for (i in -radius..radius) {
+                val p = horizontal[i.coerceIn(0, h - 1) * w + x]
+                a += p ushr 24 and 0xFF
+                r += p ushr 16 and 0xFF
+                g += p ushr 8 and 0xFF
+                b += p and 0xFF
+            }
+            for (y in 0 until h) {
+                output[y * w + x] = ((a / window) shl 24) or
+                    ((r / window) shl 16) or ((g / window) shl 8) or (b / window)
+                val outP = horizontal[(y - radius).coerceIn(0, h - 1) * w + x]
+                val inP = horizontal[(y + radius + 1).coerceIn(0, h - 1) * w + x]
+                a += (inP ushr 24 and 0xFF) - (outP ushr 24 and 0xFF)
+                r += (inP ushr 16 and 0xFF) - (outP ushr 16 and 0xFF)
+                g += (inP ushr 8 and 0xFF) - (outP ushr 8 and 0xFF)
+                b += (inP and 0xFF) - (outP and 0xFF)
+            }
+        }
+
+        return Bitmap.createBitmap(output, w, h, Bitmap.Config.ARGB_8888)
+    }
+
     private fun showLyricsPosterGenerator() {
         val song = viewModel.currentPlayingSong.value ?: return
         val dialogView = LayoutInflater.from(requireContext()).inflate(R.layout.dialog_lyric_poster, null)
@@ -1084,6 +1171,29 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         rvSelection.layoutManager = LinearLayoutManager(requireContext())
         rvSelection.adapter = adapter
 
+        // The poster colours come from the theme, not from fixed codes, so the
+        // light, dark and coloured themes each draw a poster that belongs to
+        // them. "Dark glass" uses the inverse surface, which stays dark in the
+        // light theme and light in the dark theme.
+        val posterSurface = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorSurface,
+        )
+        val posterOnSurface = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorOnSurface,
+        )
+        val posterOnSurfaceVariant = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorOnSurfaceVariant,
+        )
+        val posterInverseSurface = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorSurfaceInverse,
+        )
+        val posterInverseOnSurface = ThemeUtils.getThemeColor(
+            requireContext(), com.google.android.material.R.attr.colorOnSurfaceInverse,
+        )
+        val posterThemeFallback = ThemeUtils.getThemeColor(
+            requireContext(), androidx.appcompat.R.attr.colorPrimary,
+        )
+
         val cgPosterThemes = dialogView.findViewById<com.google.android.material.chip.ChipGroup>(R.id.cgPosterThemes)
         cgPosterThemes?.applyAppTypographyToChildren()
         cgPosterThemes?.setOnCheckedStateChangeListener { _, checkedIds ->
@@ -1091,29 +1201,34 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 R.id.chipThemeBlur -> {
                     ivPosterBackground.visibility = View.VISIBLE
                     layoutPosterContent.setBackgroundColor(Color.TRANSPARENT)
+                    // Over the cover itself, white with a shadow is the only
+                    // choice that reads on both a pale and a dark photo.
                     tvPosterLyrics.setTextColor(Color.WHITE)
                     tvPosterTrackInfo.setTextColor(Color.WHITE)
                 }
                 R.id.chipThemeDark -> {
                     ivPosterBackground.visibility = View.GONE
-                    layoutPosterContent.setBackgroundColor(Color.parseColor("#121212"))
-                    tvPosterLyrics.setTextColor(Color.WHITE)
-                    tvPosterTrackInfo.setTextColor(Color.parseColor("#B0BEC5"))
+                    layoutPosterContent.setBackgroundColor(posterInverseSurface)
+                    tvPosterLyrics.setTextColor(posterInverseOnSurface)
+                    tvPosterTrackInfo.setTextColor(
+                        PlayerButtonColors.withAlpha(posterInverseOnSurface, 220)
+                    )
                 }
                 R.id.chipThemeAccent -> {
                     ivPosterBackground.visibility = View.GONE
-                    val accent = viewModel.currentBgColor.value ?: Color.parseColor("#1DB954")
+                    val accent = viewModel.currentBgColor.value ?: posterThemeFallback
                     layoutPosterContent.setBackgroundColor(accent)
-                    val isLight = ColorUtils.calculateLuminance(accent) > 0.5
-                    val textColor = if (isLight) Color.BLACK else Color.WHITE
+                    val textColor = PlayerButtonColors.inkFor(
+                        accent, PlayerButtonColors.MIN_TEXT_CONTRAST,
+                    )
                     tvPosterLyrics.setTextColor(textColor)
                     tvPosterTrackInfo.setTextColor(textColor)
                 }
                 R.id.chipThemeMinimal -> {
                     ivPosterBackground.visibility = View.GONE
-                    layoutPosterContent.setBackgroundColor(Color.WHITE)
-                    tvPosterLyrics.setTextColor(Color.BLACK)
-                    tvPosterTrackInfo.setTextColor(Color.parseColor("#555555"))
+                    layoutPosterContent.setBackgroundColor(posterSurface)
+                    tvPosterLyrics.setTextColor(posterOnSurface)
+                    tvPosterTrackInfo.setTextColor(posterOnSurfaceVariant)
                 }
             }
         }
@@ -1412,6 +1527,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             listOf(tvFullTrackTitle, tvPlayerTitle, tvFullArtistName, tvCurrentTime, tvTotalDuration)
                 .forEach { buttons.label(it) }
 
+            // The title, the artist and both time labels take the same full
+            // strength ink: the old dimmed copy measured 2.1 to 1 on a cover.
+            listOf(tvFullTrackTitle, tvPlayerTitle, tvFullArtistName, tvCurrentTime, tvTotalDuration)
+                .forEach { buttons.label(it) }
+
             // Adjust drag handle tint (3 to 1, like every icon).
             (playerDragHandle as? ShapeableImageView)?.imageTintList =
                 ColorStateList.valueOf(buttons.iconColor())
@@ -1421,9 +1541,14 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private fun flipCard() {
         animationHelper.flipCard(
             isLyricsShowing = isLyricsShowing,
-            updateLyricsVisibility = { updateLyricsVisibility(it) },
+            updateLyricsVisibility = { showing ->
+                lyricsFaceShowing = showing
+                updateLyricsVisibility(showing)
+            },
             onFlipEnd = { showing ->
                 isLyricsShowing = showing
+                lyricsFaceShowing = showing
+                updateLyricsVisibility(showing)
                 syncPlayerState()
                 // Keep the accessibility click label in sync with the face and
                 // announce the change for TalkBack users.
@@ -1469,7 +1594,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             lyricsSongPath == song.path &&
             viewModel.currentPlayingSong.value?.id == song.id
 
-    private fun updateLyricsVisibility(showingLyrics: Boolean = isLyricsShowing) {
+    private fun updateLyricsVisibility(showingLyrics: Boolean = lyricsFaceShowing, force: Boolean = false) {
         // Synchronous on the UI thread; the lyric-mode prefs are cached by the
         // theme collectors, so no coroutine / Flow.first() round-trip is needed
         // (the old async version could apply visibility after the flip ended).
@@ -1483,11 +1608,19 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         layoutLyricsControls.isVisible = showingLyrics
 
         if (showingLyrics) {
-            // Showing Lyrics Card
+            // Showing Lyrics Card. Check the parent too: after a restored face
+            // rvLyrics can report visible while layoutLyricsBack was GONE.
+            val wasLyricsListVisible = layoutLyricsBack.visibility == View.VISIBLE && rvLyrics.isVisible
             tvLyricOverlay.isVisible = false
             tvLyricOverlay.alpha = 0f
             tvMinimalistLyric.isVisible = useMinimalist && currentLyrics.isNotEmpty()
             rvLyrics.isVisible = !useMinimalist && currentLyrics.isNotEmpty()
+
+            // The list is hidden on the album-art face. Center the current line
+            // when it opens or when the face is restored.
+            if (force || !wasLyricsListVisible) {
+                syncLyricsToActiveLine(force)
+            }
 
             if (currentLyrics.isEmpty() && layoutLyricsLoading.visibility != View.VISIBLE) {
                 layoutLyricsError.visibility = View.VISIBLE
@@ -1522,7 +1655,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         lyricsPromptDialog?.dismiss()
         lyricsPromptDialog = null
         lyricsSongPath = song.path
-        lyricOffsetMs = pendingRestoreOffsetMs ?: 0L
+        lyricOffsetMs = pendingRestoreOffsetMs
+            ?: com.music.myusiq.utils.LyricsOffsetStore.load(requireContext(), song.path)
         pendingRestoreOffsetMs = null
         updateOffsetUI()
 
@@ -1744,6 +1878,20 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 previousLyrics[oldItemPosition] == newLyrics[newItemPosition]
         })
         diff.dispatchUpdatesTo(lyricsAdapter)
+    }
+
+    /** Shows the current lyric line at once when the lyrics face opens. */
+    private fun syncLyricsToActiveLine(force: Boolean = false) {
+        if (!isAdded || currentLyrics.isEmpty()) return
+        val index = if (activeLyricIndex in currentLyrics.indices) activeLyricIndex else 0
+        if (force) isUserScrollParked = false
+        if (!isUserScrollParked) isAutoScrolling = true
+        rvLyrics.scrollToPosition(index)
+        rvLyrics.post {
+            if (!isAdded || layoutLyricsBack.visibility != View.VISIBLE || !rvLyrics.isVisible) return@post
+            if (activeLyricIndex in currentLyrics.indices) lyricsAdapter.notifyItemChanged(activeLyricIndex)
+            smoothScrollToCenter(index)
+        }
     }
 
     private fun updateActiveLyric(pos: Int) {
@@ -1996,11 +2144,20 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             ?: fromBundle
             ?: viewModel.playerUiState
         isLyricsShowing = state.lyricsFace
+        lyricsFaceShowing = state.lyricsFace
         lyricOffsetMs = state.offsetMs
         // loadLyrics() resets the offset for a new song; it has to keep this one.
         pendingRestoreOffsetMs = state.offsetMs
         pendingRestoreTransliteration = state.transliterated
         isShowingRemainingTime = state.remainingTime
+        // The lyric view is drawn on the first frame from the cached flags. Put
+        // the saved tab back, so a rotation cannot show a different tab until
+        // the settings flows emit.
+        when (state.lyricsTab) {
+            1 -> { useMinimalistCached = true; useLyricOverlayCached = false }
+            2 -> { useMinimalistCached = false; useLyricOverlayCached = true }
+            else -> { useMinimalistCached = false; useLyricOverlayCached = false }
+        }
         viewModel.playerUiState = state
         updateOffsetUI()
         updateDurationDisplay()
@@ -2011,7 +2168,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             view?.post {
                 if (!isAdded || view == null) return@post
                 animationHelper.setFace(true)
-                updateLyricsVisibility(true)
+                updateLyricsVisibility(true, force = true)
             }
         }
     }
@@ -2023,6 +2180,11 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             offsetMs = lyricOffsetMs,
             transliterated = showTransliteratedLyrics,
             remainingTime = isShowingRemainingTime,
+            lyricsTab = when {
+                useMinimalistCached -> 1
+                useLyricOverlayCached -> 2
+                else -> 0
+            },
         )
     }
 
@@ -2036,6 +2198,14 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             com.music.myusiq.utils.MyusiqPrefs.globalLyricOffsetMs(it)
         } ?: 0L
         return lyricOffsetMs + global
+
+        tvLyricsOffset.text = LyricsOffset.label(lyricOffsetMs)
+    }
+
+    private fun persistLyricOffset() {
+        val ctx = context ?: return
+        val path = lyricsSongPath ?: viewModel.currentPlayingSong.value?.path ?: return
+        com.music.myusiq.utils.LyricsOffsetStore.save(ctx, path, lyricOffsetMs)
     }
 
     private fun showLyricsEditorDialog() {
@@ -2568,10 +2738,13 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private fun restoreSavedFace() {
         if (!isAdded || view == null || !::animationHelper.isInitialized) return
         val saved = viewModel.playerUiState
+        lyricsFaceShowing = saved.lyricsFace
         if (saved.lyricsFace != isLyricsShowing) {
             isLyricsShowing = saved.lyricsFace
             animationHelper.setFace(saved.lyricsFace)
-            updateLyricsVisibility(saved.lyricsFace)
+            updateLyricsVisibility(saved.lyricsFace, force = saved.lyricsFace)
+        } else if (saved.lyricsFace) {
+            updateLyricsVisibility(true, force = true)
         }
         if (saved.offsetMs != lyricOffsetMs) {
             lyricOffsetMs = saved.offsetMs

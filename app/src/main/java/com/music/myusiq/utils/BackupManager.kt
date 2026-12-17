@@ -3,6 +3,7 @@ package com.music.myusiq.utils
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.music.myusiq.utils.AppLog as Log
 import androidx.documentfile.provider.DocumentFile
@@ -20,6 +21,7 @@ import com.music.myusiq.utils.backup.BackupRestorePlanner
 import com.music.myusiq.utils.backup.BackupPlaylist
 import com.music.myusiq.utils.backup.BackupPlaylistTrack
 import com.music.myusiq.utils.backup.BackupPref
+import com.music.myusiq.utils.backup.BackupResumePosition
 import com.music.myusiq.utils.backup.NotABackupException
 import com.music.myusiq.utils.backup.WrongPasswordException
 import kotlinx.coroutines.Dispatchers
@@ -98,10 +100,29 @@ object BackupManager {
         val edits: Int,
         val historyEntries: Int,
         val folders: Int,
+        /** Folders in the file that this device cannot open. */
+        val unreadableFolders: Int = 0,
+        /** True when the file is locked and needs its password first. */
+        val passwordRequired: Boolean = false,
+    )
+
+    /** A locked file: nothing can be read until the password is given. */
+    fun lockedPreview(): Preview = Preview(
+        createdAt = 0L,
+        appVersion = "",
+        formatVersion = 0,
+        playlists = 0,
+        playlistTracks = 0,
+        favorites = 0,
+        edits = 0,
+        historyEntries = 0,
+        folders = 0,
+        passwordRequired = true,
     )
 
     private const val PREFS_APP = "app_prefs"
     private const val PREFS_FOLDERS = "music_player_folders"
+    private const val PREFS_EQ = "music_player_equalizer_settings"
     private const val STRING_SET_SEPARATOR = "\n"
 
     /** Key in [PREFS_FOLDERS] that holds the tree URIs the user picked. */
@@ -129,24 +150,61 @@ object BackupManager {
         writeVerified(context, outputStream, password, onProgress, shouldContinue) is ExportResult.Success
     }
 
-    /** Writes a backup to a document the user picked, and says why if it fails. */
+    /**
+     * Writes a backup to a document the user picked, and says why if it fails.
+     *
+     * A file that is not a finished backup is deleted here, whether the user
+     * cancelled, the disk filled up or the URI was revoked. A half file that
+     * looks like a backup is only discovered on restore day.
+     */
     suspend fun exportToUri(
         context: Context,
         uri: Uri,
+        password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
-        password: String? = null,
     ): ExportResult = withContext(Dispatchers.IO) {
-        try {
-            val stream = context.contentResolver.openOutputStream(uri)
-                ?: return@withContext ExportResult.Failed("Cannot open the chosen file for writing")
-            stream.use { writeVerified(context, it, password, onProgress, shouldContinue) }
+        val result = try {
+            val stream = context.contentResolver.openOutputStream(uri, "wt")
+            if (stream == null) {
+                ExportResult.Failed("Cannot open the chosen file for writing")
+            } else {
+                stream.use { writeVerified(context, it, password, onProgress, shouldContinue) }
+            }
         } catch (e: SecurityException) {
             Log.e(TAG, "No permission to write the backup to $uri", e)
             ExportResult.Failed("No permission to write the chosen file")
         } catch (e: Exception) {
             Log.e(TAG, "Could not open the backup target $uri", e)
             ExportResult.Failed(e.message ?: e.javaClass.simpleName)
+        }
+        if (ExportCleanup.shouldDelete(result)) deleteDocument(context, uri)
+        result
+    }
+
+    /**
+     * Removes a document the export did not finish. Delete is tried first, then
+     * the document API, and as a last resort the file is emptied, so nothing
+     * that looks like a backup is left behind.
+     */
+    internal fun deleteDocument(context: Context, uri: Uri): Boolean {
+        try {
+            if (context.contentResolver.delete(uri, null, null) > 0) return true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not delete $uri", e)
+        }
+        try {
+            DocumentsContract.deleteDocument(context.contentResolver, uri)
+            return true
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not delete the document $uri", e)
+        }
+        return try {
+            context.contentResolver.openOutputStream(uri, "wt")?.use { it.flush() }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Could not empty $uri", e)
+            false
         }
     }
 
@@ -159,10 +217,17 @@ object BackupManager {
     ): ExportResult {
         val cacheFile = File(context.cacheDir, EXPORT_CACHE_NAME)
         return try {
-            val json = BackupCodec.encode(collect(context.applicationContext))
+            onProgress?.invoke(0f)
+            // The bar starts at the first playlist instead of sitting at zero
+            // until the whole payload has been read.
+            val payload = collect(context.applicationContext) { fraction ->
+                onProgress?.invoke(ExportProgress.collect(fraction))
+            }
+            val json = BackupCodec.encode(payload)
             val plain = json.toByteArray(Charsets.UTF_8)
             val body = if (password.isNullOrEmpty()) plain else BackupCrypto.encrypt(plain, password)
             cacheFile.writeBytes(body)
+            onProgress?.invoke(ExportProgress.collect(1f))
 
             // Verify the cache before the user's file is touched.
             if (cacheFile.length() != body.size.toLong()) {
@@ -176,7 +241,6 @@ object BackupManager {
             }
 
             val total = body.size.toLong().coerceAtLeast(1L)
-            onProgress?.invoke(0f)
             var copied = 0L
             cacheFile.inputStream().use { input ->
                 val buffer = ByteArray(64 * 1024)
@@ -186,7 +250,7 @@ object BackupManager {
                     if (read < 0) break
                     outputStream.write(buffer, 0, read)
                     copied += read
-                    onProgress?.invoke((copied.toFloat() / total).coerceIn(0f, 1f))
+                    onProgress?.invoke(ExportProgress.copy(copied.toFloat() / total))
                 }
             }
             outputStream.flush()
@@ -206,27 +270,49 @@ object BackupManager {
         }
     }
 
-    private suspend fun collect(context: Context): BackupPayload {
+    private suspend fun collect(
+        context: Context,
+        onProgress: (Float) -> Unit = {},
+    ): BackupPayload {
         val db = DatabaseProvider.getDatabase(context)
         val playlistDao = db.playlistDao()
+        val resumePositions = runCatching {
+            com.music.myusiq.service.PlaybackPersistence(context.applicationContext).getResumePositions()
+        }.getOrDefault(emptyMap())
 
         val crossRefs = playlistDao.getAllCrossRefsSync().groupBy { it.playlistId }
-        val favorites = playlistDao.getFavoriteTracksSync()
+        val favoriteRows = playlistDao.getFavoriteTracksSync()
+        val libraryTracks = playlistDao.getAllLibraryTracksSync().associateBy { it.id }
         val historyRows = db.songHistoryDao().getAllHistorySync()
         val moodRows = db.moodDao().getAllMoodProfiles()
-        val libraryTracks = playlistDao.getAllLibraryTracksSync().associateBy { it.id }
 
-        // A playlist row, favourite, history entry or mood profile used to
-        // carry only the MediaStore id, which changes on a new phone. One
-        // MediaStore query finds the stable file path for every referenced id.
+        // Every row that points at a track stores a path too, so favorites,
+        // playlists, history and mood follow the file when MediaStore ids change.
         val referencedIds = (crossRefs.values.flatten().map { it.trackId } +
-            favorites.map { it.id } +
+            favoriteRows.map { it.id } +
             historyRows.map { it.songId } +
             moodRows.map { it.trackId }).toSet()
-        val pathById = PlaylistTrackResolver.mediaStorePathsById(context, referencedIds)
+        var pathById = PlaylistTrackResolver.mediaStorePathsById(context, referencedIds)
+        // Hash ids from folder-walk/SAF tracks have no MediaStore row. Scan the
+        // local library only for those ids so their paths still enter the backup.
+        val missingIds = referencedIds.filter { it.toLongOrNull() == null && pathById[it].isNullOrBlank() }.toSet()
+        if (missingIds.isNotEmpty()) {
+            try {
+                val scanned = com.music.myusiq.data.platform.AndroidMusicScanner(context.applicationContext)
+                    .scanAllSongs(deep = true)
+                scanned.forEach { song ->
+                    val key = song.id.toString()
+                    if (key in missingIds && song.path.isNotBlank()) {
+                        pathById = pathById + (key to song.path)
+                    }
+                }
+            } catch (_: Exception) {}
+        }
 
-        val playlists = playlistDao.getAllPlaylistsWithTracksSync().map { pwt ->
-            BackupPlaylist(
+        val playlistRows = playlistDao.getAllPlaylistsWithTracksSync()
+        val playlistTotal = playlistRows.size.coerceAtLeast(1)
+        val playlists = playlistRows.mapIndexed { index, pwt ->
+            val built = BackupPlaylist(
                 name = pwt.playlist.name,
                 createdAt = pwt.playlist.createdAt,
                 tracks = crossRefs[pwt.playlist.id]
@@ -243,6 +329,9 @@ object BackupManager {
                         )
                     },
             )
+            // One step for each playlist: the bar moves from the start.
+            onProgress((index + 1).toFloat() / playlistTotal)
+            built
         }
 
         return BackupPayload(
@@ -250,17 +339,23 @@ object BackupManager {
             appVersion = appVersion(context),
             createdAt = System.currentTimeMillis(),
             playlists = playlists,
-            tracks = favorites.map { track -> BackupMapper.track(track, pathById[track.id]) },
-            history = historyRows.map { entry -> BackupMapper.history(entry, pathById[entry.songId]) },
+            tracks = favoriteRows.map { BackupMapper.track(it, pathById[it.id]) },
+            history = historyRows.map { BackupMapper.history(it, pathById[it.songId]) },
             overrides = db.songDao().getAllOverrides().map(BackupMapper::override),
             lyrics = db.songDao().getAllLyricsOverridesSync().map(BackupMapper::lyrics),
             smartPlaylists = db.customSmartPlaylistDao().getAllSync().map(BackupMapper::smartPlaylist),
-            moodProfiles = moodRows.map { profile -> BackupMapper.moodProfile(profile, pathById[profile.trackId]) },
+            moodProfiles = moodRows.map { BackupMapper.moodProfile(it, pathById[it.trackId]) },
             playlistProfiles = db.moodDao().getAllPlaylistProfiles().map(BackupMapper::playlistProfile),
             // An explicit allowlist: legacy scrobble keys still sitting in
             // app_prefs can never reach the plain JSON file (R4).
             prefs = BackupPrefPolicy.exportable(readPrefs(context, PREFS_APP)),
             folders = readPrefs(context, PREFS_FOLDERS),
+            eqPrefs = readPrefs(context, PREFS_EQ),
+            ratings = db.trackRatingDao().getAllSync().map(BackupMapper::rating),
+            bookmarks = db.trackBookmarkDao().getAllSync().map(BackupMapper::bookmark),
+            resumePositions = resumePositions.map { (path, ms) ->
+                BackupResumePosition(path = path, positionMs = ms)
+            },
         )
     }
 
@@ -270,12 +365,20 @@ object BackupManager {
      * Reads a backup far enough to show what it holds, without writing
      * anything. Null when the file is not a readable backup.
      */
-    suspend fun inspectBackup(context: Context, uri: Uri, password: String? = null): Preview? = withContext(Dispatchers.IO) {
+    suspend fun inspectBackup(
+        context: Context,
+        uri: Uri,
+        password: String? = null,
+    ): Preview? = withContext(Dispatchers.IO) {
         try {
             val size = querySize(context, uri)
             val stream = context.contentResolver.openInputStream(uri) ?: return@withContext null
             val bytes = stream.use { BackupLimits.readAll(it, total = size) }
-            val text = readText(bytes, password) ?: return@withContext null
+            val text = readText(bytes, password)
+            if (text == null) {
+                // Locked, not broken: the screen asks for the password next.
+                return@withContext if (BackupCrypto.isEncrypted(bytes)) lockedPreview() else null
+            }
             val payload = BackupCodec.decode(text)
             Preview(
                 createdAt = payload.createdAt,
@@ -288,9 +391,12 @@ object BackupManager {
                 edits = payload.overrides.orEmpty().filterNotNull().size,
                 historyEntries = payload.history.orEmpty().filterNotNull().size,
                 folders = payload.folders.orEmpty().filterNotNull().size,
+                // Shown before a replace wipes the library, so the user knows
+                // why the restored library may scan empty on this phone.
+                unreadableFolders = countUnreadable(folderUris(payload), canReadFolders(context)),
             )
         } catch (e: WrongPasswordException) {
-            null
+            lockedPreview()
         } catch (e: Exception) {
             Log.w(TAG, "Could not read the backup preview", e)
             null
@@ -314,8 +420,15 @@ object BackupManager {
         shouldContinue: () -> Boolean = { true },
     ): RestoreResult = withContext(Dispatchers.IO) {
         try {
+            // Reading the file and writing the database are two phases, so the
+            // bar cannot jump to 100% and then wait on the write.
             val bytes = inputStream.use {
-                BackupLimits.readAll(it, total = total, onProgress = onProgress, shouldContinue = shouldContinue)
+                BackupLimits.readAll(
+                    it,
+                    total = total,
+                    onProgress = { fraction -> onProgress?.invoke(RestoreProgress.read(fraction)) },
+                    shouldContinue = shouldContinue,
+                )
             }
             if (bytes.isEmpty()) return@withContext RestoreResult.NotABackup
 
@@ -325,7 +438,7 @@ object BackupManager {
             }
 
             val payload = BackupCodec.decode(text)
-            apply(context.applicationContext, payload, mode, shouldContinue)
+            apply(context.applicationContext, payload, mode, shouldContinue, onProgress)
         } catch (e: WrongPasswordException) {
             RestoreResult.WrongPassword
         } catch (e: BackupLimits.TooLargeException) {
@@ -364,9 +477,9 @@ object BackupManager {
         context: Context,
         uri: Uri,
         mode: RestoreMode,
+        password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
-        password: String? = null,
     ): RestoreResult = withContext(Dispatchers.IO) {
         try {
             val size = querySize(context, uri)
@@ -436,6 +549,7 @@ object BackupManager {
         payload: BackupPayload,
         mode: RestoreMode,
         shouldContinue: () -> Boolean,
+        onProgress: ((Float) -> Unit)? = null,
     ): RestoreResult {
         val db = DatabaseProvider.getDatabase(context)
         val playlistDao = db.playlistDao()
@@ -443,6 +557,8 @@ object BackupManager {
         val historyDao = db.songHistoryDao()
         val smartDao = db.customSmartPlaylistDao()
         val moodDao = db.moodDao()
+        val ratingDao = db.trackRatingDao()
+        val bookmarkDao = db.trackBookmarkDao()
 
         // A hand-edited or older file can hold a null row inside a list. Drop
         // those rows instead of failing the whole restore on them.
@@ -469,6 +585,9 @@ object BackupManager {
             payload.moodProfiles.orEmpty().filterNotNull(), idsByPath, normalize,
         )
 
+        val ratings = payload.ratings.orEmpty().filterNotNull().mapNotNull(BackupMapper::rating)
+        val bookmarks = payload.bookmarks.orEmpty().filterNotNull().mapNotNull(BackupMapper::bookmark)
+
         var playlistCount = 0
         var historyAdded = 0
         var trackCounts = favoriteCounts + historyCounts + moodCounts
@@ -485,6 +604,8 @@ object BackupManager {
                     smartDao.deleteAll()
                     moodDao.clearMoodProfiles()
                     moodDao.clearPlaylistProfiles()
+                    ratingDao.deleteAll()
+                    bookmarkDao.deleteAll()
                 } else {
                     val existingNames = smartDao.getAllSync().map { it.name.lowercase() }.toMutableSet()
                     smart.forEach { entry ->
@@ -524,6 +645,24 @@ object BackupManager {
                     smart.forEach { smartDao.insert(it.copy(id = 0)) }
                 }
 
+                if (ratings.isNotEmpty()) {
+                    val toWrite = if (mode == RestoreMode.MERGE) {
+                        BackupMapper.newerRatings(ratingDao.getAllSync(), ratings)
+                    } else {
+                        ratings
+                    }
+                    if (toWrite.isNotEmpty()) ratingDao.insertAll(toWrite)
+                }
+
+                if (bookmarks.isNotEmpty()) {
+                    val toWrite = if (mode == RestoreMode.MERGE) {
+                        BackupMapper.newBookmarks(bookmarkDao.getAllSync(), bookmarks)
+                    } else {
+                        bookmarks
+                    }.map { it.copy(id = 0) }
+                    if (toWrite.isNotEmpty()) bookmarkDao.insertAll(toWrite)
+                }
+
                 // Mood profiles belong to a track, so they merge safely. Writing
                 // them only on REPLACE left every merged track unclassified and
                 // the mood mixes empty.
@@ -531,8 +670,10 @@ object BackupManager {
                 payload.playlistProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::playlistProfile)
                     .forEach { moodDao.upsertPlaylistProfile(it) }
 
-                payload.playlists.orEmpty().filterNotNull().forEach { entry ->
-                    val name = entry.name?.takeIf { it.isNotBlank() } ?: return@forEach
+                val playlistEntries = payload.playlists.orEmpty().filterNotNull()
+                val playlistTotal = playlistEntries.size
+                playlistEntries.forEachIndexed { index, entry ->
+                    val name = entry.name?.takeIf { it.isNotBlank() } ?: return@forEachIndexed
                     if (!shouldContinue()) throw BackupLimits.CancelledException()
 
                     // Merge appends to a playlist of the same name instead of
@@ -574,7 +715,10 @@ object BackupManager {
                     }
                     // A playlist that had tracks in the file but none resolved was
                     // not really restored, so it is not counted as a success.
-                    if (refs.isNotEmpty() || rawTracks.isEmpty()) playlistCount++
+                    if (refs.isNotEmpty() || rawTracks.isEmpty()) {
+                        playlistCount++
+                        onProgress?.invoke(RestoreProgress.write(index + 1, playlistTotal))
+                    }
                 }
             }
         } catch (e: BackupLimits.CancelledException) {
@@ -592,7 +736,30 @@ object BackupManager {
             // can no longer re-inject legacy scrobble keys into app_prefs.
             applyPrefs(context, PREFS_APP, BackupPrefPolicy.restoreable(payload.prefs.orEmpty()))
             applyPrefs(context, PREFS_FOLDERS, BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()))
+            applyPrefs(context, PREFS_EQ, payload.eqPrefs.orEmpty(), replace = true)
+            // Let the running audio processors use the restored values now,
+            // instead of waiting for the next app start.
+            runCatching { com.music.myusiq.audio.ParametricEqStore.load(context.applicationContext) }
+            runCatching { com.music.myusiq.audio.BalanceMonoStore.load(context.applicationContext) }
             missingFolders = countUnreadableFolders(context)
+        }
+
+        // Resume spots live in DataStore, so they are written after the
+        // database commit. A REPLACE restore with no resume section (a backup
+        // written before this version) leaves the current spots alone.
+        val resume = payload.resumePositions
+            ?.filterNotNull()
+            ?.mapNotNull(BackupMapper::resumePosition)
+            ?.toMap()
+        if (resume != null && (mode == RestoreMode.REPLACE || resume.isNotEmpty())) {
+            runCatching {
+                val persistence = com.music.myusiq.service.PlaybackPersistence(context.applicationContext)
+                if (mode == RestoreMode.REPLACE) {
+                    persistence.replaceResumePositions(resume)
+                } else {
+                    persistence.mergeResumePositions(resume)
+                }
+            }
         }
 
         return RestoreResult.Success(
@@ -629,11 +796,16 @@ object BackupManager {
     private fun countUnreadableFolders(context: Context): Int {
         val uris = restoredFolderUris(context)
         if (uris.isEmpty()) return 0
+        return countUnreadable(uris, canReadFolders(context))
+    }
+
+    /** True when this device can read the folder URI right now. */
+    private fun canReadFolders(context: Context): (String) -> Boolean {
         val persisted = context.contentResolver.persistedUriPermissions
             .filter { it.isReadPermission }
             .map { it.uri.toString() }
             .toSet()
-        return countUnreadable(uris) { raw ->
+        return { raw ->
             if (raw in persisted) {
                 true
             } else {
@@ -644,6 +816,14 @@ object BackupManager {
             }
         }
     }
+
+    /** Folder URIs held in a backup payload, before anything is written. */
+    internal fun folderUris(payload: BackupPayload): List<String> =
+        payload.folders.orEmpty()
+            .filterNotNull()
+            .filter { it.key == KEY_ALLOWED_FOLDER_URIS && it.type == BackupPref.TYPE_STRING_SET }
+            .flatMap { (it.value ?: "").split(STRING_SET_SEPARATOR) }
+            .filter { it.isNotBlank() }
 
     /**
      * Folders from a previous phone that this one cannot open. Checked at start
@@ -678,10 +858,23 @@ object BackupManager {
         }
     }
 
-    private fun applyPrefs(context: Context, name: String, entries: List<BackupPref>) {
-        if (entries.isEmpty()) return
+    private fun applyPrefs(
+        context: Context,
+        name: String,
+        entries: List<BackupPref>,
+        replace: Boolean = false,
+    ) {
         val prefs: SharedPreferences = context.getSharedPreferences(name, Context.MODE_PRIVATE)
         val editor = prefs.edit()
+        if (replace) {
+            val payloadKeys = entries.mapNotNull { it.key }.toSet()
+            val protected = setOf("scrobble", "lastfm", "listenbrainz", "secret", "token", "api_key")
+            prefs.all.keys.forEach { existing ->
+                val lower = existing.lowercase()
+                val isProtected = protected.any { lower.contains(it) }
+                if (!isProtected && existing !in payloadKeys) editor.remove(existing)
+            }
+        }
         entries.forEach { entry ->
             val key = entry.key?.takeIf { it.isNotBlank() } ?: return@forEach
             val value = entry.value ?: return@forEach
@@ -710,5 +903,45 @@ object BackupManager {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""
     } catch (e: Exception) {
         ""
+    }
+}
+
+/**
+ * A failed or cancelled export leaves no document behind. Only a finished
+ * backup may stay on disk.
+ */
+object ExportCleanup {
+    fun shouldDelete(result: BackupManager.ExportResult): Boolean =
+        result !is BackupManager.ExportResult.Success
+}
+
+/**
+ * The export bar: most of the time goes to reading the playlists, the rest to
+ * writing the file. The numbers are shares of one bar.
+ */
+object ExportProgress {
+    const val COLLECT_SHARE = 0.60f
+
+    fun collect(fraction: Float): Float =
+        fraction.coerceIn(0f, 1f) * COLLECT_SHARE
+
+    fun copy(fraction: Float): Float =
+        COLLECT_SHARE + (1f - COLLECT_SHARE) * fraction.coerceIn(0f, 1f)
+}
+
+/**
+ * The restore bar: a read phase, then a write phase. Without the split the bar
+ * reached 100% while the database write was still running.
+ */
+object RestoreProgress {
+    const val READ_SHARE = 0.35f
+
+    fun read(fraction: Float): Float =
+        fraction.coerceIn(0f, 1f) * READ_SHARE
+
+    fun write(done: Int, total: Int): Float {
+        if (total <= 0) return READ_SHARE
+        val share = (done.toFloat() / total).coerceIn(0f, 1f)
+        return READ_SHARE + (1f - READ_SHARE) * share
     }
 }

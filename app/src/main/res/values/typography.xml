@@ -5,35 +5,41 @@
     <!-- DISPLAY & HEADLINES: Syne (High-end, artistic vibe) -->
     <style name="TextAppearance.Myusiq.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="TextAppearance.Myusiq.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
         <item name="android:letterSpacing">-0.01</item>
     </style>
     <style name="TextAppearance.Myusiq.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
     </style>
 
     <style name="TextAppearance.Myusiq.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle" tools:ignore="SpUsage">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
         <item name="android:letterSpacing">0.01</item>
     </style>
     <style name="TextAppearance.Myusiq.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
     </style>
     <style name="TextAppearance.Myusiq.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
     </style>
@@ -41,16 +47,19 @@
     <!-- TITLES: Syne (Matched with Player Headlines for brand consistency) -->
     <style name="TextAppearance.Myusiq.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
     </style>
     <style name="TextAppearance.Myusiq.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">800</item>
     </style>
     <style name="TextAppearance.Myusiq.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
         <item name="android:fontFamily">@font/syne</item>
+        <item name="fontFamily">@font/syne</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">700</item>
     </style>
@@ -58,36 +67,43 @@
     <!-- BODY: Space Grotesk (Exceptional legibility for long text) -->
     <style name="TextAppearance.Myusiq.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
         <item name="android:textFontWeight" tools:targetApi="28">500</item>
     </style>
     <style name="TextAppearance.Myusiq.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
     </style>
     <style name="TextAppearance.Myusiq.BodySmall" parent="TextAppearance.Material3.BodySmall">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
     </style>
 
     <!-- LABELS: Space Grotesk (Technical look for UI metadata) -->
     <style name="TextAppearance.Myusiq.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">700</item>
         <item name="android:letterSpacing">0.02</item>
     </style>
     <style name="TextAppearance.Myusiq.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">700</item>
         <item name="android:letterSpacing">0.03</item>
     </style>
     <style name="TextAppearance.Myusiq.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
         <item name="android:letterSpacing">0.05</item>
     </style>
 
     <!-- BUTTONS: Space Grotesk (Changed to Space Grotesk for better consistency across all interactive elements) -->
     <style name="TextAppearance.Myusiq.Button" parent="TextAppearance.Material3.LabelLarge">
         <item name="android:fontFamily">@font/space_grotesk</item>
+        <item name="fontFamily">@font/space_grotesk</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textFontWeight" tools:targetApi="28">700</item>
         <item name="android:letterSpacing">0.02</item>

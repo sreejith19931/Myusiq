@@ -33,4 +33,10 @@
     <string name="update_file_missing">Update file missing</string>
     <string name="update_allow_unknown_sources">Please allow Myusiq to install apps in Settings</string>
     <string name="update_install_error">Error starting PackageInstaller</string>
+
+    <string name="no_track_playing">No Track Playing</string>
+    <string name="default_artist">Myusiq</string>
+    <string name="unknown">Unknown</string>
+    <string name="track_number">Track %1$d</string>
+    <string name="now_playing">Now playing</string>
 </resources>

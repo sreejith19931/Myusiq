@@ -176,4 +176,117 @@ class LibraryMigrationTest {
         assertEquals(1, queryInt("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='playlist_track_cross_ref'"))
         assertFalse(session.tableExists("not_a_real_table"))
     }
+
+    @Test
+    fun `migrate19to20 adds ratings and defaults existing smart playlist minRating to zero`() {
+        LibrarySchema.migrateTo18(session)
+        LibrarySchema.migrate18to19(session)
+        session.exec(
+            "INSERT INTO custom_smart_playlists (name, genrePattern, artistPattern, minPlayCount, addedWithinDays, limitCount, sortMode) " +
+                "VALUES ('Rock', 'rock', '', 2, 0, 25, 'plays')",
+        )
+        session.exec("INSERT INTO playlists (name, createdAt) VALUES ('Mix', 1)")
+        session.exec(
+            "INSERT INTO song_overrides (path, title, artist, album, year, genre, hasManualArtwork) " +
+                "VALUES ('/m/a.mp3', 'A', 'X', 'Alb', '2020', 'Pop', 0)",
+        )
+
+        LibrarySchema.migrate19to20(session)
+
+        assertTrue(session.tableExists("track_ratings"))
+        assertTrue(session.columnExists("track_ratings", "path"))
+        assertTrue(session.columnExists("track_ratings", "rating"))
+        assertTrue(session.columnExists("track_ratings", "updatedAt"))
+        assertTrue(session.columnExists("custom_smart_playlists", "minRating"))
+        assertEquals(0, queryInt("SELECT minRating FROM custom_smart_playlists WHERE name = 'Rock'"))
+        assertEquals(25, queryInt("SELECT limitCount FROM custom_smart_playlists WHERE name = 'Rock'"))
+        assertEquals(1, queryInt("SELECT COUNT(*) FROM playlists"))
+        assertEquals(1, queryInt("SELECT COUNT(*) FROM song_overrides"))
+
+        session.exec("INSERT INTO track_ratings (path, rating, updatedAt) VALUES ('/m/a.mp3', 4, 123)")
+        LibrarySchema.migrate19to20(session)
+
+        assertEquals(4, queryInt("SELECT rating FROM track_ratings WHERE path = '/m/a.mp3'"))
+        assertEquals(123, queryInt("SELECT updatedAt FROM track_ratings WHERE path = '/m/a.mp3'"))
+    }
+
+    @Test
+    fun `migrate19to20 runs after migrateTo18 on an empty database`() {
+        LibrarySchema.migrateTo18(session)
+        LibrarySchema.migrate18to19(session)
+        LibrarySchema.migrate19to20(session)
+
+        assertTrue(session.tableExists("track_ratings"))
+        assertTrue(session.columnExists("custom_smart_playlists", "minRating"))
+    }
+
+    @Test
+    fun `migrate20to21 creates bookmarks with an index and keeps existing data`() {
+        LibrarySchema.migrateTo18(session)
+        LibrarySchema.migrate18to19(session)
+        LibrarySchema.migrate19to20(session)
+        session.exec("INSERT INTO track_ratings (path, rating, updatedAt) VALUES ('/m/a.mp3', 5, 1)")
+        session.exec(
+            "INSERT INTO custom_smart_playlists (name, genrePattern, artistPattern, minPlayCount, " +
+                "addedWithinDays, limitCount, sortMode, minRating) " +
+                "VALUES ('Rock', 'rock', '', 0, 0, 10, 'random', 4)",
+        )
+
+        LibrarySchema.migrate20to21(session)
+
+        assertTrue(session.tableExists("track_bookmarks"))
+        assertTrue(session.columnExists("track_bookmarks", "id"))
+        assertTrue(session.columnExists("track_bookmarks", "path"))
+        assertTrue(session.columnExists("track_bookmarks", "positionMs"))
+        assertTrue(session.columnExists("track_bookmarks", "label"))
+        assertTrue(session.columnExists("track_bookmarks", "createdAt"))
+        assertEquals(
+            1,
+            queryInt("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='index_track_bookmarks_path'"),
+        )
+
+        session.exec(
+            "INSERT INTO track_bookmarks (path, positionMs, label, createdAt) " +
+                "VALUES ('/m/a.mp3', 5000, 'Chorus', 10)",
+        )
+        LibrarySchema.migrate20to21(session)
+
+        assertEquals(1, queryInt("SELECT COUNT(*) FROM track_bookmarks"))
+        assertEquals("Chorus", queryString("SELECT label FROM track_bookmarks WHERE path = '/m/a.mp3'"))
+        assertEquals(5, queryInt("SELECT rating FROM track_ratings WHERE path = '/m/a.mp3'"))
+        assertEquals(4, queryInt("SELECT minRating FROM custom_smart_playlists WHERE name = 'Rock'"))
+    }
+
+    @Test
+    fun `migrate21to22 adds rich tag override columns with safe defaults`() {
+        LibrarySchema.migrateTo18(session)
+        LibrarySchema.migrate18to19(session)
+        LibrarySchema.migrate19to20(session)
+        LibrarySchema.migrate20to21(session)
+        session.exec(
+            "INSERT INTO song_overrides (path, title, artist, album, year, genre, hasManualArtwork) " +
+                "VALUES ('/m/a.mp3', 'A', 'X', 'Alb', '2020', 'Pop', 0)",
+        )
+
+        LibrarySchema.migrate21to22(session)
+
+        listOf("albumArtist", "extraArtists", "extraGenres", "composer", "trackNumber", "discNumber")
+            .forEach { assertTrue("missing $it", session.columnExists("song_overrides", it)) }
+        assertEquals("A", queryString("SELECT title FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals("", queryString("SELECT albumArtist FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals("", queryString("SELECT composer FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals(0, queryInt("SELECT trackNumber FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals(0, queryInt("SELECT discNumber FROM song_overrides WHERE path = '/m/a.mp3'"))
+
+        session.exec(
+            "UPDATE song_overrides SET albumArtist = 'AA', composer = 'BB', trackNumber = 3, " +
+                "discNumber = 2, extraArtists = 'Guest', extraGenres = 'Jazz' WHERE path = '/m/a.mp3'",
+        )
+        LibrarySchema.migrate21to22(session)
+
+        assertEquals("AA", queryString("SELECT albumArtist FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals("Guest", queryString("SELECT extraArtists FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals(3, queryInt("SELECT trackNumber FROM song_overrides WHERE path = '/m/a.mp3'"))
+        assertEquals(2, queryInt("SELECT discNumber FROM song_overrides WHERE path = '/m/a.mp3'"))
+    }
 }

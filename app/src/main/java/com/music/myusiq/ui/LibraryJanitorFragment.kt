@@ -355,26 +355,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         val appContext = requireContext().applicationContext
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
-            val pathGroups = allSongs.groupBy { PlatformUtils.normalizePath(it.path).lowercase() }
-                .values
-                .filter { it.size > 1 }
-                .map { group -> group.sortedByDescending { calculateSongQualityScore(it) } }
-
-            val titleGroups = allSongs.groupBy { "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}" }
-                .values
-                .filter { it.size > 1 }
-                .map { group ->
-                    group.filter { s1 ->
-                        group.any { s2 -> s1 != s2 && abs(s1.duration - s2.duration) < 2000 }
-                    }
-                }
-                .filter { it.size > 1 }
-                .map { group ->
-                    group.sortedByDescending { calculateSongQualityScore(it) }
-                }
-
-            val groups = (pathGroups + titleGroups).distinctBy { group -> group.map { it.id }.sorted() }
-
+            val prefs = com.music.myusiq.utils.MyusiqPrefs.get(requireContext())
             // A previous install's processed record survives data clears —
             // treat it as "the initial scan already happened".
             val initialScanDone = com.music.myusiq.utils.MyusiqPrefs
@@ -382,6 +363,11 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                 com.music.myusiq.utils.JanitorProcessedCache.hasRecords(appContext)
 
             val scopedLibrary = scopedSongs(allSongs)
+            // Duplicate cleanup is part of the same pass, so it follows the
+            // same folder scope; it used to inspect and delete unscoped tracks.
+            val groups = com.music.myusiq.ui.janitor.JanitorDuplicates.findGroups(scopedLibrary) {
+                calculateSongQualityScore(it)
+            }
 
             val missingArt = scopedLibrary
                 .distinctBy { PlatformUtils.normalizePath(it.path) }
@@ -410,7 +396,9 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
 
                 val totalDuplicates = groups.sumOf { it.size - 1 }
                 tvDuplicateStatus.text = if (totalDuplicates > 0) getString(R.string.janitor_duplicates_found, totalDuplicates) else getString(R.string.janitor_no_duplicates)
-                btnCleanDuplicates.isVisible = totalDuplicates > 0
+                // "Find duplicates" stays on the page: the user asks for the
+                // groups, the page does not decide for them.
+                btnCleanDuplicates.isVisible = true
 
                 updateScopeStatus()
 
@@ -461,20 +449,35 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
             .show()
     }
 
+    /**
+     * Shows the duplicate groups before anything is removed: one heading per
+     * group, the file that will be kept first, then its copies. The user can
+     * see the list and cancel, and only then is a copy removed.
+     */
     private fun showCleanDuplicatesDialog() {
         val totalToDelete = duplicateGroups.sumOf { it.size - 1 }
-        val fileListText = duplicateGroups.flatMap { group ->
-            group.drop(1).map { song ->
+        if (duplicateGroups.isEmpty() || totalToDelete == 0) {
+            Toast.makeText(requireContext(), R.string.janitor_duplicates_none_short, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val groupsText = duplicateGroups.take(8).mapIndexed { index, group ->
+            val header = getString(R.string.janitor_duplicate_group, index + 1, group.first().title)
+            val files = group.take(4).mapIndexed { fileIndex, song ->
                 val ext = File(song.path).extension.uppercase().ifBlank { getString(R.string.janitor_unknown_format) }
                 val sizeMb = String.format(java.util.Locale.US, "%.1f MB", File(song.path).length() / (1024.0 * 1024.0))
-                "• ${song.title} ($ext • $sizeMb)"
-            }
-        }.take(15).joinToString("\n") +
-            if (totalToDelete > 15) "\n" + getString(R.string.janitor_more_duplicates, totalToDelete - 15) else ""
+                val line = getString(R.string.janitor_duplicate_file, song.title, ext, sizeMb)
+                if (fileIndex == 0) "• $line (${getString(R.string.janitor_duplicate_keep)})" else "• $line"
+            }.joinToString("\n")
+            "$header\n$files"
+        }.joinToString("\n\n")
+
+        val hidden = duplicateGroups.size - 8
+        val body = if (hidden > 0) groupsText + "\n" + getString(R.string.janitor_more_duplicates, hidden) else groupsText
 
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.janitor_duplicates_title)
-            .setMessage(getString(R.string.janitor_duplicates_message, totalToDelete, fileListText))
+            .setMessage(getString(R.string.janitor_duplicates_message, totalToDelete, body))
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.janitor_cleanup_action) { _, _ -> deleteDuplicates() }
             .show()

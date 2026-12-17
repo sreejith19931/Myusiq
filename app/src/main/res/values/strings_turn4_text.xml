@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Library settings: toasts that used to be hard-coded. -->
+    <string name="library_scan_started">Indexing storage and scanning the music library…</string>
+    <string name="library_folder_reset">Folder restrictions cleared. Scanning all device music…</string>
+    <string name="library_rescan_to_apply">Rescan the library to apply this</string>
+    <string name="library_auto_improve_on">Auto-Improve Metadata is on (runs on Wi-Fi and charging)</string>
+    <string name="library_auto_improve_off">Auto-Improve Metadata is off</string>
+
+    <!-- Page guides. -->
+    <string name="guide_tracks_title">Tracks page guide</string>
+    <string name="guide_tracks_fastscroll_title">A-Z fast scroller</string>
+    <string name="guide_tracks_fastscroll_desc">Drag the vertical handle on the right edge to jump alphabetically through tracks.</string>
+    <string name="guide_tracks_select_title">Batch selection</string>
+    <string name="guide_tracks_select_desc">Long-press any track to select several tracks for editing, deleting, or adding to playlists.</string>
+    <string name="guide_tracks_shuffle_title">Shuffle all</string>
+    <string name="guide_tracks_shuffle_desc">Tap the floating shuffle button to start a random mix of all local tracks.</string>
+
+    <string name="guide_albums_title">Albums page guide</string>
+    <string name="guide_albums_grid_title">Grid and list</string>
+    <string name="guide_albums_grid_desc">Tap the layout icon at the top to switch between cover grid cards and a detailed album list.</string>
+    <string name="guide_albums_colors_title">Album colours</string>
+    <string name="guide_albums_colors_desc">Tap an album card to open its tracks, with colours taken from the album art.</string>
+    <string name="guide_albums_sort_title">Album sorting</string>
+    <string name="guide_albums_sort_desc">Sort albums alphabetically, by artist, by track count, or by the date added.</string>
+
+    <string name="guide_equalizer_title">Equalizer guide</string>
+    <string name="guide_equalizer_profile_title">Output profiles</string>
+    <string name="guide_equalizer_profile_desc">Myusiq keeps separate equalizer settings for the phone speaker, wired headphones and Bluetooth audio.</string>
+    <string name="guide_equalizer_preset_title">Presets</string>
+    <string name="guide_equalizer_preset_desc">Tap a preset chip (Bass Boost, Vocal Focus, Rock, Classical) to change the sound quickly.</string>
+    <string name="guide_equalizer_bands_title">Slider control</string>
+    <string name="guide_equalizer_bands_desc">Select Custom to set each of the 10 frequency bands by hand.</string>
+
+    <string name="guide_janitor_title">Library Janitor guide</string>
+    <string name="guide_janitor_duplicates_title">Duplicate cleaner</string>
+    <string name="guide_janitor_duplicates_desc">Scan the device for duplicate audio files and remove the extra copies.</string>
+    <string name="guide_janitor_art_title">Artwork search</string>
+    <string name="guide_janitor_art_desc">Search online databases for album artwork and save large covers into the file tags.</string>
+    <string name="guide_janitor_unknown_title">Unknown tracks</string>
+    <string name="guide_janitor_unknown_desc">Find messy file titles and fill in missing artist and album details.</string>
+
+    <!-- Metadata match results. -->
+    <string name="cloud_unknown_title">Unknown title</string>
+    <string name="cloud_unknown_artist">Unknown artist</string>
+    <string name="cloud_match_percent">%1$d%% match</string>
+    <string name="janitor_no_online_match">No online match. Tap to search</string>
+    <string name="janitor_found_needing_fix">Found %1$d tracks that need metadata or artwork.</string>
+    <string name="janitor_found_mixed">Found %1$d automatic fixes and %2$d tracks that need a manual search.</string>
+    <string name="janitor_found_auto">Found %1$d suggested fixes. Choose which tracks to update.</string>
+</resources>

@@ -12,5 +12,11 @@ data class PendingTrackEdit(
     val artworkUri: Uri? = null,
     val path: String = "",
     val lyrics: String? = null,
-    val matchConfidence: Int = 100
+    val matchConfidence: Int = 100,
+    val albumArtist: String = "",
+    val extraArtists: String = "",
+    val extraGenres: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
+    val composer: String = "",
 )

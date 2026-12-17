@@ -24,7 +24,7 @@ class BackupRestoreTest {
 
     private lateinit var connection: Connection
 
-    /** The nine tables a REPLACE restore clears, in the DAO delete order. */
+    /** The tables a REPLACE restore clears, in the DAO delete order. */
     private val replaceDeletes = listOf(
         "DELETE FROM playlist_track_cross_ref",
         "DELETE FROM playlists",
@@ -35,6 +35,8 @@ class BackupRestoreTest {
         "DELETE FROM custom_smart_playlists",
         "DELETE FROM mood_profiles",
         "DELETE FROM playlist_profiles",
+        "DELETE FROM track_ratings",
+        "DELETE FROM track_bookmarks",
     )
 
     @Before
@@ -53,6 +55,8 @@ class BackupRestoreTest {
             st.execute("CREATE TABLE custom_smart_playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
             st.execute("CREATE TABLE mood_profiles (songId TEXT PRIMARY KEY)")
             st.execute("CREATE TABLE playlist_profiles (key TEXT PRIMARY KEY)")
+            st.execute("CREATE TABLE track_ratings (path TEXT PRIMARY KEY, rating INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+            st.execute("CREATE TABLE track_bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT NOT NULL, positionMs INTEGER NOT NULL, label TEXT NOT NULL, createdAt INTEGER NOT NULL)")
         }
         seedOldLibrary()
     }
@@ -68,6 +72,8 @@ class BackupRestoreTest {
             st.execute("INSERT INTO playlists (id, name) VALUES (1, 'Road trip')")
             st.execute("INSERT INTO playlist_track_cross_ref (playlistId, trackId, position) VALUES (1, 'old-1', 0)")
             st.execute("INSERT INTO song_history (songId) VALUES ('old-1')")
+            st.execute("INSERT INTO track_ratings (path, rating, updatedAt) VALUES ('/m/a.mp3', 4, 10)")
+            st.execute("INSERT INTO track_bookmarks (path, positionMs, label, createdAt) VALUES ('/m/a.mp3', 5000, 'Chorus', 10)")
         }
     }
 
@@ -101,6 +107,8 @@ class BackupRestoreTest {
         assertEquals("old cross reference survived", 1, count("SELECT COUNT(*) FROM playlist_track_cross_ref"))
         assertEquals("old favorite survived", 1, count("SELECT COUNT(*) FROM library_tracks WHERE isFavorite = 1"))
         assertEquals("old history survived", 1, count("SELECT COUNT(*) FROM song_history"))
+        assertEquals("old rating survived", 4, count("SELECT rating FROM track_ratings WHERE path = '/m/a.mp3'"))
+        assertEquals("old bookmark survived", 1, count("SELECT COUNT(*) FROM track_bookmarks"))
         assertEquals("no half-restored row", 0, count("SELECT COUNT(*) FROM library_tracks WHERE id = 'new-1'"))
     }
 
@@ -118,6 +126,8 @@ class BackupRestoreTest {
         assertEquals("old playlist replaced", "Restored", singleString("SELECT name FROM playlists"))
         assertEquals("old cross reference cleared", 0, count("SELECT COUNT(*) FROM playlist_track_cross_ref"))
         assertEquals("old history cleared", 0, count("SELECT COUNT(*) FROM song_history"))
+        assertEquals("old ratings cleared", 0, count("SELECT COUNT(*) FROM track_ratings"))
+        assertEquals("old bookmarks cleared", 0, count("SELECT COUNT(*) FROM track_bookmarks"))
         assertEquals("old favorite cleared", 0, count("SELECT COUNT(*) FROM library_tracks WHERE id = 'old-1' AND isFavorite = 1"))
         assertEquals("new favorite written", 1, count("SELECT COUNT(*) FROM library_tracks WHERE id = 'new-1' AND isFavorite = 1"))
     }

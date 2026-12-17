@@ -22,6 +22,11 @@ import com.music.myusiq.databinding.FragmentSetupPermissionBinding
 import com.music.myusiq.utils.ThemeUtils
 
 class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
+    companion object {
+        /** Per-permission asked flag key. */
+        internal fun askedKey(permission: String): String = "asked_once_$permission"
+    }
+
     private var _binding: FragmentSetupPermissionBinding? = null
     private val binding get() = _binding!!
 
@@ -34,19 +39,21 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
         requireContext().getSharedPreferences("setup_permissions", android.content.Context.MODE_PRIVATE)
     }
 
-    private var hasAskedOnce: Boolean
-        get() = setupPrefs.getBoolean("asked_once", false)
-        set(value) {
-            setupPrefs.edit().putBoolean("asked_once", value).apply()
-        }
+    /** Each permission has its own asked flag, so asking one never blocks another. */
+    private fun hasAskedOnce(permission: String): Boolean =
+        setupPrefs.getBoolean(askedKey(permission), false)
+
+    private fun markAskedOnce(permission: String) {
+        setupPrefs.edit().putBoolean(askedKey(permission), true).apply()
+    }
 
     private fun isGranted(permission: String): Boolean =
         ContextCompat.checkSelfPermission(requireContext(), permission) == PackageManager.PERMISSION_GRANTED
 
-    /** True only after a refusal that Android will not show again. */
+    /** True only after a refusal that Android will not show again for this permission. */
     private fun isBlocked(permission: String): Boolean =
         !isGranted(permission) &&
-            hasAskedOnce &&
+            hasAskedOnce(permission) &&
             !ActivityCompat.shouldShowRequestPermissionRationale(requireActivity(), permission)
 
     private fun openAppSettings() {
@@ -109,7 +116,7 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
                 if (isBlocked(getMediaPermission())) {
                     openAppSettings()
                 } else {
-                    hasAskedOnce = true
+                    markAskedOnce(getMediaPermission())
                     requestMediaPermissionLauncher.launch(getMediaPermission())
                 }
             }
@@ -120,7 +127,7 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
                 if (isBlocked(Manifest.permission.POST_NOTIFICATIONS)) {
                     openAppSettings()
                 } else {
-                    hasAskedOnce = true
+                    markAskedOnce(Manifest.permission.POST_NOTIFICATIONS)
                     requestNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
             }
@@ -131,7 +138,7 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
                 if (isBlocked(Manifest.permission.BLUETOOTH_CONNECT)) {
                     openAppSettings()
                 } else {
-                    hasAskedOnce = true
+                    markAskedOnce(Manifest.permission.BLUETOOTH_CONNECT)
                     requestBtPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 }
             }
@@ -153,7 +160,7 @@ class SetupPermissionFragment : Fragment(R.layout.fragment_setup_permission) {
                 openAppSettings()
                 return@setOnClickListener
             }
-            hasAskedOnce = true
+            ungranted.forEach { permission -> markAskedOnce(permission) }
             requestMultiplePermissionsLauncher.launch(ungranted.toTypedArray())
         }
 

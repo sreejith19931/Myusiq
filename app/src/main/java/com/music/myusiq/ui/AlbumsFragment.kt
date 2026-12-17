@@ -29,6 +29,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.search.SearchBar
 import com.google.android.material.search.SearchView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -53,11 +54,11 @@ data class AlbumUIModel(
 
 class AlbumsFragment : Fragment(), BackPressHandler {
     override fun onBackPressed(): Boolean {
-        if (searchView?.isShowing == true || !searchBar?.text.isNullOrEmpty() || !searchView?.editText?.text.isNullOrEmpty() || viewModel.lastSearchQuery.isNotBlank()) {
+        if (searchView?.isShowing == true || !searchBar?.text.isNullOrEmpty() || !searchView?.editText?.text.isNullOrEmpty()) {
             searchView?.hide()
             searchBar?.setText("")
             searchView?.setText("")
-            viewModel.applyFilterAndSearch("")
+            runAlbumSearch("")
             return true
         }
         return false
@@ -77,6 +78,8 @@ class AlbumsFragment : Fragment(), BackPressHandler {
     private val viewModel: PlaybackViewModel by activityViewModels()
     private var isAlbumGridView = true
     private var albumCount = 0
+    private var sortJob: Job? = null
+    private var searchJob: Job? = null
 
     /**
      * Year and genre orders live in this fragment: [PlaybackViewModel.AlbumSortOrder]
@@ -157,7 +160,7 @@ class AlbumsFragment : Fragment(), BackPressHandler {
             if (menuItem.itemId == R.id.action_clear) {
                 searchBar?.setText("")
                 searchView?.setText("")
-                viewModel.applyFilterAndSearch("")
+                runAlbumSearch("")
             }
             true
         }
@@ -174,6 +177,8 @@ class AlbumsFragment : Fragment(), BackPressHandler {
                     Triple(songs, order, direction)
                 }.collectLatest { (songs, order, direction) ->
                     updateAlbums(songs, order, direction)
+                    val activeQuery = searchView?.editText?.text?.toString().orEmpty()
+                    if (activeQuery.isNotBlank()) runAlbumSearch(activeQuery)
                 }
             }
         }
@@ -208,10 +213,11 @@ class AlbumsFragment : Fragment(), BackPressHandler {
     }
 
     private fun setupAdapter() {
-        albumsAdapter = AlbumsAdapter(emptyList()) { albumName, sharedView ->
+        albumsAdapter = AlbumsAdapter(emptyList()) { albumName, albumKey, sharedView ->
             val fragment = AlbumDetailsFragment().apply {
                 arguments = Bundle().apply {
                     putString(AlbumDetailsFragment.ARG_ALBUM_NAME, albumName)
+                    putString(AlbumDetailsFragment.ARG_ALBUM_KEY, albumKey)
                     putString("transition_name", sharedView.transitionName)
                 }
             }
@@ -226,10 +232,11 @@ class AlbumsFragment : Fragment(), BackPressHandler {
         recyclerView.adapter = albumsAdapter
         recyclerView.layoutAnimation = AnimationUtils.loadLayoutAnimation(context, R.anim.layout_animation_fall_down)
         
-        searchAlbumsAdapter = AlbumsAdapter(emptyList()) { albumName, sharedView ->
+        searchAlbumsAdapter = AlbumsAdapter(emptyList()) { albumName, albumKey, sharedView ->
             val fragment = AlbumDetailsFragment().apply {
                 arguments = Bundle().apply {
                     putString(AlbumDetailsFragment.ARG_ALBUM_NAME, albumName)
+                    putString(AlbumDetailsFragment.ARG_ALBUM_KEY, albumKey)
                     putString("transition_name", sharedView.transitionName)
                 }
             }
@@ -259,9 +266,11 @@ class AlbumsFragment : Fragment(), BackPressHandler {
         order: PlaybackViewModel.AlbumSortOrder,
         direction: PlaybackViewModel.SortDirection
     ) {
-        lifecycleScope.launch(Dispatchers.Default) {
+        sortJob?.cancel()
+        sortJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
             val albums = groupAndSortAlbums(songs, order, direction)
             withContext(Dispatchers.Main) {
+                if (!isAdded) return@withContext
                 albumCount = albums.size
                 albumsAdapter.updateAlbums(albums)
                 tvHeaderSubtitle.text = resources.getQuantityString(R.plurals.number_of_albums, albums.size, albums.size)
@@ -276,7 +285,7 @@ class AlbumsFragment : Fragment(), BackPressHandler {
         direction: PlaybackViewModel.SortDirection
     ): List<AlbumUIModel> {
         val albumGroups = songs.asSequence()
-            .groupBy { AlbumUtils.getGroupingKey(it.album).lowercase() }
+            .groupBy { AlbumUtils.getGroupingKey(it.album, it.albumArtist).lowercase() }
             .map { (_, list) ->
                 val first = list.first()
                 val albumName = AlbumUtils.getGroupingKey(first.album)
@@ -528,37 +537,45 @@ class AlbumsFragment : Fragment(), BackPressHandler {
         }
     }
 
+    /** Local album search only. It never changes the shared track query. */
+    private fun runAlbumSearch(query: String) {
+        searchJob?.cancel()
+        searchBar?.menu?.findItem(R.id.action_clear)?.isVisible = query.isNotEmpty()
+        if (query.isEmpty()) {
+            searchBar?.setText("")
+            searchAlbumsAdapter.updateAlbums(emptyList())
+            layoutSearchEmptyState?.visibility = View.GONE
+            return
+        }
+        val allSongs = viewModel.songsLibrary.value
+        val currentOrder = viewModel.albumSortOrder.value
+        val currentDir = viewModel.albumSortDirection.value
+        searchJob = viewLifecycleOwner.lifecycleScope.launch {
+            val filteredAlbums = withContext(Dispatchers.Default) {
+                val filteredSongs = allSongs.filter { song ->
+                    AlbumUtils.getGroupingKey(song.album, song.albumArtist).contains(query, ignoreCase = true) ||
+                        AlbumUtils.getGroupingKey(song.album).contains(query, ignoreCase = true) ||
+                        song.artist.contains(query, ignoreCase = true) ||
+                        song.albumArtist.contains(query, ignoreCase = true)
+                }
+                groupAndSortAlbums(filteredSongs, currentOrder, currentDir)
+            }
+            if (!isAdded) return@launch
+            searchAlbumsAdapter.updateAlbums(filteredAlbums)
+            layoutSearchEmptyState?.visibility = if (filteredAlbums.isEmpty()) View.VISIBLE else View.GONE
+        }
+    }
+
     private fun setupSearch() {
         searchView?.editText?.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            
+
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val query = s.toString()
-                viewModel.applyFilterAndSearch(query)
-                // Clear (✕) only makes sense with something to clear
-                searchBar?.menu?.findItem(R.id.action_clear)?.isVisible = query.isNotEmpty()
-                if (query.isEmpty()) {
-                    searchBar?.setText("")
-                    searchAlbumsAdapter.updateAlbums(emptyList())
-                    layoutSearchEmptyState?.visibility = View.GONE
-                    return
-                }
-                viewLifecycleOwner.lifecycleScope.launch {
-                    val allSongs = viewModel.songsLibrary.value
-                    val currentOrder = viewModel.albumSortOrder.value
-                    val currentDir = viewModel.albumSortDirection.value
-
-                    val filteredSongs = allSongs.filter { song ->
-                        AlbumUtils.getGroupingKey(song.album).contains(query, ignoreCase = true) ||
-                                song.artist.contains(query, ignoreCase = true)
-                    }
-                    val filteredAlbums = groupAndSortAlbums(filteredSongs, currentOrder, currentDir)
-
-                    searchAlbumsAdapter.updateAlbums(filteredAlbums)
-                    layoutSearchEmptyState?.visibility = if (filteredAlbums.isEmpty()) View.VISIBLE else View.GONE
-                }
+                if (query.isEmpty()) searchBar?.setText("")
+                runAlbumSearch(query)
             }
-            
+
             override fun afterTextChanged(s: Editable?) {}
         })
 
@@ -574,6 +591,10 @@ class AlbumsFragment : Fragment(), BackPressHandler {
     }
 
     override fun onDestroyView() {
+        sortJob?.cancel()
+        sortJob = null
+        searchJob?.cancel()
+        searchJob = null
         super.onDestroyView()
         btnSort = null
     }

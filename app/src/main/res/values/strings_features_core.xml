@@ -24,10 +24,8 @@
     <string name="rating_label">Your rating</string>
     <string name="rating_set">%1$d stars</string>
     <string name="rating_star_cd">Rate %1$d stars</string>
-    <string name="bookmark_add">Bookmark this spot</string>
     <string name="bookmark_jump">Jump to %1$s</string>
     <string name="bookmark_remove">Remove bookmark</string>
-    <string name="bookmark_added">Bookmark saved</string>
     <string name="bookmark_section">Bookmarks</string>
     <string name="series_resume">Resume series at %1$s</string>
     <string name="series_resume_started">Resuming series</string>

@@ -16,4 +16,12 @@ data class Song(
     val year: String? = null,
     val dateAdded: Long = 0,
     val size: Long = 0,
+    val albumArtist: String = "",
+    /** Extra artists beyond [artist], joined with "; ". */
+    val extraArtists: String = "",
+    /** Extra genres beyond [genre], joined with "; ". */
+    val extraGenres: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
+    val composer: String = "",
 )

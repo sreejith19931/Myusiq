@@ -51,6 +51,10 @@ class SearchUseCase(context: Context) {
             song.artist.contains(trimmed, ignoreCase = true) ||
             song.album.contains(trimmed, ignoreCase = true) ||
             song.genre.contains(trimmed, ignoreCase = true) ||
+            song.albumArtist.contains(trimmed, ignoreCase = true) ||
+            song.extraArtists.contains(trimmed, ignoreCase = true) ||
+            song.extraGenres.contains(trimmed, ignoreCase = true) ||
+            song.composer.contains(trimmed, ignoreCase = true) ||
             (yearQuery != null && song.year?.startsWith(yearQuery) == true) ||
             // A line of the lyric is a match too: users remember the line, not
             // the title. song.path is already normalised by the repository.

@@ -1,5 +1,6 @@
 package com.music.myusiq.wear
 
+import com.music.myusiq.wear.controller.WearFallbackStrings
 import com.music.myusiq.wear.controller.WearStateParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -40,5 +41,25 @@ class WearStateParserTest {
         val state = WearStateParser.parse(false, "Song", "Artist", listOf("One"), listOf("X", "Y"))
         assertEquals(1, state.queueTitles.size)
         assertEquals(1, state.queueArtists.size)
+    }
+
+    @Test
+    fun `the fallbacks come from the phone's language`() {
+        val hindi = WearFallbackStrings(
+            noTrack = "कोई ट्रैक नहीं चल रहा",
+            defaultArtist = "Myusiq",
+            unknownArtist = "अज्ञात",
+        )
+        val state = WearStateParser.parse(
+            isPlaying = false,
+            title = null,
+            artist = null,
+            queueTitles = listOf("One"),
+            queueArtists = listOf(""),
+            strings = hindi,
+        )
+        assertEquals("कोई ट्रैक नहीं चल रहा", state.title)
+        assertEquals("Myusiq", state.artist)
+        assertEquals("अज्ञात", state.queueArtists.single())
     }
 }

@@ -2,11 +2,10 @@ package com.music.myusiq.ui
 
 import android.annotation.SuppressLint
 import android.content.ContentUris
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
 import android.transition.TransitionInflater
-import android.util.Size
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -20,7 +19,9 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.bumptech.glide.Glide
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.music.myusiq.utils.ArtworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -37,6 +38,7 @@ import com.music.myusiq.utils.PlatformUtils
 import com.music.myusiq.R
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
+import java.io.File
 
 class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
     private val viewModel: PlaybackViewModel by activityViewModels()
@@ -50,6 +52,11 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
     private var presetKey: String? = null
     private var moodFullSongs: List<Song> = emptyList()
     private var moodShowingAll = false
+    /** Full ordered playlist ids, including rows not resolved in the library yet. */
+    private var playlistTrackIds: List<String> = emptyList()
+    private var isReordering = false
+    private var headerArtView: ImageView? = null
+    private var subtitleView: TextView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -68,14 +75,16 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
         customSmartId = arguments?.getLong("customSmartId", -1L) ?: -1L
         presetKey = arguments?.getString("presetKey")
 
-        val ivHeaderArt = view.findViewById<ImageView>(R.id.ivHeaderArt)
-        ivHeaderArt.visibility = View.VISIBLE
-        view.findViewById<View>(R.id.layoutShimmer).visibility = View.GONE
+        val ivHeaderArt = view.findViewById<ImageView?>(R.id.ivHeaderArt)
+        headerArtView = ivHeaderArt
+        ivHeaderArt?.visibility = View.VISIBLE
+        view.findViewById<View?>(R.id.layoutShimmer)?.visibility = View.GONE
 
-        ivHeaderArt.transitionName = if (playlistId == -1L) "playlist_art_transition_${arguments?.getInt("position") ?: 0}" else "playlist_art_transition_$playlistId"
-        view.findViewById<TextView>(R.id.tvHeaderTitle).text = playlistName
-        view.findViewById<View>(R.id.appBarLayout).visibility = View.GONE
-        view.findViewById<View>(R.id.btnSort).visibility = View.GONE
+        ivHeaderArt?.transitionName = if (playlistId == -1L) "playlist_art_transition_${arguments?.getInt("position") ?: 0}" else "playlist_art_transition_$playlistId"
+        view.findViewById<TextView?>(R.id.tvHeaderTitle)?.text = playlistName
+        view.findViewById<View?>(R.id.appBarLayout)?.visibility = View.GONE
+        view.findViewById<View?>(R.id.btnSort)?.visibility = View.GONE
+        view.findViewById<View?>(R.id.btnBatchEdit)?.visibility = View.GONE
 
         // Back affordance (hero overlay) — the layout is shared with the Tracks tab,
         // where this button stays hidden
@@ -84,10 +93,10 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
             setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
         }
 
-        val fabShuffleAll = view.findViewById<View>(R.id.fabShuffleAll)
+        val fabShuffleAll = view.findViewById<View?>(R.id.fabShuffleAll)
         // Visibility managed by togglePlaylistEmptyState() once the list loads
-        fabShuffleAll.visibility = View.GONE
-        fabShuffleAll.setOnClickListener {
+        fabShuffleAll?.visibility = View.GONE
+        fabShuffleAll?.setOnClickListener {
             if (currentPlaylistSongs.isNotEmpty()) {
                 viewModel.shuffleAllTracks(currentPlaylistSongs)
                 if (moodKey != null) viewModel.setAutoDjMood(moodKey)
@@ -114,6 +123,7 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
                     R.id.action_remove_from_playlist -> {
                         viewModel.removeTrackFromPlaylist(playlistId, song.id.toString())
                         Toast.makeText(requireContext(), R.string.removed_from_playlist, Toast.LENGTH_SHORT).show()
+                        playlistTrackIds = playlistTrackIds.filter { it != song.id.toString() }
                         currentPlaylistSongs = currentPlaylistSongs.filter { it.id != song.id }
                         updateAdapterItems()
                         togglePlaylistEmptyState()
@@ -130,16 +140,16 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
         rvTracks.layoutManager = LinearLayoutManager(requireContext())
         rvTracks.adapter = trackAdapter
         setupDragReorder(rvTracks)
-        view.findViewById<View>(R.id.btnShowAllMood).setOnClickListener { expandMoodMix() }
+        view.findViewById<View?>(R.id.btnShowAllMood)?.setOnClickListener { expandMoodMix() }
 
         // Empty-playlist state: message + CTA that jumps to the Tracks tab.
         // Smart playlists fill themselves from rules, so they get no CTA.
-        view.findViewById<View>(R.id.layoutEmptyState)?.let { empty ->
+        view.findViewById<View?>(R.id.layoutEmptyState)?.let { empty ->
             val isSmartPlaylist = moodKey != null || customSmartId != -1L || playlistId == -1L
-            empty.findViewById<TextView>(R.id.tvEmptyTitle).text = getString(
+            empty.findViewById<TextView?>(R.id.tvEmptyTitle)?.text = getString(
                 if (isSmartPlaylist) R.string.empty_smart_playlist_hint else R.string.empty_playlist_hint
             )
-            empty.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnEmptyAction).apply {
+            empty.findViewById<com.google.android.material.button.MaterialButton?>(R.id.btnEmptyAction)?.apply {
                 isVisible = !isSmartPlaylist
                 text = getString(R.string.add_tracks)
                 setOnClickListener {
@@ -149,7 +159,9 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
             }
         }
 
-        setupObservers(ivHeaderArt, view.findViewById(R.id.tvHeaderSubtitle))
+        val subtitle = view.findViewById<TextView?>(R.id.tvHeaderSubtitle)
+        subtitleView = subtitle
+        setupObservers(subtitle)
     }
 
     private fun showTrackInfo(song: Song, startEdit: Boolean = false) {
@@ -197,6 +209,7 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
                 if (from !in items.indices || to !in items.indices) return false
                 items.add(to, items.removeAt(from))
                 orderDirty = true
+                isReordering = true
                 trackAdapter.submitList(items)
                 return true
             }
@@ -207,10 +220,22 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
 
             override fun clearView(recyclerView: RecyclerView, viewHolder: RecyclerView.ViewHolder) {
                 super.clearView(recyclerView, viewHolder)
-                if (!orderDirty) return
+                if (!orderDirty) {
+                    isReordering = false
+                    return
+                }
                 orderDirty = false
-                val ids = trackAdapter.currentList.map { it.song.id.toString() }
-                viewModel.reorderPlaylistTracks(playlistId, ids)
+                isReordering = false
+                // Keep unresolved playlist rows in their slots and only reorder
+                // the resolved slots that the user actually dragged.
+                val resolved = viewModel.originalTrackList.associateBy { it.id.toString() }
+                val displayedIds = java.util.ArrayDeque(trackAdapter.currentList.map { it.song.id.toString() })
+                val fullIds = playlistTrackIds.map { id ->
+                    if (resolved.containsKey(id) && displayedIds.isNotEmpty()) displayedIds.removeFirst() else id
+                }
+                playlistTrackIds = fullIds
+                viewModel.reorderPlaylistTracks(playlistId, fullIds)
+                rebuildPlaylistSongs()
             }
         }
         androidx.recyclerview.widget.ItemTouchHelper(callback).attachToRecyclerView(rv)
@@ -232,7 +257,7 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
         else -> ""
     }
 
-    private fun setupObservers(ivHeaderArt: ImageView, tvSubtitle: TextView) {
+    private fun setupObservers(tvSubtitle: TextView?) {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -294,32 +319,57 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
                         updateShowAllMoodButton()
                         updateAdapterItems()
                         togglePlaylistEmptyState()
-                        tvSubtitle.text = resources.getQuantityString(R.plurals.number_of_tracks, currentPlaylistSongs.size, currentPlaylistSongs.size)
-                        loadHeaderArt(currentPlaylistSongs.firstOrNull(), ivHeaderArt)
+                        tvSubtitle?.text = resources.getQuantityString(R.plurals.number_of_tracks, currentPlaylistSongs.size, currentPlaylistSongs.size)
+                        loadHeaderArt(currentPlaylistSongs.firstOrNull(), headerArtView)
                     } else {
                         viewModel.getOrderedPlaylistTracks(playlistId).collectLatest { tracks ->
-                            currentPlaylistSongs = tracks.mapNotNull { t -> viewModel.originalTrackList.find { it.id.toString() == t.id } }
-                            updateShowAllMoodButton()
-                            updateAdapterItems()
-                            togglePlaylistEmptyState()
-                            tvSubtitle.text = resources.getQuantityString(R.plurals.number_of_tracks, currentPlaylistSongs.size, currentPlaylistSongs.size)
-                            loadHeaderArt(currentPlaylistSongs.firstOrNull(), ivHeaderArt)
+                            playlistTrackIds = tracks.map { it.id }
+                            rebuildPlaylistSongs()
                         }
+                    }
+                }
+                launch {
+                    viewModel.songsLibrary.collect {
+                        if (playlistId != -1L) rebuildPlaylistSongs()
                     }
                 }
                 launch { viewModel.favoriteTrackIds.collect { ids -> favoriteTrackIds = ids; updateAdapterItems() } }
                 launch { viewModel.currentPlayingSong.collect { updateAdapterItems() } }
                 launch { viewModel.isPlaying.collect { updateAdapterItems() } }
-                launch { viewModel.currentPosition.collect { updateAdapterItems() } }
+                launch { viewModel.currentPosition.collect { updatePlaylistProgressOnly() } }
             }
         }
     }
 
+    private fun rebuildPlaylistSongs() {
+        if (playlistId == -1L) return
+        val byId = viewModel.originalTrackList.associateBy { it.id.toString() }
+        currentPlaylistSongs = playlistTrackIds.mapNotNull { byId[it] }
+        updateShowAllMoodButton()
+        updateAdapterItems()
+        togglePlaylistEmptyState()
+        subtitleView?.text = resources.getQuantityString(
+            R.plurals.number_of_tracks, currentPlaylistSongs.size, currentPlaylistSongs.size
+        )
+        loadHeaderArt(currentPlaylistSongs.firstOrNull(), headerArtView)
+    }
+
+    private fun updatePlaylistProgressOnly() {
+        if (!isAdded || !::trackAdapter.isInitialized) return
+        val current = viewModel.currentPlayingSong.value ?: return
+        if (current.duration <= 0) return
+        val models = trackAdapter.currentList
+        val index = models.indexOfFirst { it.song.id == current.id }
+        if (index == -1) return
+        val progress = (viewModel.currentPosition.value.toFloat() / current.duration.toFloat()).coerceIn(0f, 1f)
+        trackAdapter.notifyItemChanged(index, progress)
+    }
+
     private fun togglePlaylistEmptyState() {
-        view?.findViewById<View>(R.id.layoutEmptyState)?.visibility =
+        view?.findViewById<View?>(R.id.layoutEmptyState)?.visibility =
             if (currentPlaylistSongs.isEmpty()) View.VISIBLE else View.GONE
         // Nothing to shuffle on an empty playlist
-        view?.findViewById<View>(R.id.fabShuffleAll)?.visibility =
+        view?.findViewById<View?>(R.id.fabShuffleAll)?.visibility =
             if (currentPlaylistSongs.isEmpty()) View.GONE else View.VISIBLE
     }
 
@@ -348,15 +398,16 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
     }
 
     private fun updateAdapterItems() {
+        if (!isAdded || !::trackAdapter.isInitialized || isReordering) return
         val currentSong = viewModel.currentPlayingSong.value
         val isPlaying = viewModel.isPlaying.value
         val position = viewModel.currentPosition.value
         trackAdapter.submitList(currentPlaylistSongs.map { song ->
             val isActive = song.id == currentSong?.id
             TrackUiModel(
-                song = song, 
-                isFavorite = favoriteTrackIds.contains(song.id.toString()), 
-                isActive = isActive, 
+                song = song,
+                isFavorite = favoriteTrackIds.contains(song.id.toString()),
+                isActive = isActive,
                 isPlaying = (isActive && isPlaying),
                 progress = if (isActive && (song.duration > 0)) position.toFloat() / song.duration.toFloat() else 0f,
             )
@@ -369,7 +420,11 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
             ?.updateActivePositions(letters.associateWith { 0 })
     }
 
-    private fun loadHeaderArt(song: Song?, imageView: ImageView) {
+    private fun loadHeaderArt(song: Song?, imageView: ImageView?) {
+        if (imageView == null) {
+            startPostponedEnterTransition()
+            return
+        }
         if (song == null) {
             // Empty playlist: show a placeholder so the header isn't a blank void
             imageView.setImageResource(R.drawable.ic_playlist)
@@ -378,22 +433,27 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
             )
             startPostponedEnterTransition(); return
         }
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-            val bitmap = try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
-                    requireContext().contentResolver.loadThumbnail(uri, Size(600, 600), null)
-                } else null
-            } catch (_: Exception) { null }
-            withContext(Dispatchers.Main) {
-                if (bitmap != null) {
-                    imageView.imageTintList = null
-                    imageView.setImageBitmap(bitmap)
-                }
-                else imageView.setImageResource(R.drawable.ic_playlist)
-                startPostponedEnterTransition()
+        imageView.imageTintList = null
+        val ctx = requireContext()
+        val cached = ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album)
+        val model: Any = cached
+            ?: song.path.takeIf { it.startsWith("content://") }?.let { Uri.parse(it) }
+            ?: song.path.takeIf { it.isNotBlank() && File(it).exists() }?.let { File(it) }
+            ?: if (song.albumId > 0L) {
+                ContentUris.withAppendedId(
+                    Uri.parse("content://media/external/audio/albumart"),
+                    song.albumId,
+                )
+            } else {
+                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
             }
-        }
+        Glide.with(this)
+            .asBitmap()
+            .load(model)
+            .placeholder(R.drawable.ic_playlist)
+            .error(R.drawable.ic_playlist)
+            .into(imageView)
+        startPostponedEnterTransition()
     }
 
     private companion object {

@@ -42,11 +42,25 @@ object AudioTrimmerUtil {
             val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
             Log.d(TAG, "Trimming $mime from $startMs to $endMs (fadeIn=$fadeIn, fadeOut=$fadeOut)")
 
+            if (fadeIn || fadeOut) {
+                // Packet copy cannot change sample gain. Do not pretend it did.
+                Log.w(TAG, "Fade in/out is not supported by packet trims")
+                return false
+            }
             // MP3 files often fail with MediaMuxer. Fallback to manual frame copy.
             if (mime.equals("audio/mpeg", ignoreCase = true)) {
-                return trimMp3Manually(extractor, audioTrackIndex, outputPath, startMs, endMs)
+                return trimMp3Manually(extractor, audioTrackIndex, sourcePath, outputPath, startMs, endMs)
             }
-
+            val supported = when {
+                mime.equals("audio/mp4", true) || mime.equals("audio/m4a", true) ||
+                mime.equals("audio/aac", true) || mime.equals("audio/3gpp", true) -> true
+                mime.contains("webm", true) || mime.startsWith("audio/opus", true) -> true
+                else -> false
+            }
+            if (!supported) {
+                Log.w(TAG, "Unsupported trim format: $mime")
+                return false
+            }
             return trimWithMuxer(extractor, audioTrackIndex, format, outputPath, startMs, endMs)
         } catch (e: Exception) {
             Log.e(TAG, "Error trimming audio: $sourcePath", e)
@@ -62,7 +76,7 @@ object AudioTrimmerUtil {
             extractor.selectTrack(trackIndex)
             
             val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-            val muxerFormat = if (mime.contains("webm") || mime.contains("opus")) {
+            val muxerFormat = if (mime.contains("webm", true) || mime.contains("opus", true)) {
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
             } else {
                 MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
@@ -121,7 +135,7 @@ object AudioTrimmerUtil {
         }
     }
 
-    private fun trimMp3Manually(extractor: MediaExtractor, trackIndex: Int, outputPath: String, startMs: Int, endMs: Int): Boolean {
+    private fun trimMp3Manually(extractor: MediaExtractor, trackIndex: Int, sourcePath: String, outputPath: String, startMs: Int, endMs: Int): Boolean {
         var fos: FileOutputStream? = null
         try {
             extractor.selectTrack(trackIndex)
@@ -152,12 +166,60 @@ object AudioTrimmerUtil {
                 
                 extractor.advance()
             }
+            try { fos?.close() } catch (_: Exception) {}
+            fos = null
+            copyOriginalMp3Tags(sourcePath, outputPath)
             return true
         } catch (e: Exception) {
             Log.e(TAG, "Manual MP3 trim failed", e)
             return false
         } finally {
             try { fos?.close() } catch (e: Exception) {}
+        }
+    }
+
+    /** Keeps the source ID3v2 tag (title, artist, cover, lyrics) and ID3v1 tail on an MP3 trim. */
+    private fun copyOriginalMp3Tags(sourcePath: String, outputPath: String) {
+        try {
+            val source = java.io.File(sourcePath)
+            val output = java.io.File(outputPath)
+            if (!source.exists() || !output.exists()) return
+            val header = ByteArray(10)
+            val tagBytes: ByteArray?
+            java.io.FileInputStream(source).use { input ->
+                val read = input.read(header)
+                if (read == 10 && header[0] == 'I'.code.toByte() && header[1] == 'D'.code.toByte() && header[2] == '3'.code.toByte()) {
+                    val size = ((header[6].toInt() and 0x7F) shl 21) or
+                        ((header[7].toInt() and 0x7F) shl 14) or
+                        ((header[8].toInt() and 0x7F) shl 7) or
+                        (header[9].toInt() and 0x7F)
+                    val total = 10 + size
+                    if (total in 10..(64 * 1024 * 1024)) {
+                        val bytes = ByteArray(total)
+                        System.arraycopy(header, 0, bytes, 0, 10)
+                        var offset = 10
+                        while (offset < total) {
+                            val n = input.read(bytes, offset, total - offset)
+                            if (n <= 0) break
+                            offset += n
+                        }
+                        tagBytes = if (offset == total) bytes else null
+                    } else tagBytes = null
+                } else tagBytes = null
+            }
+            if (tagBytes == null) return
+            val audioTemp = java.io.File(output.parentFile, "${output.name}.audio.tmp")
+            if (!output.renameTo(audioTemp)) return
+            try {
+                java.io.FileOutputStream(output).use { out ->
+                    out.write(tagBytes)
+                    java.io.FileInputStream(audioTemp).use { it.copyTo(out) }
+                }
+            } finally {
+                audioTemp.delete()
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not copy MP3 tags: ${e.message}")
         }
     }
 }

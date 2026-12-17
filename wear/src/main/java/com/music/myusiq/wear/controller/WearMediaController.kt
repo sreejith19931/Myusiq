@@ -1,6 +1,8 @@
 package com.music.myusiq.wear.controller
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.SystemClock
@@ -30,6 +32,7 @@ import com.music.myusiq.shared.WearCapabilities
 import com.music.myusiq.wear.surface.WearNowPlayingSnapshot
 import com.music.myusiq.wear.surface.WearStateCache
 import com.music.myusiq.wear.surface.WearSurfaceUpdater
+import com.music.myusiq.wear.R
 import java.util.concurrent.TimeUnit
 
 /** One playback state as the watch shows it. Empty input keeps the empty screen. */
@@ -85,6 +88,44 @@ object WearArtworkPolicy {
     }
 }
 
+/**
+ * The text the watch shows when the phone sends nothing. The strings come from
+ * the watch resources, so Hindi, Tamil and Malayalam readers see their own
+ * words instead of an English fallback.
+ */
+data class WearFallbackStrings(
+    val noTrack: String = WearStateParser.NO_TRACK,
+    val defaultArtist: String = WearStateParser.DEFAULT_ARTIST,
+    val unknownArtist: String = WearStateParser.UNKNOWN_ARTIST,
+)
+
+/**
+ * One volume step on the watch. The step goes to the watch's own media stream
+ * and to the phone; neither shows a volume panel.
+ */
+object WearVolume {
+    /** No system UI: a watch press must not pop a panel on either device. */
+    const val FLAGS = 0
+
+    fun deltaFor(up: Boolean): Int = if (up) 1 else -1
+
+    fun pathFor(delta: Int): String = if (delta > 0) "/myusiq/vol_up" else "/myusiq/vol_down"
+
+    fun adjustDirection(delta: Int): Int =
+        if (delta > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+}
+
+/**
+ * Maps a row of the short queue on the watch to the real queue position.
+ * The phone sends the current track and 25 neighbours, so row 0 is not track 0.
+ */
+object WearQueuePosition {
+    fun absoluteIndex(windowStart: Int, rowIndex: Int): Int = windowStart + rowIndex
+
+    fun isActive(windowStart: Int, rowIndex: Int, currentIndex: Int): Boolean =
+        absoluteIndex(windowStart, rowIndex) == currentIndex
+}
+
 /** Turns a DataMap of primitives into [WearPlaybackState]; no Android types, so it is testable. */
 object WearStateParser {
     const val NO_TRACK = "No Track Playing"
@@ -97,15 +138,16 @@ object WearStateParser {
         artist: String?,
         queueTitles: List<String>?,
         queueArtists: List<String>?,
+        strings: WearFallbackStrings = WearFallbackStrings(),
     ): WearPlaybackState {
         val titles = queueTitles ?: emptyList()
         val artists = titles.indices.map { index ->
-            queueArtists?.getOrNull(index)?.takeIf { it.isNotBlank() } ?: UNKNOWN_ARTIST
+            queueArtists?.getOrNull(index)?.takeIf { it.isNotBlank() } ?: strings.unknownArtist
         }
         return WearPlaybackState(
             isPlaying = isPlaying,
-            title = title?.takeIf { it.isNotBlank() } ?: NO_TRACK,
-            artist = artist?.takeIf { it.isNotBlank() } ?: DEFAULT_ARTIST,
+            title = title?.takeIf { it.isNotBlank() } ?: strings.noTrack,
+            artist = artist?.takeIf { it.isNotBlank() } ?: strings.defaultArtist,
             queueTitles = titles,
             queueArtists = artists,
         )
@@ -123,10 +165,16 @@ class WearMediaController(private val context: Context) {
     private val _phoneReachable = MutableStateFlow<Boolean?>(null)
     val phoneReachable: StateFlow<Boolean?> = _phoneReachable.asStateFlow()
 
-    private val _currentTitle = MutableStateFlow("No Track Playing")
+    private val fallbackStrings = WearFallbackStrings(
+        noTrack = context.getString(R.string.no_track_playing),
+        defaultArtist = context.getString(R.string.default_artist),
+        unknownArtist = context.getString(R.string.unknown),
+    )
+
+    private val _currentTitle = MutableStateFlow(fallbackStrings.noTrack)
     val currentTitle: StateFlow<String> = _currentTitle.asStateFlow()
 
-    private val _currentArtist = MutableStateFlow("Myusiq Music Player")
+    private val _currentArtist = MutableStateFlow(fallbackStrings.defaultArtist)
     val currentArtist: StateFlow<String> = _currentArtist.asStateFlow()
 
     private val _queueItems = MutableStateFlow<List<MediaItem>>(emptyList())
@@ -141,6 +189,10 @@ class WearMediaController(private val context: Context) {
     private val _currentIndex = MutableStateFlow(-1)
     val currentIndex: StateFlow<Int> = _currentIndex.asStateFlow()
 
+    /** The real queue position of the first row the phone sent. */
+    private val _queueStartIndex = MutableStateFlow(0)
+    val queueStartIndex: StateFlow<Int> = _queueStartIndex.asStateFlow()
+
     private val _durationMs = MutableStateFlow(0L)
     val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
 
@@ -151,6 +203,10 @@ class WearMediaController(private val context: Context) {
     // event, then advances it locally from its own clock so the progress bar
     // moves without a per-second data sync from the phone.
     private val artworkGeneration = java.util.concurrent.atomic.AtomicInteger(0)
+
+    /** The track key of the last state, so a same-title track still counts. */
+    private var lastTrackKey: String? = null
+    private var lastUseAdaptive = true
 
     private val positionTracker = WearPositionTracker()
     private var positionTicker: Job? = null
@@ -174,7 +230,9 @@ class WearMediaController(private val context: Context) {
             artist = dataMap.getString("artist"),
             queueTitles = dataMap.getStringArrayList("queueTitles"),
             queueArtists = dataMap.getStringArrayList("queueArtists"),
+            strings = fallbackStrings,
         )
+        val queueStart = dataMap.getInt("queueStartIndex", 0)
         val playing = state.isPlaying
         val title = state.title
         val artist = state.artist
@@ -182,7 +240,19 @@ class WearMediaController(private val context: Context) {
         // State events also fire for play/pause toggles of the SAME track;
         // decoding the artwork asset again costs battery, so only refresh the
         // bitmap when the track actually changed (or we have none yet).
-        val trackChanged = title != _currentTitle.value || artist != _currentArtist.value
+        // The phone's track key wins: two tracks can share a title and artist.
+        val trackKey = dataMap.getString("trackKey").orEmpty()
+        val trackChanged = if (trackKey.isNotEmpty()) {
+            trackKey != lastTrackKey
+        } else {
+            title != _currentTitle.value || artist != _currentArtist.value
+        }
+        if (trackKey.isNotEmpty()) lastTrackKey = trackKey
+        val useAdaptive = if (dataMap.containsKey("useAdaptive")) {
+            dataMap.getBoolean("useAdaptive")
+        } else true
+        lastUseAdaptive = useAdaptive
+        if (!useAdaptive) _accentColor.value = null
 
         _isPlaying.value = playing
         _currentTitle.value = title
@@ -196,6 +266,7 @@ class WearMediaController(private val context: Context) {
             )
             WearSurfaceUpdater.requestRefresh(context)
         }
+        _queueStartIndex.value = queueStart
         _currentIndex.value = dataMap.getInt("currentIndex", -1)
         _durationMs.value = dataMap.getLong("duration", 0L)
         positionTracker.update(
@@ -206,26 +277,33 @@ class WearMediaController(private val context: Context) {
         )
         restartPositionTicker(playing)
 
-        if (hasQueue) {
-            val items = mutableListOf<MediaItem>()
-            for (i in state.queueTitles.indices) {
-                val t = state.queueTitles[i]
-                val a = state.queueArtists[i]
-                val item = MediaItem.Builder()
-                    .setMediaId("item_$i")
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(t)
-                            .setArtist(a)
-                            .build()
-                    )
-                    .build()
-                items.add(item)
-            }
-            _queueItems.value = items
+        val items = mutableListOf<MediaItem>()
+        for (i in state.queueTitles.indices) {
+            // The phone sends the real title, or nothing. The watch fills a
+            // missing one with its own words, so "Track 3" is localised.
+            val t = state.queueTitles[i].takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.track_number, queueStart + i)
+            val a = state.queueArtists[i]
+            val item = MediaItem.Builder()
+                .setMediaId("item_$i")
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(t)
+                        .setArtist(a)
+                        .build()
+                )
+                .build()
+            items.add(item)
         }
 
         val asset = dataMap.getAsset("artwork")
+        if (trackChanged) {
+            // Never keep the previous track's cover colour while the new cover
+            // loads or when the new track has no cover.
+            _artwork.value = null
+            _accentColor.value = null
+            artworkGeneration.incrementAndGet()
+        }
         when (WearArtworkPolicy.action(asset != null, trackChanged, _artwork.value != null)) {
             WearArtworkPolicy.Action.LOAD -> {
                 // A later event may start a newer load; the newest one wins, so an
@@ -239,15 +317,26 @@ class WearMediaController(private val context: Context) {
                             val bitmap = BitmapFactory.decodeStream(stream)
                             if (bitmap != null && generation == artworkGeneration.get()) {
                                 _artwork.value = bitmap
-                                generatePalette(bitmap)
+                                if (lastUseAdaptive) generatePalette(bitmap, generation) else _accentColor.value = null
+                            } else if (generation == artworkGeneration.get()) {
+                                _artwork.value = null
+                                _accentColor.value = null
                             }
                         }
                     } catch (e: Exception) {
                         Log.e("WearMediaController", "Failed to decode artwork asset", e)
+                        if (generation == artworkGeneration.get()) {
+                            _artwork.value = null
+                            _accentColor.value = null
+                        }
                     }
                 }
             }
-            WearArtworkPolicy.Action.CLEAR -> _artwork.value = null
+            WearArtworkPolicy.Action.CLEAR -> {
+                artworkGeneration.incrementAndGet()
+                _artwork.value = null
+                _accentColor.value = null
+            }
             WearArtworkPolicy.Action.KEEP -> Unit
         }
     }
@@ -349,8 +438,9 @@ class WearMediaController(private val context: Context) {
         }
     }
 
-    private fun generatePalette(bitmap: android.graphics.Bitmap) {
+    private fun generatePalette(bitmap: android.graphics.Bitmap, generation: Int) {
         Palette.from(bitmap).generate { palette ->
+            if (generation != artworkGeneration.get()) return@generate
             if (palette != null) {
                 val vibrant = palette.getVibrantColor(0)
                 val lightVibrant = palette.getLightVibrantColor(0)
@@ -384,12 +474,27 @@ class WearMediaController(private val context: Context) {
     }
 
     fun skipToQueueItem(index: Int) {
-        sendMessageToPhone("/myusiq/play_index", index.toString().toByteArray())
+        // The queue on the watch starts at the window offset, so a row index is
+        // not the real queue position.
+        val absolute = WearQueuePosition.absoluteIndex(_queueStartIndex.value, index)
+        sendMessageToPhone("/myusiq/play_index", absolute.toString().toByteArray())
     }
 
+    @SuppressLint("WrongConstant") // FLAGS = 0 on purpose: no sound, vibration or panel.
     fun adjustVolume(delta: Int) {
-        val path = if (delta > 0) "/myusiq/vol_up" else "/myusiq/vol_down"
-        sendMessageToPhone(path)
+        // The watch's own media volume, with no system panel. The phone applies
+        // the same step to its stream, also with no panel.
+        try {
+            val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            audio?.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                WearVolume.adjustDirection(delta),
+                WearVolume.FLAGS,
+            )
+        } catch (e: Exception) {
+            Log.w("WearMediaController", "Watch volume could not be changed", e)
+        }
+        sendMessageToPhone(WearVolume.pathFor(delta))
     }
 
     fun disconnect() {

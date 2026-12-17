@@ -214,9 +214,9 @@ object CloudMetadataResolver {
         }
     }
 
-    private fun normalizeForMatching(str: String): String {
-        return str.lowercase()
-            .replace(Regex("""[^\w\s]"""), " ")
+    internal fun normalizeForMatching(str: String): String {
+        return str.lowercase(java.util.Locale.ROOT)
+            .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
     }

@@ -18,18 +18,33 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.Job
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.music.myusiq.DatabaseProvider
+import com.music.myusiq.service.BackupFileProgress
+import com.music.myusiq.service.BackupJobKind
+import com.music.myusiq.service.BackupJobState
+import com.music.myusiq.service.BackupJobStatus
+import com.music.myusiq.service.BackupService
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.BackupManager
 import com.music.myusiq.utils.BackupMessages
 import com.music.myusiq.utils.ScheduledBackupPolicy
 import com.music.myusiq.utils.ScheduledBackupScheduler
+import com.music.myusiq.utils.RestoreDialogText
+import com.music.myusiq.utils.ThemeUtils
 import com.music.myusiq.R
 import java.io.File
 import java.text.DateFormat
@@ -38,18 +53,22 @@ import java.util.Date
 class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintenance) {
     private val viewModel: PlaybackViewModel by activityViewModels()
 
-    /** The progress dialog and job for a running export or restore. */
+    /** The dialog for a running export or restore. The job runs in BackupService. */
     private var transferDialog: AlertDialog? = null
-    private var transferJob: Job? = null
 
-    @Volatile
-    private var transferCancelled = false
+    /** The job whose result was already shown, so a rotation cannot repeat it. */
+    private var handledJobId: Long = 0L
+
+    /** The password typed for the export, kept until the picker returns. */
+    private var pendingExportPassword: String? = null
+
+    /** The file, mode and password a prompt or the preview will use. */
+    private var pendingRestoreUri: Uri? = null
+    private var pendingRestoreMode: BackupManager.RestoreMode? = null
+    private var pendingRestorePassword: String? = null
 
     /** The copy the user picked in the Recovered data dialog. */
     private var pendingRecoveryCopy: File? = null
-
-    /** Password chosen in the export dialog, empty/null for a plain backup. */
-    private var pendingExportPassword: String? = null
 
     /** Password, interval and retention waiting for the folder picker (F2). */
     private var pendingScheduledConfig: Triple<String, Int, Int>? = null
@@ -210,56 +229,33 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
 
     private val createBackupLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            if (uri != null) startExport(uri, pendingExportPassword)
+            val password = pendingExportPassword
+            pendingExportPassword = null
+            if (uri != null) startExport(uri, password)
         }
 
     /**
-     * Asks for an optional password before the file picker opens. The plain
-     * choice is labelled as unprotected, so nobody shares the file believing
-     * it is encrypted.
+     * A password is optional. The dialog says, in one plain line, that a file
+     * without one can be read by anyone who opens it.
      */
-    private fun showExportPasswordDialog() {
-        val input = passwordInput()
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.backup_password_title)
-            .setMessage(R.string.backup_password_message)
-            .setView(wrapInput(input))
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.backup_export_button) { _, _ ->
-                pendingExportPassword = input.text?.toString()?.takeIf { it.isNotEmpty() }
-                val name = if (pendingExportPassword != null) "myusiq_backup.enc" else "myusiq_backup.json"
-                createBackupLauncher.launch(name)
-            }
-            .show()
+    private fun askPasswordThenExport() {
+        showPasswordDialog(
+            titleRes = R.string.backup_password_title,
+            messageRes = R.string.backup_password_message,
+            positiveRes = R.string.backup_password_export,
+            optionalLine = true,
+        ) { password ->
+            pendingExportPassword = password
+            createBackupLauncher.launch("myusiq_backup.json")
+        }
     }
 
     private fun startExport(uri: Uri, password: String?) {
-        val appContext = requireContext().applicationContext
-        val activity = requireActivity()
         val dialog = showTransferDialog(getString(R.string.backup_in_progress))
-        // The activity scope keeps the work alive when the screen is rebuilt:
-        // a cancelled or half-done export used to leave a broken file.
-        transferJob = activity.lifecycleScope.launch {
-            val result = BackupManager.exportToUri(
-                appContext,
-                uri,
-                onProgress = { updateTransferProgress(dialog, it) },
-                shouldContinue = { !transferCancelled },
-                password = password,
-            )
+        if (!BackupService.startExport(requireContext().applicationContext, uri, password)) {
             dialog.dismiss()
-            if (!isAdded) return@launch
-            val message = when (result) {
-                BackupManager.ExportResult.Success ->
-                    if (password.isNullOrEmpty()) {
-                        getString(R.string.backup_created) + " " + getString(R.string.backup_plain_sensitive_note)
-                    } else {
-                        getString(R.string.backup_created)
-                    }
-                BackupManager.ExportResult.Cancelled -> getString(R.string.backup_cancelled)
-                is BackupManager.ExportResult.Failed -> getString(R.string.backup_failed)
-            }
-            Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+            transferDialog = null
+            Toast.makeText(requireContext(), R.string.backup_failed, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -268,25 +264,43 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     private val restoreBackupLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@registerForActivityResult
-            val appContext = requireContext().applicationContext
-            requireActivity().lifecycleScope.launch {
-                val preview = BackupManager.inspectBackup(appContext, uri)
-                if (!isAdded) return@launch
-                if (preview == null) {
-                    if (BackupManager.isEncryptedBackup(appContext, uri)) {
-                        showRestorePasswordDialog(uri)
-                    } else {
-                        Toast.makeText(
-                            requireContext(),
-                            getString(R.string.restore_not_a_backup),
-                            Toast.LENGTH_LONG,
-                        ).show()
-                    }
-                    return@launch
-                }
-                showRestorePreviewDialog(uri, preview, null)
-            }
+            openRestorePreview(uri)
         }
+
+    /**
+     * Reads the file for the preview. A locked file asks for its password
+     * first, so the preview and the restore can both use it.
+     */
+    private fun openRestorePreview(uri: Uri, password: String? = null) {
+        val appContext = requireContext().applicationContext
+        requireActivity().lifecycleScope.launch {
+            val preview = BackupManager.inspectBackup(appContext, uri, password)
+            if (!isAdded) return@launch
+            if (preview == null) {
+                Toast.makeText(
+                    requireContext(),
+                    getString(
+                        if (password != null) R.string.restore_wrong_password
+                        else R.string.restore_not_a_backup
+                    ),
+                    Toast.LENGTH_LONG,
+                ).show()
+                return@launch
+            }
+            if (preview.passwordRequired) {
+                showPasswordDialog(
+                    titleRes = R.string.backup_password_restore_title,
+                    messageRes = R.string.backup_password_restore_message,
+                    positiveRes = R.string.restore_data,
+                    optionalLine = false,
+                ) { typed -> openRestorePreview(uri, typed) }
+                return@launch
+            }
+            pendingRestoreUri = uri
+            pendingRestorePassword = password
+            showRestorePreviewDialog(uri, preview, password)
+        }
+    }
 
     /** Asks for the password of an encrypted backup before showing its preview. */
     private fun showRestorePasswordDialog(uri: Uri) {
@@ -344,8 +358,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             getString(R.string.restore_preview_unknown_date)
         }
         val version = preview.appVersion.ifBlank { getString(R.string.restore_preview_unknown_version) }
-        val plainNote = if (password.isNullOrEmpty()) "\n\n" + getString(R.string.backup_plain_sensitive_note) else ""
-        val message = getString(
+        val body = getString(
             R.string.restore_preview_message,
             date,
             version,
@@ -355,48 +368,122 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             preview.edits,
             preview.historyEntries,
             preview.folders,
-        ) + plainNote + "\n\n" + getString(R.string.restore_mode_message)
+        )
+        // Say this before a replace wipes the library, not after.
+        val unreadable = if (preview.unreadableFolders > 0) {
+            getString(R.string.restore_preview_unreadable, preview.unreadableFolders)
+        } else {
+            null
+        }
+        val message = RestoreDialogText.message(
+            body = body,
+            sortDataNotice = getString(R.string.restore_clears_sort_data),
+            modeLine = getString(R.string.restore_mode_message),
+            unreadableFoldersLine = unreadable,
+        )
 
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.restore_preview_title)
             .setMessage(message)
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(R.string.restore_mode_merge) { _, _ ->
-                startRestore(uri, BackupManager.RestoreMode.MERGE, password)
+                startRestore(uri, BackupManager.RestoreMode.MERGE, pendingRestorePassword)
             }
             .setPositiveButton(R.string.restore_mode_replace) { _, _ ->
-                startRestore(uri, BackupManager.RestoreMode.REPLACE, password)
+                startRestore(uri, BackupManager.RestoreMode.REPLACE, pendingRestorePassword)
             }
             .show()
     }
 
-    private fun startRestore(uri: Uri, mode: BackupManager.RestoreMode, password: String?) {
-        val appContext = requireContext().applicationContext
-        val activity = requireActivity()
+    private fun startRestore(
+        uri: Uri,
+        mode: BackupManager.RestoreMode,
+        password: String? = null,
+    ) {
+        pendingRestoreUri = uri
+        pendingRestoreMode = mode
+        pendingRestorePassword = password
         val dialog = showTransferDialog(getString(R.string.restore_in_progress))
-        transferJob = activity.lifecycleScope.launch {
-            val result = BackupManager.restoreFromUri(
-                appContext,
-                uri,
-                mode,
-                onProgress = { updateTransferProgress(dialog, it) },
-                shouldContinue = { !transferCancelled },
-                password = password,
-            )
+        if (!BackupService.startRestore(requireContext().applicationContext, uri, password, mode)) {
             dialog.dismiss()
-            if (!isAdded) return@launch
-            Toast.makeText(
-                requireContext(),
-                BackupMessages.of(requireContext(), result),
-                Toast.LENGTH_LONG,
-            ).show()
-            // The database is new but the theme, language and EQ still come
-            // from the running app, so offer the restart instead of making
-            // the user find it.
-            if (result is BackupManager.RestoreResult.Success && result.mode == BackupManager.RestoreMode.REPLACE) {
-                showRestartDialog()
-            }
+            transferDialog = null
+            Toast.makeText(requireContext(), R.string.backup_failed, Toast.LENGTH_LONG).show()
         }
+    }
+
+    // ------------------------------------------------------------ job status
+
+    /**
+     * The job outlives this screen. The screen follows its state when it is
+     * visible and shows the result once; the ongoing notification shows the
+     * progress while the user is away.
+     */
+    private fun handleJobStatus(status: BackupJobStatus) {
+        if (!isAdded) return
+        if (status.running) {
+            val dialog = transferDialog?.takeIf { it.isShowing }
+                ?: showTransferDialog(
+                    getString(
+                        if (status.kind == BackupJobKind.RESTORE) R.string.restore_in_progress
+                        else R.string.backup_in_progress
+                    )
+                )
+            updateTransferProgress(dialog, status.progress / 100f, status.files)
+            return
+        }
+        if (status.id == 0L || status.id == handledJobId) return
+        handledJobId = status.id
+        transferDialog?.dismiss()
+        transferDialog = null
+        when (status.kind) {
+            BackupJobKind.EXPORT -> showExportResult(status.exportResult)
+            BackupJobKind.RESTORE -> showRestoreResult(status.restoreResult)
+            null -> Unit
+        }
+    }
+
+    private fun showExportResult(result: BackupManager.ExportResult?) {
+        if (!isAdded) return
+        val message = when (result) {
+            BackupManager.ExportResult.Success -> R.string.backup_created
+            BackupManager.ExportResult.Cancelled -> R.string.backup_cancelled
+            else -> R.string.backup_failed
+        }
+        Toast.makeText(requireContext(), getString(message), Toast.LENGTH_LONG).show()
+    }
+
+    private fun showRestoreResult(result: BackupManager.RestoreResult?) {
+        if (!isAdded) return
+        if (result == null) return
+        // A locked file needs one more thing from the user, not a failure note.
+        if (result == BackupManager.RestoreResult.PasswordRequired) {
+            askRestorePassword()
+            return
+        }
+        Toast.makeText(
+            requireContext(),
+            BackupMessages.of(requireContext(), result),
+            Toast.LENGTH_LONG,
+        ).show()
+        // The database is new but the theme, language and EQ still come from
+        // the running app, so offer the restart instead of making the user
+        // find it.
+        if (result is BackupManager.RestoreResult.Success &&
+            result.mode == BackupManager.RestoreMode.REPLACE
+        ) {
+            showRestartDialog()
+        }
+    }
+
+    private fun askRestorePassword() {
+        val uri = pendingRestoreUri ?: return
+        val mode = pendingRestoreMode ?: BackupManager.RestoreMode.REPLACE
+        showPasswordDialog(
+            titleRes = R.string.backup_password_restore_title,
+            messageRes = R.string.backup_password_restore_message,
+            positiveRes = R.string.restore_data,
+            optionalLine = false,
+        ) { password -> startRestore(uri, mode, password) }
     }
 
     // --------------------------------------------------------------- progress
@@ -405,25 +492,123 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         transferDialog?.dismiss()
         val content = layoutInflater.inflate(R.layout.dialog_transfer_progress, null)
         content.findViewById<TextView>(R.id.tvTransferMessage).text = message
-        transferCancelled = false
         val dialog = MaterialAlertDialogBuilder(requireContext())
             .setView(content)
             .setCancelable(false)
             .setNegativeButton(R.string.cancel) { _, _ ->
-                // Cancel stops the copy between two chunks and rolls the
-                // restore back, so no half-written state is left behind.
-                transferCancelled = true
-                transferJob?.cancel()
+                // Cancel stops the job between two chunks and rolls a restore
+                // back. A half export is deleted by BackupManager.
+                BackupService.cancel(requireContext().applicationContext)
             }
             .show()
         transferDialog = dialog
         return dialog
     }
 
-    private fun updateTransferProgress(dialog: AlertDialog, fraction: Float) {
+    private fun updateTransferProgress(
+        dialog: AlertDialog,
+        fraction: Float,
+        files: List<BackupFileProgress> = emptyList(),
+    ) {
         val bar = dialog.findViewById<ProgressBar>(R.id.progressTransfer) ?: return
         val percent = (fraction * 100f).toInt().coerceIn(0, 100)
-        bar.post { if (dialog.isShowing) bar.progress = percent }
+        bar.post {
+            if (!dialog.isShowing) return@post
+            bar.progress = percent
+            val container = dialog.findViewById<LinearLayout>(R.id.layoutFileProgress) ?: return@post
+            if (container.childCount != files.size) {
+                container.removeAllViews()
+                val density = resources.displayMetrics.density
+                val pad = (8 * density).toInt()
+                files.forEachIndexed { index, file ->
+                    val row = LinearLayout(requireContext()).apply {
+                        orientation = LinearLayout.VERTICAL
+                        tag = "file_$index"
+                        setPadding(0, pad, 0, 0)
+                    }
+                    val label = TextView(requireContext()).apply {
+                        setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+                        setTextColor(ThemeUtils.getThemeColor(requireContext(), com.google.android.material.R.attr.colorOnSurfaceVariant))
+                        text = file.name
+                    }
+                    val fileBar = ProgressBar(requireContext(), null, android.R.attr.progressBarStyleHorizontal).apply {
+                        max = 100
+                        progress = file.progress
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                        )
+                    }
+                    row.addView(label)
+                    row.addView(fileBar)
+                    container.addView(row)
+                }
+            }
+            files.forEachIndexed { index, file ->
+                val row = container.getChildAt(index) as? LinearLayout ?: return@forEachIndexed
+                (row.getChildAt(0) as? TextView)?.text = file.name
+                (row.getChildAt(1) as? ProgressBar)?.progress = file.progress.coerceIn(0, 100)
+            }
+        }
+    }
+
+    /**
+     * One password field for the export and for a locked backup. Nothing is
+     * stored: the text leaves with the dialog.
+     */
+    private fun showPasswordDialog(
+        titleRes: Int,
+        messageRes: Int,
+        positiveRes: Int,
+        optionalLine: Boolean,
+        onPassword: (String) -> Unit,
+    ) {
+        val ctx = requireContext()
+        val density = resources.displayMetrics.density
+        val input = TextInputEditText(ctx).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val field = TextInputLayout(ctx).apply {
+            hint = getString(R.string.backup_password_hint)
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
+            addView(input)
+        }
+        val warning = TextView(ctx).apply {
+            setText(R.string.backup_password_none)
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+            setTextColor(
+                ThemeUtils.getThemeColor(ctx, com.google.android.material.R.attr.colorOnSurfaceVariant)
+            )
+            isVisible = optionalLine
+        }
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (24 * density).toInt()
+            setPadding(pad, 0, pad, 0)
+            addView(field)
+            addView(
+                warning,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = (8 * density).toInt() },
+            )
+        }
+        input.doAfterTextChanged { text ->
+            // The line is about exactly this field: hide it once a password is
+            // typed, and bring it back when the field is empty again.
+            if (optionalLine) warning.isVisible = text.isNullOrEmpty()
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(titleRes)
+            .setMessage(messageRes)
+            .setView(container)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(positiveRes) { _, _ ->
+                onPassword(input.text?.toString().orEmpty())
+            }
+            .show()
     }
 
     // ------------------------------------------------------------ recovered
@@ -433,8 +618,18 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             val source = pendingRecoveryCopy ?: return@registerForActivityResult
             if (uri == null) return@registerForActivityResult
             val appContext = requireContext().applicationContext
+            val fileName = uri.lastPathSegment ?: source.name
             requireActivity().lifecycleScope.launch {
-                val ok = DatabaseProvider.exportCopy(appContext, source, uri)
+                val content = layoutInflater.inflate(R.layout.dialog_transfer_progress, null)
+                content.findViewById<TextView>(R.id.tvTransferMessage).text = getString(R.string.backup_in_progress)
+                val dialog = MaterialAlertDialogBuilder(requireContext())
+                    .setView(content)
+                    .setCancelable(false)
+                    .show()
+                updateTransferProgress(dialog, 0f, listOf(BackupFileProgress(fileName, 0)))
+                val ok = withContext(Dispatchers.IO) { DatabaseProvider.exportCopy(appContext, source, uri) }
+                updateTransferProgress(dialog, 1f, listOf(BackupFileProgress(fileName, 100)))
+                dialog.dismiss()
                 if (!isAdded) return@launch
                 Toast.makeText(
                     requireContext(),
@@ -495,6 +690,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        handledJobId = savedInstanceState?.getLong("handled_job_id", 0L) ?: 0L
 
         val header = view.findViewById<View>(R.id.maintenanceHeader)
         header.findViewById<TextView>(R.id.tvHeaderTitle).text = getString(R.string.backup_and_maintenance)
@@ -505,7 +701,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         }
 
         view.findViewById<View>(R.id.rowExportData).setOnClickListener {
-            showExportPasswordDialog()
+            askPasswordThenExport()
         }
 
         view.findViewById<View>(R.id.rowRestoreData).setOnClickListener {
@@ -546,6 +742,14 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             showClearLyricsOptionsDialog()
         }
 
+        // The job runs in BackupService, so this collector only draws its
+        // state. Rotating or leaving the screen does not stop the job.
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                BackupJobState.status.collectLatest { status -> handleJobStatus(status) }
+            }
+        }
+
         updateAppLanguageSummary()
         view.findViewById<View>(R.id.rowAppLanguage).setOnClickListener { showLanguagePicker() }
 
@@ -566,6 +770,10 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         updateScheduledSummary()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong("handled_job_id", handledJobId)
+    }
     override fun onDestroyView() {
         // A dialog left on a dead window keeps the old fragment from being
         // collected and can be shown over another screen.

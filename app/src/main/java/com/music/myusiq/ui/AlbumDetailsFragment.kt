@@ -1,16 +1,12 @@
 package com.music.myusiq.ui
 
 import android.content.ContentUris
-import android.graphics.BitmapFactory
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
-import android.util.Size
 import android.view.View
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.Lifecycle
@@ -19,30 +15,29 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.TransitionInflater
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.core.net.toUri
-import com.google.android.material.textfield.TextInputEditText
+import com.bumptech.glide.Glide
+import com.music.myusiq.R
 import com.music.myusiq.domain.models.Song
-import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.ui.adapters.TrackAdapter
 import com.music.myusiq.ui.adapters.TrackUiModel
 import com.music.myusiq.ui.components.TrackInfoBottomSheet
-import com.music.myusiq.utils.*
-import com.music.myusiq.R
-import kotlinx.coroutines.delay
+import com.music.myusiq.ui.viewmodels.PlaybackViewModel
+import com.music.myusiq.utils.AlbumUtils
+import com.music.myusiq.utils.ArtworkUtils
+import com.music.myusiq.utils.PlatformUtils
+import kotlinx.coroutines.launch
+import java.io.File
 
 class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
     private val viewModel: PlaybackViewModel by activityViewModels()
     private lateinit var trackAdapter: TrackAdapter
     private var favoriteTrackIds: Set<String> = emptySet()
     private var currentAlbumSongs: List<Song> = emptyList()
+    private var headerSongId: Long? = null
 
     companion object {
         const val ARG_ALBUM_NAME = "album_name"
+        const val ARG_ALBUM_KEY = "album_key"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +51,7 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         postponeEnterTransition()
-        
+
         // Always end the postponed transition, even with no album argument,
         // so the screen cannot stay blank (fix list item UI 26).
         val albumName = arguments?.getString(ARG_ALBUM_NAME)
@@ -64,27 +59,31 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
             startPostponedEnterTransition()
             return
         }
+        val hasFullKey = arguments?.containsKey(ARG_ALBUM_KEY) == true
+        val albumKey = arguments?.getString(ARG_ALBUM_KEY)?.takeIf { it.isNotBlank() }
         val transitionName = arguments?.getString("transition_name")
 
-        val ivHeaderArt = view.findViewById<ImageView>(R.id.ivHeaderArt)
-        ivHeaderArt.visibility = View.VISIBLE
-        view.findViewById<TextView>(R.id.tvHeaderTitle).text = albumName
-        
-        // Hide unused elements on details page
-        view.findViewById<View>(R.id.layoutShimmer).visibility = View.GONE
-        view.findViewById<View>(R.id.appBarLayout).visibility = View.GONE
-        view.findViewById<View>(R.id.btnSort).visibility = View.GONE
-        view.findViewById<View>(R.id.btnBatchEdit).visibility = View.GONE
+        val ivHeaderArt = view.findViewById<ImageView?>(R.id.ivHeaderArt)
+        ivHeaderArt?.visibility = View.VISIBLE
+        view.findViewById<TextView?>(R.id.tvHeaderTitle)?.text = albumName
+
+        // Hide unused elements on details page. Landscape layouts may omit
+        // some of them, so every lookup stays null-safe.
+        view.findViewById<View?>(R.id.layoutShimmer)?.visibility = View.GONE
+        view.findViewById<View?>(R.id.appBarLayout)?.visibility = View.GONE
+        view.findViewById<View?>(R.id.btnSort)?.visibility = View.GONE
+        view.findViewById<View?>(R.id.btnBatchEdit)?.visibility = View.GONE
+        view.findViewById<View?>(R.id.btnShowAllMood)?.visibility = View.GONE
 
         // Back affordance (hero overlay) — the layout is shared with the Tracks tab,
         // where this button stays hidden
-        view.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnDetailBack)?.apply {
+        view.findViewById<com.google.android.material.button.MaterialButton?>(R.id.btnDetailBack)?.apply {
             visibility = View.VISIBLE
             setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
         }
-        
+
         if (transitionName != null) {
-            ivHeaderArt.transitionName = transitionName
+            ivHeaderArt?.transitionName = transitionName
         }
 
         val rv = view.findViewById<RecyclerView>(R.id.rvTracks)
@@ -105,15 +104,15 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
                     R.id.action_make_ringtone -> viewModel.setAsRingtone(requireContext(), song)
                     R.id.action_trim_audio -> navigateToTrimmer(song)
                     R.id.action_delete -> viewModel.deleteTrackFromStorage(requireContext(), song)
-                    R.id.action_edit_tags -> showTrackInfo(song)
-                    R.id.action_track_info -> showTrackInfo(song)
+                    R.id.action_edit_tags -> showTrackInfo(song, startEdit = true)
+                    R.id.action_track_info -> showTrackInfo(song, startEdit = false)
                 }
             }
         )
         rv.adapter = trackAdapter
         rv.layoutManager = LinearLayoutManager(requireContext())
 
-        view.findViewById<View>(R.id.fabShuffleAll).setOnClickListener {
+        view.findViewById<View?>(R.id.fabShuffleAll)?.setOnClickListener {
             val list = trackAdapter.currentList.map { it.song }
             if (list.isNotEmpty()) {
                 viewModel.shuffleAllTracks(list)
@@ -124,40 +123,42 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.songsLibrary.collect { allSongs ->
-                        currentAlbumSongs = allSongs.filter { AlbumUtils.getGroupingKey(it.album).equals(albumName, ignoreCase = true) }
+                        currentAlbumSongs = allSongs.filter { song ->
+                            if (hasFullKey && albumKey != null) {
+                                AlbumUtils.getGroupingKey(song.album, song.albumArtist)
+                                    .equals(albumKey, ignoreCase = true)
+                            } else {
+                                AlbumUtils.getGroupingKey(song.album)
+                                    .equals(albumName, ignoreCase = true)
+                            }
+                        }
                         updateAdapterItems()
-                        view.findViewById<TextView>(R.id.tvHeaderSubtitle).text = resources.getQuantityString(
+                        view?.findViewById<TextView?>(R.id.tvHeaderSubtitle)?.text = resources.getQuantityString(
                             R.plurals.number_of_tracks, currentAlbumSongs.size, currentAlbumSongs.size
                         )
 
-                        // Load header art from first song
-                        currentAlbumSongs.firstOrNull()?.let { song ->
-                            launch(Dispatchers.IO) {
-                                val bitmap = try {
-                                    val cachedFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(requireContext(), song.id, song.path)
-                                    if (cachedFile != null) {
-                                        BitmapFactory.decodeFile(cachedFile.absolutePath)
-                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                        val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
-                                        requireContext().contentResolver.loadThumbnail(trackUri, Size(600, 600), null)
-                                    } else {
-                                        val artUri = "content://media/external/audio/albumart".toUri()
-                                        val albumArtUri = ContentUris.withAppendedId(artUri, song.albumId)
-                                        val inputStream = requireContext().contentResolver.openInputStream(albumArtUri)
-                                        BitmapFactory.decodeStream(inputStream)
-                                    }
-                                } catch (_: Exception) { null }
-
-                                withContext(Dispatchers.Main) {
-                                    if (bitmap != null) {
-                                        ivHeaderArt.setImageBitmap(bitmap)
-                                    } else {
-                                        ivHeaderArt.setImageResource(R.drawable.ic_music_note_2)
-                                    }
-                                    startPostponedEnterTransition()
-                                }
+                        // Load header art through the shared artwork resolver so
+                        // cached, custom and hash-id/SAF artwork all work.
+                        val firstSong = currentAlbumSongs.firstOrNull()
+                        if (firstSong == null) {
+                            ivHeaderArt?.imageTintList = null
+                            ivHeaderArt?.setImageResource(R.drawable.ic_music_note_2)
+                            startPostponedEnterTransition()
+                        } else if (firstSong.id != headerSongId) {
+                            headerSongId = firstSong.id
+                            val ctx = context ?: return@collect
+                            val model: Any = artworkModel(ctx, firstSong)
+                            if (ivHeaderArt != null) {
+                                ivHeaderArt.imageTintList = null
+                                Glide.with(this@AlbumDetailsFragment)
+                                    .asBitmap()
+                                    .load(model)
+                                    .placeholder(R.drawable.ic_music_note_2)
+                                    .error(R.drawable.ic_music_note_2)
+                                    .into(ivHeaderArt)
                             }
-                        } ?: startPostponedEnterTransition()
+                            startPostponedEnterTransition()
+                        }
                     }
                 }
 
@@ -171,12 +172,38 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
                 launch { viewModel.currentPlayingSong.collect { updateAdapterItems() } }
                 launch { viewModel.isPlaying.collect { updateAdapterItems() } }
                 launch { viewModel.artworkRefreshSignatures.collect { updateAdapterItems() } }
+                launch { viewModel.currentPosition.collect { updateProgressOnly() } }
             }
         }
     }
 
-    private fun showTrackInfo(song: Song) {
-        TrackInfoBottomSheet.newInstance(song.id).show(childFragmentManager, "track_info")
+    private fun artworkModel(context: android.content.Context, song: Song): Any {
+        ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)?.let { return it }
+        if (song.path.startsWith("content://")) return Uri.parse(song.path)
+        if (song.albumId > 0L) {
+            return ContentUris.withAppendedId(
+                Uri.parse("content://media/external/audio/albumart"),
+                song.albumId,
+            )
+        }
+        val file = File(song.path)
+        if (file.exists()) return file
+        return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+    }
+
+    private fun updateProgressOnly() {
+        if (!isAdded || !::trackAdapter.isInitialized) return
+        val current = viewModel.currentPlayingSong.value ?: return
+        if (current.duration <= 0) return
+        val models = trackAdapter.currentList
+        val index = models.indexOfFirst { it.song.id == current.id }
+        if (index == -1) return
+        val progress = (viewModel.currentPosition.value.toFloat() / current.duration.toFloat()).coerceIn(0f, 1f)
+        trackAdapter.notifyItemChanged(index, progress)
+    }
+
+    private fun showTrackInfo(song: Song, startEdit: Boolean = false) {
+        TrackInfoBottomSheet.newInstance(song.id, startEdit).show(childFragmentManager, "track_info")
     }
 
     private fun navigateToTrimmer(song: Song) {
@@ -202,24 +229,29 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
         val currentSong = viewModel.currentPlayingSong.value
         val isPlaying = viewModel.isPlaying.value
         val signatures = viewModel.artworkRefreshSignatures.value
+        val position = viewModel.currentPosition.value
 
         val uiModels = currentAlbumSongs.map { song ->
             val normPath = PlatformUtils.normalizePath(song.path)
+            val isActive = song.id == currentSong?.id
             TrackUiModel(
                 song = song,
                 isFavorite = favoriteTrackIds.contains(song.id.toString()),
-                isActive = song.id == currentSong?.id,
-                isPlaying = (song.id == currentSong?.id && isPlaying),
+                isActive = isActive,
+                isPlaying = (isActive && isPlaying),
+                progress = if (isActive && song.duration > 0) {
+                    (position.toFloat() / song.duration.toFloat()).coerceIn(0f, 1f)
+                } else 0f,
                 artworkSignature = signatures[normPath] ?: signatures[song.id.toString()] ?: 0L
             )
         }
         trackAdapter.submitList(uiModels)
 
         // A rescan can leave an album with no tracks (fix list item UI 26).
-        view?.findViewById<View>(R.id.layoutEmptyState)?.visibility =
+        view?.findViewById<View?>(R.id.layoutEmptyState)?.visibility =
             if (uiModels.isEmpty()) View.VISIBLE else View.GONE
-        view?.findViewById<TextView>(R.id.tvEmptyTitle)?.setText(R.string.no_tracks_in_album)
-        view?.findViewById<View>(R.id.btnEmptyAction)?.visibility = View.GONE
+        view?.findViewById<TextView?>(R.id.tvEmptyTitle)?.setText(R.string.no_tracks_in_album)
+        view?.findViewById<View?>(R.id.btnEmptyAction)?.visibility = View.GONE
 
         // Keep the A–Z rail consistent with the list size (hidden on tiny lists)
         val letters = currentAlbumSongs.mapNotNull { s ->

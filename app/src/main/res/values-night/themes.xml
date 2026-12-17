@@ -41,6 +41,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_red</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_red</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_red</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_red</item>
+        <item name="colorOutline">@color/palette_outline_red</item>
+        <item name="colorOutlineVariant">@color/palette_container_red</item>
+        <item name="colorTertiary">@color/rainbow_red</item>
+        <item name="colorOnTertiary">@color/white</item>
+        <item name="colorTertiaryContainer">#2D1515</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_red</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_red</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_red</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_red</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_red</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_red</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_red</item>
+        <item name="colorPrimaryInverse">@color/rainbow_red</item>
+        <item name="colorPrimaryFixed">@color/rainbow_red</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_red</item>
+        <item name="colorOnPrimaryFixed">@color/white</item>
+        <item name="colorOnPrimaryFixedVariant">@color/white</item>
+        <item name="colorSecondaryFixed">@color/rainbow_red</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_red</item>
+        <item name="colorOnSecondaryFixed">@color/white</item>
+        <item name="colorOnSecondaryFixedVariant">@color/white</item>
+        <item name="colorTertiaryFixed">@color/rainbow_red</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_red</item>
+        <item name="colorOnTertiaryFixed">@color/white</item>
+        <item name="colorOnTertiaryFixedVariant">@color/white</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_red</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_red</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_red</item>
     </style>
 
     <style name="Theme.Palette.Orange" parent="Theme_Myusiq">
@@ -67,6 +99,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_orange</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_orange</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_orange</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_orange</item>
+        <item name="colorOutline">@color/palette_outline_orange</item>
+        <item name="colorOutlineVariant">@color/palette_container_orange</item>
+        <item name="colorTertiary">@color/rainbow_orange</item>
+        <item name="colorOnTertiary">@color/white</item>
+        <item name="colorTertiaryContainer">#2D1F10</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_orange</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_orange</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_orange</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_orange</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_orange</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_orange</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_orange</item>
+        <item name="colorPrimaryInverse">@color/rainbow_orange</item>
+        <item name="colorPrimaryFixed">@color/rainbow_orange</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_orange</item>
+        <item name="colorOnPrimaryFixed">@color/white</item>
+        <item name="colorOnPrimaryFixedVariant">@color/white</item>
+        <item name="colorSecondaryFixed">@color/rainbow_orange</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_orange</item>
+        <item name="colorOnSecondaryFixed">@color/white</item>
+        <item name="colorOnSecondaryFixedVariant">@color/white</item>
+        <item name="colorTertiaryFixed">@color/rainbow_orange</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_orange</item>
+        <item name="colorOnTertiaryFixed">@color/white</item>
+        <item name="colorOnTertiaryFixedVariant">@color/white</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_orange</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_orange</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_orange</item>
     </style>
 
     <style name="Theme.Palette.Yellow" parent="Theme_Myusiq">
@@ -93,6 +157,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_yellow</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_yellow</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_yellow</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_yellow</item>
+        <item name="colorOutline">@color/palette_outline_yellow</item>
+        <item name="colorOutlineVariant">@color/palette_container_yellow</item>
+        <item name="colorTertiary">@color/rainbow_yellow</item>
+        <item name="colorOnTertiary">#1A1A1A</item>
+        <item name="colorTertiaryContainer">#2D2B0F</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_yellow</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_yellow</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_yellow</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_yellow</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_yellow</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_yellow</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_yellow</item>
+        <item name="colorPrimaryInverse">@color/rainbow_yellow</item>
+        <item name="colorPrimaryFixed">@color/rainbow_yellow</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_yellow</item>
+        <item name="colorOnPrimaryFixed">#1A1A1A</item>
+        <item name="colorOnPrimaryFixedVariant">#1A1A1A</item>
+        <item name="colorSecondaryFixed">@color/rainbow_yellow</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_yellow</item>
+        <item name="colorOnSecondaryFixed">#1A1A1A</item>
+        <item name="colorOnSecondaryFixedVariant">#1A1A1A</item>
+        <item name="colorTertiaryFixed">@color/rainbow_yellow</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_yellow</item>
+        <item name="colorOnTertiaryFixed">#1A1A1A</item>
+        <item name="colorOnTertiaryFixedVariant">#1A1A1A</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_yellow</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_yellow</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_yellow</item>
     </style>
 
     <style name="Theme.Palette.Green" parent="Theme_Myusiq">
@@ -119,6 +215,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_green</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_green</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_green</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_green</item>
+        <item name="colorOutline">@color/palette_outline_green</item>
+        <item name="colorOutlineVariant">@color/palette_container_green</item>
+        <item name="colorTertiary">@color/rainbow_green</item>
+        <item name="colorOnTertiary">@color/white</item>
+        <item name="colorTertiaryContainer">#0F2D14</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_green</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_green</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_green</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_green</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_green</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_green</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_green</item>
+        <item name="colorPrimaryInverse">@color/rainbow_green</item>
+        <item name="colorPrimaryFixed">@color/rainbow_green</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_green</item>
+        <item name="colorOnPrimaryFixed">@color/white</item>
+        <item name="colorOnPrimaryFixedVariant">@color/white</item>
+        <item name="colorSecondaryFixed">@color/rainbow_green</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_green</item>
+        <item name="colorOnSecondaryFixed">@color/white</item>
+        <item name="colorOnSecondaryFixedVariant">@color/white</item>
+        <item name="colorTertiaryFixed">@color/rainbow_green</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_green</item>
+        <item name="colorOnTertiaryFixed">@color/white</item>
+        <item name="colorOnTertiaryFixedVariant">@color/white</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_green</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_green</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_green</item>
     </style>
 
     <style name="Theme.Palette.Blue" parent="Theme_Myusiq">
@@ -145,6 +273,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_blue</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_blue</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_blue</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_blue</item>
+        <item name="colorOutline">@color/palette_outline_blue</item>
+        <item name="colorOutlineVariant">@color/palette_container_blue</item>
+        <item name="colorTertiary">@color/rainbow_blue</item>
+        <item name="colorOnTertiary">@color/white</item>
+        <item name="colorTertiaryContainer">#0F1F2D</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_blue</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_blue</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_blue</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_blue</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_blue</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_blue</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_blue</item>
+        <item name="colorPrimaryInverse">@color/rainbow_blue</item>
+        <item name="colorPrimaryFixed">@color/rainbow_blue</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_blue</item>
+        <item name="colorOnPrimaryFixed">@color/white</item>
+        <item name="colorOnPrimaryFixedVariant">@color/white</item>
+        <item name="colorSecondaryFixed">@color/rainbow_blue</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_blue</item>
+        <item name="colorOnSecondaryFixed">@color/white</item>
+        <item name="colorOnSecondaryFixedVariant">@color/white</item>
+        <item name="colorTertiaryFixed">@color/rainbow_blue</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_blue</item>
+        <item name="colorOnTertiaryFixed">@color/white</item>
+        <item name="colorOnTertiaryFixedVariant">@color/white</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_blue</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_blue</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_blue</item>
     </style>
 
     <style name="Theme.Palette.Indigo" parent="Theme_Myusiq">
@@ -171,6 +331,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_indigo</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_indigo</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_indigo</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_indigo</item>
+        <item name="colorOutline">@color/palette_outline_indigo</item>
+        <item name="colorOutlineVariant">@color/palette_container_indigo</item>
+        <item name="colorTertiary">@color/rainbow_indigo</item>
+        <item name="colorOnTertiary">@color/white</item>
+        <item name="colorTertiaryContainer">#12162D</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_indigo</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_indigo</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_indigo</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_indigo</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_indigo</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_indigo</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_indigo</item>
+        <item name="colorPrimaryInverse">@color/rainbow_indigo</item>
+        <item name="colorPrimaryFixed">@color/rainbow_indigo</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_indigo</item>
+        <item name="colorOnPrimaryFixed">@color/white</item>
+        <item name="colorOnPrimaryFixedVariant">@color/white</item>
+        <item name="colorSecondaryFixed">@color/rainbow_indigo</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_indigo</item>
+        <item name="colorOnSecondaryFixed">@color/white</item>
+        <item name="colorOnSecondaryFixedVariant">@color/white</item>
+        <item name="colorTertiaryFixed">@color/rainbow_indigo</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_indigo</item>
+        <item name="colorOnTertiaryFixed">@color/white</item>
+        <item name="colorOnTertiaryFixedVariant">@color/white</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_indigo</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_indigo</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_indigo</item>
     </style>
 
     <style name="Theme.Palette.Violet" parent="Theme_Myusiq">
@@ -197,6 +389,38 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_dark_violet</item>
         <item name="android:editTextColor">@color/palette_on_surface_dark_violet</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_dark_violet</item>
+            <item name="colorSurfaceContainerHighest">@color/palette_container_highest_violet</item>
+        <item name="colorOutline">@color/palette_outline_violet</item>
+        <item name="colorOutlineVariant">@color/palette_container_violet</item>
+        <item name="colorTertiary">@color/rainbow_violet</item>
+        <item name="colorOnTertiary">@color/white</item>
+        <item name="colorTertiaryContainer">#200F2D</item>
+        <item name="colorOnTertiaryContainer">@color/rainbow_violet</item>
+        <item name="colorError">@color/palette_error</item>
+        <item name="colorOnError">@color/palette_bg_dark_violet</item>
+        <item name="colorErrorContainer">@color/palette_error_container</item>
+        <item name="colorOnErrorContainer">@color/palette_on_error_container</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_violet</item>
+        <item name="colorSurfaceDim">@color/palette_bg_dark_violet</item>
+        <item name="colorSurfaceContainerLowest">@color/palette_bg_dark_violet</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_dark_violet</item>
+        <item name="colorOnSurfaceInverse">@color/palette_bg_dark_violet</item>
+        <item name="colorPrimaryInverse">@color/rainbow_violet</item>
+        <item name="colorPrimaryFixed">@color/rainbow_violet</item>
+        <item name="colorPrimaryFixedDim">@color/rainbow_violet</item>
+        <item name="colorOnPrimaryFixed">@color/white</item>
+        <item name="colorOnPrimaryFixedVariant">@color/white</item>
+        <item name="colorSecondaryFixed">@color/rainbow_violet</item>
+        <item name="colorSecondaryFixedDim">@color/rainbow_violet</item>
+        <item name="colorOnSecondaryFixed">@color/white</item>
+        <item name="colorOnSecondaryFixedVariant">@color/white</item>
+        <item name="colorTertiaryFixed">@color/rainbow_violet</item>
+        <item name="colorTertiaryFixedDim">@color/rainbow_violet</item>
+        <item name="colorOnTertiaryFixed">@color/white</item>
+        <item name="colorOnTertiaryFixedVariant">@color/white</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_dark_violet</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_dark_violet</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_dark_violet</item>
     </style>
 
     <style name="Theme.Palette.Midnight" parent="Theme_Myusiq">
@@ -234,6 +458,27 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_midnight</item>
         <item name="android:editTextColor">@color/palette_on_surface_midnight</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_midnight</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_midnight</item>
+        <item name="colorSurfaceDim">@color/midnight_blue</item>
+        <item name="colorSurfaceContainerLowest">@color/midnight_blue</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_midnight</item>
+        <item name="colorOnSurfaceInverse">@color/midnight_blue</item>
+        <item name="colorPrimaryInverse">@color/midnight_accent</item>
+        <item name="colorPrimaryFixed">@color/midnight_accent</item>
+        <item name="colorPrimaryFixedDim">@color/midnight_accent</item>
+        <item name="colorOnPrimaryFixed">@color/midnight_blue</item>
+        <item name="colorOnPrimaryFixedVariant">@color/midnight_blue</item>
+        <item name="colorSecondaryFixed">@color/midnight_accent</item>
+        <item name="colorSecondaryFixedDim">@color/midnight_accent</item>
+        <item name="colorOnSecondaryFixed">@color/midnight_blue</item>
+        <item name="colorOnSecondaryFixedVariant">@color/midnight_blue</item>
+        <item name="colorTertiaryFixed">@color/midnight_accent</item>
+        <item name="colorTertiaryFixedDim">@color/midnight_accent</item>
+        <item name="colorOnTertiaryFixed">@color/midnight_blue</item>
+        <item name="colorOnTertiaryFixedVariant">@color/midnight_blue</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_midnight</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_midnight</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_midnight</item>
     </style>
 
     <style name="Theme.Palette.Slate" parent="Theme_Myusiq">
@@ -271,6 +516,27 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_slate</item>
         <item name="android:editTextColor">@color/palette_on_surface_slate</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_slate</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_slate</item>
+        <item name="colorSurfaceDim">@color/slate_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/slate_dark</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_slate</item>
+        <item name="colorOnSurfaceInverse">@color/slate_dark</item>
+        <item name="colorPrimaryInverse">@color/slate_accent</item>
+        <item name="colorPrimaryFixed">@color/slate_accent</item>
+        <item name="colorPrimaryFixedDim">@color/slate_accent</item>
+        <item name="colorOnPrimaryFixed">@color/slate_dark</item>
+        <item name="colorOnPrimaryFixedVariant">@color/slate_dark</item>
+        <item name="colorSecondaryFixed">@color/slate_accent</item>
+        <item name="colorSecondaryFixedDim">@color/slate_accent</item>
+        <item name="colorOnSecondaryFixed">@color/slate_dark</item>
+        <item name="colorOnSecondaryFixedVariant">@color/slate_dark</item>
+        <item name="colorTertiaryFixed">@color/slate_accent</item>
+        <item name="colorTertiaryFixedDim">@color/slate_accent</item>
+        <item name="colorOnTertiaryFixed">@color/slate_dark</item>
+        <item name="colorOnTertiaryFixedVariant">@color/slate_dark</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_slate</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_slate</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_slate</item>
     </style>
 
     <style name="Theme.Palette.Forest" parent="Theme_Myusiq">
@@ -308,6 +574,27 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_forest</item>
         <item name="android:editTextColor">@color/palette_on_surface_forest</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_forest</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_forest</item>
+        <item name="colorSurfaceDim">@color/forest_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/forest_dark</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_forest</item>
+        <item name="colorOnSurfaceInverse">@color/forest_dark</item>
+        <item name="colorPrimaryInverse">@color/forest_accent</item>
+        <item name="colorPrimaryFixed">@color/forest_accent</item>
+        <item name="colorPrimaryFixedDim">@color/forest_accent</item>
+        <item name="colorOnPrimaryFixed">@color/forest_dark</item>
+        <item name="colorOnPrimaryFixedVariant">@color/forest_dark</item>
+        <item name="colorSecondaryFixed">@color/forest_accent</item>
+        <item name="colorSecondaryFixedDim">@color/forest_accent</item>
+        <item name="colorOnSecondaryFixed">@color/forest_dark</item>
+        <item name="colorOnSecondaryFixedVariant">@color/forest_dark</item>
+        <item name="colorTertiaryFixed">@color/forest_accent</item>
+        <item name="colorTertiaryFixedDim">@color/forest_accent</item>
+        <item name="colorOnTertiaryFixed">@color/forest_dark</item>
+        <item name="colorOnTertiaryFixedVariant">@color/forest_dark</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_forest</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_forest</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_forest</item>
     </style>
 
     <style name="Theme.Palette.Charcoal" parent="Theme_Myusiq">
@@ -345,6 +632,27 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_charcoal</item>
         <item name="android:editTextColor">@color/palette_on_surface_charcoal</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_charcoal</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_charcoal</item>
+        <item name="colorSurfaceDim">@color/charcoal_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/charcoal_dark</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_charcoal</item>
+        <item name="colorOnSurfaceInverse">@color/charcoal_dark</item>
+        <item name="colorPrimaryInverse">@color/charcoal_accent</item>
+        <item name="colorPrimaryFixed">@color/charcoal_accent</item>
+        <item name="colorPrimaryFixedDim">@color/charcoal_accent</item>
+        <item name="colorOnPrimaryFixed">@color/charcoal_dark</item>
+        <item name="colorOnPrimaryFixedVariant">@color/charcoal_dark</item>
+        <item name="colorSecondaryFixed">@color/charcoal_accent</item>
+        <item name="colorSecondaryFixedDim">@color/charcoal_accent</item>
+        <item name="colorOnSecondaryFixed">@color/charcoal_dark</item>
+        <item name="colorOnSecondaryFixedVariant">@color/charcoal_dark</item>
+        <item name="colorTertiaryFixed">@color/charcoal_accent</item>
+        <item name="colorTertiaryFixedDim">@color/charcoal_accent</item>
+        <item name="colorOnTertiaryFixed">@color/charcoal_dark</item>
+        <item name="colorOnTertiaryFixedVariant">@color/charcoal_dark</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_charcoal</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_charcoal</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_charcoal</item>
     </style>
 
     <style name="Theme.Palette.Royal" parent="Theme_Myusiq">
@@ -382,5 +690,26 @@
         <item name="android:textColorHint">@color/palette_on_surface_variant_royal</item>
         <item name="android:editTextColor">@color/palette_on_surface_royal</item>
         <item name="android:textColorAlertDialogListItem">@color/palette_on_surface_royal</item>
+        <item name="colorSurfaceBright">@color/palette_container_highest_royal</item>
+        <item name="colorSurfaceDim">@color/royal_dark</item>
+        <item name="colorSurfaceContainerLowest">@color/royal_dark</item>
+        <item name="colorSurfaceInverse">@color/palette_on_surface_royal</item>
+        <item name="colorOnSurfaceInverse">@color/royal_dark</item>
+        <item name="colorPrimaryInverse">@color/royal_accent</item>
+        <item name="colorPrimaryFixed">@color/royal_accent</item>
+        <item name="colorPrimaryFixedDim">@color/royal_accent</item>
+        <item name="colorOnPrimaryFixed">@color/royal_dark</item>
+        <item name="colorOnPrimaryFixedVariant">@color/royal_dark</item>
+        <item name="colorSecondaryFixed">@color/royal_accent</item>
+        <item name="colorSecondaryFixedDim">@color/royal_accent</item>
+        <item name="colorOnSecondaryFixed">@color/royal_dark</item>
+        <item name="colorOnSecondaryFixedVariant">@color/royal_dark</item>
+        <item name="colorTertiaryFixed">@color/royal_accent</item>
+        <item name="colorTertiaryFixedDim">@color/royal_accent</item>
+        <item name="colorOnTertiaryFixed">@color/royal_dark</item>
+        <item name="colorOnTertiaryFixedVariant">@color/royal_dark</item>
+        <item name="android:textColorPrimaryInverse">@color/palette_on_surface_royal</item>
+        <item name="android:textColorSecondaryInverse">@color/palette_on_surface_variant_royal</item>
+        <item name="android:textColorHintInverse">@color/palette_on_surface_variant_royal</item>
     </style>
 </resources>

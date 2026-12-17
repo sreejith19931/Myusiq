@@ -15,12 +15,12 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
- * Scrobbling to ListenBrainz (token-based, no signup key needed) and
- * Last.fm (API key + secret + browser auth flow).
+ * Scrobbling to ListenBrainz (token-based) and Last.fm (API key + secret +
+ * browser auth flow).
  *
- * Submission policy follows the audioscrobbler standard: a listen counts
- * once the user has played half the track or 4 minutes, whichever is
- * shorter. The service decides eligibility; this class only ships.
+ * Failed scrobbles go into a small pending queue and are retried, so an
+ * offline listen is not lost. The service decides eligibility; this class
+ * only ships.
  */
 object ScrobbleManager {
 
@@ -28,6 +28,7 @@ object ScrobbleManager {
     private const val LB_URL = "https://api.listenbrainz.org/1/submit-listens"
     private const val LF_API = "https://ws.audioscrobbler.com/2.0/"
     private const val LF_AUTH_URL = "https://www.last.fm/api/auth/"
+    private const val PENDING_KEY = "pending_scrobbles_v1"
 
     data class ScrobbleMeta(
         val title: String,
@@ -50,6 +51,7 @@ object ScrobbleManager {
     private const val PREFS_NAME = "scrobble_prefs"
     private const val LEGACY_PREFS_NAME = "app_prefs"
     private val migrated = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val pendingLock = Any()
 
     private fun prefs(context: Context): android.content.SharedPreferences {
         val sp = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -79,8 +81,6 @@ object ScrobbleManager {
         val edit = target.edit()
         var moved = false
         for (key in keys) {
-            // Never overwrite values the new file already holds (e.g. the UI
-            // wrote a token before this migration first ran).
             if (target.contains(key)) continue
             when (val value = legacy.all[key]) {
                 is Boolean -> { edit.putBoolean(key, value); moved = true }
@@ -126,40 +126,95 @@ object ScrobbleManager {
 
     fun submitNowPlaying(context: Context, meta: ScrobbleMeta) {
         if (isListenBrainzEnabled(context) && listenBrainzToken(context).isNotBlank()) {
-            submitListenBrainz(context, meta, listenType = "playing_now")
+            sendListenBrainz(context, meta, listenType = "playing_now", timestampSec = null)
         }
     }
 
     fun submitScrobble(context: Context, meta: ScrobbleMeta) {
+        flushPending(context)
+        val nowSec = System.currentTimeMillis() / 1000L
         if (isListenBrainzEnabled(context) && listenBrainzToken(context).isNotBlank()) {
-            submitListenBrainz(context, meta, listenType = "single")
+            val ok = sendListenBrainz(context, meta, listenType = "single", timestampSec = nowSec)
+            if (!ok) enqueue(context, "lb", meta, nowSec)
         }
-        if (isLastFmEnabled(context)) {
-            submitLastFm(context, meta)
+        if (isLastFmEnabled(context) && lastFmSessionKey(context).isNotBlank()) {
+            val ok = sendLastFm(context, meta, nowSec)
+            if (!ok) enqueue(context, "lf", meta, nowSec)
+        }
+    }
+
+    /** Retries saved scrobbles with their original timestamp. */
+    fun flushPending(context: Context) {
+        synchronized(pendingLock) {
+            val pending = readPending(context)
+            if (pending.isEmpty()) return
+            val remaining = mutableListOf<PendingScrobble>()
+            for (item in pending) {
+                val meta = ScrobbleMeta(item.title, item.artist, item.album, item.durationMs)
+                val ok = when (item.provider) {
+                    "lb" -> isListenBrainzEnabled(context) && listenBrainzToken(context).isNotBlank() &&
+                        sendListenBrainz(context, meta, "single", item.timestampSec)
+                    "lf" -> isLastFmEnabled(context) && lastFmSessionKey(context).isNotBlank() &&
+                        sendLastFm(context, meta, item.timestampSec)
+                    else -> true
+                }
+                if (!ok) remaining.add(item)
+            }
+            writePending(context, remaining)
+        }
+    }
+
+    fun pendingScrobbleCount(context: Context): Int = readPending(context).size
+
+    private fun readPending(context: Context): List<PendingScrobble> =
+        PendingScrobbleQueue.decode(prefs(context).getString(PENDING_KEY, "") ?: "")
+
+    private fun writePending(context: Context, list: List<PendingScrobble>) {
+        prefs(context).edit().putString(PENDING_KEY, PendingScrobbleQueue.encode(list)).apply()
+    }
+
+    private fun enqueue(context: Context, provider: String, meta: ScrobbleMeta, timestampSec: Long) {
+        synchronized(pendingLock) {
+            val entry = PendingScrobble(provider, meta.title, meta.artist, meta.album, meta.durationMs, timestampSec)
+            writePending(context, PendingScrobbleQueue.add(readPending(context), entry))
         }
     }
 
     fun validateListenBrainzToken(token: String): Boolean {
         if (token.isBlank()) return false
+        var connection: HttpURLConnection? = null
         return try {
-            val connection = URL("https://api.listenbrainz.org/1/validate-token").openConnection() as HttpURLConnection
-            connection.requestMethod = "POST"
+            connection = URL("https://api.listenbrainz.org/1/validate-token").openConnection() as HttpURLConnection
+            connection.requestMethod = "GET"
             connection.setRequestProperty("Authorization", "Token $token")
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
-            val ok = connection.responseCode == 200
-            connection.disconnect()
-            ok
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) {
+                Log.w(TAG, "ListenBrainz token check failed: HTTP $code")
+                false
+            } else {
+                JSONObject(body).optBoolean("valid", false)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "ListenBrainz token validation failed: ${e.message}")
             false
+        } finally {
+            connection?.disconnect()
         }
     }
 
     // ---- ListenBrainz ----
 
-    private fun submitListenBrainz(context: Context, meta: ScrobbleMeta, listenType: String) {
-        try {
+    private fun sendListenBrainz(
+        context: Context,
+        meta: ScrobbleMeta,
+        listenType: String,
+        timestampSec: Long?,
+    ): Boolean {
+        return try {
             val payload = JSONObject().apply {
                 put("track_metadata", JSONObject().apply {
                     put("track_name", meta.title)
@@ -168,9 +223,12 @@ object ScrobbleManager {
                     val extra = JSONObject()
                     if (meta.durationMs > 0) extra.put("duration_ms", meta.durationMs)
                     extra.put("submission_client", "Myusiq")
-                    extra.put("submission_client_version", "1.0")
+                    extra.put("submission_client_version", "2.0")
                     put("additional_info", extra)
                 })
+                if (listenType == "single" && timestampSec != null) {
+                    put("listened_at", timestampSec)
+                }
             }
             val body = JSONObject().apply {
                 put("listen_type", listenType)
@@ -180,19 +238,22 @@ object ScrobbleManager {
             val request = Request.Builder()
                 .url(LB_URL)
                 .header("Authorization", "Token ${listenBrainzToken(context)}")
-                .header("User-Agent", "Myusiq/1.0 (scrobbler)")
+                .header("User-Agent", "Myusiq/2.0 (scrobbler)")
                 .post(body)
                 .build()
 
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     Log.w(TAG, "ListenBrainz $listenType rejected: ${response.code}")
+                    false
                 } else {
                     Log.d(TAG, "ListenBrainz $listenType ok: ${meta.title}")
+                    true
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "ListenBrainz submit failed: ${e.message}")
+            false
         }
     }
 
@@ -202,31 +263,51 @@ object ScrobbleManager {
         MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
-    private fun signedParams(params: Map<String, String>, secret: String): String =
-        params.toSortedMap().entries.joinToString("") { it.key + it.value } + secret
+    /**
+     * Last.fm signing string: sorted `namevalue` pairs, appending the secret.
+     * `format` and `callback` must not be signed, as the Last.fm API spec says.
+     */
+    fun signedParams(params: Map<String, String>, secret: String): String =
+        params.filterKeys { it != "format" && it != "callback" && it != "api_sig" }
+            .toSortedMap()
+            .entries
+            .joinToString("") { it.key + it.value } + secret
+
+    fun apiSignature(params: Map<String, String>, secret: String): String =
+        md5Hex(signedParams(params, secret))
 
     private fun postSigned(context: Context, params: Map<String, String>): JSONObject? {
         val apiKey = lastFmApiKey(context)
         val secret = lastFmSecret(context)
         val withSig = params.toMutableMap()
         withSig["api_key"] = apiKey
-        withSig["api_sig"] = md5Hex(signedParams(withSig, secret))
+        withSig["api_sig"] = apiSignature(withSig, secret)
         val postData = withSig.entries.joinToString("&") {
             URLEncoder.encode(it.key, "UTF-8") + "=" + URLEncoder.encode(it.value, "UTF-8")
         }
+        var connection: HttpURLConnection? = null
         return try {
-            val connection = URL(LF_API).openConnection() as HttpURLConnection
+            connection = URL(LF_API).openConnection() as HttpURLConnection
             connection.requestMethod = "POST"
             connection.doOutput = true
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
+            connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
             connection.outputStream.use { it.write(postData.toByteArray(Charsets.UTF_8)) }
-            val response = connection.inputStream.bufferedReader().readText()
-            connection.disconnect()
-            JSONObject(response)
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (response.isBlank()) {
+                Log.w(TAG, "Last.fm POST returned HTTP $code with no body")
+                null
+            } else {
+                JSONObject(response)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Last.fm POST failed: ${e.message}")
             null
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -266,24 +347,26 @@ object ScrobbleManager {
         return true
     }
 
-    private fun submitLastFm(context: Context, meta: ScrobbleMeta) {
+    private fun sendLastFm(context: Context, meta: ScrobbleMeta, timestampSec: Long): Boolean {
         val sessionKey = lastFmSessionKey(context)
-        if (sessionKey.isBlank() || meta.title.isBlank() || meta.artist.isBlank()) return
+        if (sessionKey.isBlank() || meta.title.isBlank() || meta.artist.isBlank()) return false
         val params = mutableMapOf(
             "method" to "track.scrobble",
             "sk" to sessionKey,
             "artist" to meta.artist,
             "track" to meta.title,
-            "timestamp" to (System.currentTimeMillis() / 1000L).toString(),
+            "timestamp" to timestampSec.toString(),
             "format" to "json",
         )
         if (meta.album.isNotBlank()) params["album"] = meta.album
         if (meta.durationMs > 0) params["duration"] = (meta.durationMs / 1000L).toString()
         val response = postSigned(context, params)
-        if (response != null && response.optInt("scrobbles", -1) < 0) {
-            Log.w(TAG, "Last.fm scrobble issue: ${response.optString("message")}")
-        } else if (response != null) {
+        val accepted = response != null && response.optInt("error", 0) == 0 && response.has("scrobbles")
+        if (!accepted) {
+            Log.w(TAG, "Last.fm scrobble issue: ${response?.optString("message")}")
+        } else {
             Log.d(TAG, "Last.fm scrobble ok: ${meta.title}")
         }
+        return accepted
     }
 }

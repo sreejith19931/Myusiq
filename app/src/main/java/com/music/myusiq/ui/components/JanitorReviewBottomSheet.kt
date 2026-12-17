@@ -313,9 +313,9 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                                 val matchedCount = candidateItems.count { it.proposedEdit.matchConfidence > 0 }
                                 val unmatchedCount = candidateItems.size - matchedCount
                                 tvSub.text = when {
-                                    matchedCount > 0 && unmatchedCount > 0 -> "Found $matchedCount automatic fixes and $unmatchedCount tracks requiring manual search."
-                                    matchedCount > 0 -> "Found $matchedCount suggested fixes. Choose which tracks to update."
-                                    else -> "Found ${candidateItems.size} tracks needing metadata/artwork."
+                                    matchedCount > 0 && unmatchedCount > 0 -> getString(R.string.janitor_found_mixed, matchedCount, unmatchedCount)
+                                    matchedCount > 0 -> getString(R.string.janitor_found_auto, matchedCount)
+                                    else -> getString(R.string.janitor_found_needing_fix, candidateItems.size)
                                 }
 
                                 layoutProgress.isVisible = false
@@ -348,9 +348,9 @@ class JanitorReviewBottomSheet : BottomSheetDialogFragment() {
                                     tvNoMatches.text = if (chipGroupFilter.checkedChipId == R.id.chipFilterMissingArt ||
                                         chipGroupFilter.checkedChipId == R.id.chipFilterUnknownArtist ||
                                         chipGroupFilter.checkedChipId == R.id.chipFilterMessy) {
-                                        "No tracks match this filter."
+                                        getString(R.string.janitor_no_tracks_match_filter)
                                     } else {
-                                        "No updates or matches found."
+                                        getString(R.string.janitor_no_updates)
                                     }
                                     tvNoMatches.isVisible = filtered.isEmpty()
                                     updateApplyButtonText()
@@ -480,7 +480,11 @@ class JanitorReviewAdapter(
         holder.tvFoundTitle.text = item.proposedEdit.title
         holder.tvFoundArtist.text = item.proposedEdit.artist
         holder.tvFoundAlbum.text = item.proposedEdit.album
-        val matchLabel = if (item.proposedEdit.matchConfidence > 0) "${item.proposedEdit.matchConfidence}% match" else "No online match • Tap to Search"
+        val matchLabel = if (item.proposedEdit.matchConfidence > 0) {
+            context.getString(R.string.cloud_match_percent, item.proposedEdit.matchConfidence)
+        } else {
+            context.getString(R.string.janitor_no_online_match)
+        }
         // A genre that came from the online match only is marked, so the user
         // knows to check it before applying.
         val guessedLabel = if (item.genreGuessed) context.getString(R.string.janitor_genre_guessed) else ""
@@ -679,7 +683,7 @@ class JanitorReviewAdapter(
 
         btnSearch.setOnClickListener { doSearch() }
 
-        dialog = MaterialAlertDialogBuilder(context)
+        dialog =         MaterialAlertDialogBuilder(context)
             .setView(dialogView)
             .setNegativeButton(R.string.cancel, null)
             .create()

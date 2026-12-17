@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 400 dp and wider: the full 48 dp row fits. -->
+    <dimen name="player_transport_button">48dp</dimen>
+    <dimen name="player_transport_icon">22dp</dimen>
+    <dimen name="player_transport_seek_icon">22dp</dimen>
+    <dimen name="player_play_button">88dp</dimen>
+    <dimen name="player_play_container">96dp</dimen>
+    <dimen name="player_play_icon">44dp</dimen>
+</resources>

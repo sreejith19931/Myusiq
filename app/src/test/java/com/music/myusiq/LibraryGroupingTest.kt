@@ -175,4 +175,49 @@ class LibraryGroupingTest {
         assertEquals(listOf(15L, 16L), unknown.songs.map { it.id })
         assertFalse(groups.any { it.label == "0" })
     }
+
+    private fun richSong(
+        id: Long,
+        title: String,
+        album: String,
+        albumArtist: String = "",
+        disc: Int = 0,
+        track: Int = 0,
+    ) = song(id, title, album = album).copy(
+        albumArtist = albumArtist,
+        discNumber = disc,
+        trackNumber = track,
+    )
+
+    @Test
+    fun `album grouping keeps two album artists apart and shows only the album name`() {
+        val list = listOf(
+            richSong(1, "One", "Shared"),
+            richSong(2, "Two", "Shared", albumArtist = "Band A"),
+            richSong(3, "Three", "Shared", albumArtist = "Band B"),
+        )
+        val groups = LibraryGrouping.group(list, TrackGrouping.ALBUM)
+        assertEquals(listOf("Shared", "Shared", "Shared"), groups.map { it.label })
+        assertEquals(3, groups.size)
+        assertEquals(listOf(1L), groups.first { g -> g.songs.any { it.id == 1L } }.songs.map { it.id })
+        assertEquals(listOf(2L), groups.first { g -> g.songs.any { it.id == 2L } }.songs.map { it.id })
+        assertEquals(listOf(3L), groups.first { g -> g.songs.any { it.id == 3L } }.songs.map { it.id })
+        assertEquals(listOf(2L, 3L), LibraryGrouping.group(list, TrackGrouping.ALBUM)
+            .filter { it.songs.size == 1 && it.songs.first().id != 1L }
+            .map { it.songs.first().id })
+    }
+
+    @Test
+    fun `album tracks follow disc and track numbers then title`() {
+        val list = listOf(
+            richSong(1, "Zed", "Album", "AA", disc = 2, track = 1),
+            richSong(2, "Alpha", "Album", "AA", disc = 1, track = 2),
+            richSong(3, "Beta", "Album", "AA", disc = 1, track = 1),
+            richSong(4, "No Number", "Album", "AA"),
+        )
+        val group = LibraryGrouping.group(list, TrackGrouping.ALBUM).single()
+        assertEquals(listOf(3L, 2L, 1L, 4L), group.songs.map { it.id })
+        val down = LibraryGrouping.group(list, TrackGrouping.ALBUM, descending = true).single()
+        assertEquals(listOf(4L, 1L, 2L, 3L), down.songs.map { it.id })
+    }
 }

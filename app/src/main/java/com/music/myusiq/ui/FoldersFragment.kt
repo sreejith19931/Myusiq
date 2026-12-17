@@ -29,11 +29,11 @@ import com.music.myusiq.utils.*
 
 class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
     override fun onBackPressed(): Boolean {
-        if (searchView?.isShowing == true || !searchBar?.text.isNullOrEmpty() || !searchView?.editText?.text.isNullOrEmpty() || viewModel.lastSearchQuery.isNotBlank()) {
+        if (searchView?.isShowing == true || !searchBar?.text.isNullOrEmpty() || !searchView?.editText?.text.isNullOrEmpty()) {
             searchView?.hide()
             searchBar?.setText("")
             searchView?.setText("")
-            viewModel.applyFilterAndSearch("")
+            applyFolderFilter("")
             return true
         }
         return false
@@ -52,6 +52,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
     private var tvFoldersEmptyText: TextView? = null
     private var btnFoldersEmptyAction: View? = null
     private var isFolderGridView = false
+    private var folderSearchQuery = ""
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -70,6 +71,10 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
         tvFoldersEmptyText = view.findViewById(R.id.tvFoldersEmptyText)
         btnFoldersEmptyAction = view.findViewById(R.id.btnFoldersEmptyAction)
         btnFoldersEmptyAction?.setOnClickListener { viewModel.forceScanMediaLibrary() }
+        // A search typed on another tab must not filter the folders page.
+        if (viewModel.lastSearchQuery.isNotBlank()) {
+            viewModel.applyFilterAndSearch("")
+        }
 
         context?.let { ctx ->
             PageGuideManager.showGuideIfNeeded(
@@ -150,7 +155,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
             if (menuItem.itemId == R.id.action_clear) {
                 searchBar?.setText("")
                 searchView?.setText("")
-                viewModel.applyFilterAndSearch("")
+                applyFolderFilter("")
             }
             true
         }
@@ -167,6 +172,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
                         val count = items.size
                         tvHeaderSubtitle.text = resources.getQuantityString(R.plurals.number_of_folders, count, count)
                         updateEmptyState(items.isEmpty(), viewModel.isLibraryLoading.value)
+                        if (folderSearchQuery.isNotBlank()) applyFolderFilter(folderSearchQuery)
                     }
                 }
 
@@ -213,6 +219,14 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
         rvFolders?.invalidateItemDecorations()
     }
     private fun navigateToFolderDetails(folder: FolderItem) {
+        // Clear the old query before the folder's Tracks view opens.
+        searchBar?.setText("")
+        searchView?.setText("")
+        searchView?.hide()
+        applyFolderFilter("")
+        if (viewModel.lastSearchQuery.isNotBlank()) {
+            viewModel.applyFilterAndSearch("")
+        }
         val fragment = TracksFragment().apply {
             arguments = Bundle().apply {
                 putString("folder_path", folder.absolutePath)
@@ -227,22 +241,30 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
             .commit()
     }
 
+    /** Local folder-name filtering only. It never changes the shared track query. */
+    private fun applyFolderFilter(query: String) {
+        folderSearchQuery = query
+        if (query.isBlank()) {
+            searchFolderAdapter.submitList(emptyList())
+            layoutSearchEmptyState?.visibility = View.GONE
+            return
+        }
+        val filtered = viewModel.uiFolderItems.value.filter {
+            it.folderName.contains(query, ignoreCase = true) ||
+                it.absolutePath.contains(query, ignoreCase = true)
+        }
+        searchFolderAdapter.submitList(filtered)
+        layoutSearchEmptyState?.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+    }
+
     private fun setupSearch() {
         searchView?.editText?.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 val query = s.toString()
-                viewModel.applyFilterAndSearch(query)
-                if (query.isEmpty()) {
-                    searchBar?.setText("")
-                    searchFolderAdapter.submitList(emptyList())
-                    layoutSearchEmptyState?.visibility = View.GONE
-                    return
-                }
-                val filtered = viewModel.uiFolderItems.value.filter { it.folderName.contains(query, ignoreCase = true) }
-                searchFolderAdapter.submitList(filtered)
-                layoutSearchEmptyState?.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+                if (query.isEmpty()) searchBar?.setText("")
+                applyFolderFilter(query)
             }
 
             override fun afterTextChanged(s: Editable?) {}

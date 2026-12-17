@@ -35,5 +35,26 @@ class BuildRouteTest {
         assertTrue(ci.contains("softprops/action-gh-release") || ci.contains("gh release"))
     }
 
+    @Test
+    fun `the release version and target SDKs are set`() {
+        val props = file("gradle.properties").readText()
+        assertTrue(props.contains("MYUSIQ_VERSION_NAME=2.0.3"))
+        assertTrue(props.contains("MYUSIQ_VERSION_CODE=12003"))
+        val appGradle = file("app/build.gradle.kts").readText()
+        assertTrue(
+            "the phone app must target API 36 or newer",
+            Regex("targetSdk = (3[6-9]|[4-9][0-9])").containsMatchIn(appGradle),
+        )
+        assertTrue("minify must stay on for release", appGradle.contains("isMinifyEnabled = true"))
+        assertTrue("resource shrinking must stay on for release", appGradle.contains("isShrinkResources = true"))
+        val wearGradle = file("wear/build.gradle.kts").readText()
+        assertTrue(
+            "the watch app must target API 35 or newer",
+            Regex("targetSdk = (3[5-9]|[4-9][0-9])").containsMatchIn(wearGradle),
+        )
+        assertTrue("wear minify must stay on for release", wearGradle.contains("isMinifyEnabled = true"))
+        assertTrue("wear resource shrinking must stay on for release", wearGradle.contains("isShrinkResources = true"))
+    }
+
     private fun file(path: String) = if (File(path).exists()) File(path) else File("../$path")
 }

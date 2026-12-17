@@ -37,6 +37,8 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
     private lateinit var btnShareLrc: MaterialButton
 
     private var currentLineIndex = 0
+    private var editingSongPath: String? = null
+    private var editingSongTitle: String? = null
 
     /** SAF import: reads a .lrc/.txt file the user picks, no storage permission. */
     private val importLrcLauncher =
@@ -140,7 +142,9 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
 
         btnSaveLrc.setOnClickListener {
             val content = etLyricsText.text?.toString() ?: ""
-            val songPath = viewModel.currentPlayingSong.value?.path ?: ""
+            // Always save to the song this editor was opened for, even if
+            // playback moved to another track while the sheet was open.
+            val songPath = editingSongPath ?: viewModel.currentPlayingSong.value?.path ?: ""
             if (content.isNotBlank() && songPath.isNotBlank()) {
                 btnSaveLrc.isEnabled = false
                 viewLifecycleOwner.lifecycleScope.launch {
@@ -152,7 +156,13 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
                         saveMessage(outcome),
                         if (outcome.fullySaved) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
                     ).show()
-                    if (outcome.anySaved) dismiss()
+                    if (outcome.anySaved) {
+                        parentFragmentManager.setFragmentResult(
+                            RESULT_LYRICS_SAVED,
+                            Bundle().apply { putString(ARG_SONG_PATH, songPath) },
+                        )
+                        dismiss()
+                    }
                 }
             } else {
                 Toast.makeText(requireContext(), R.string.lyric_editor_empty, Toast.LENGTH_SHORT).show()
@@ -249,8 +259,10 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.currentPlayingSong.collectLatest { song ->
-                        if (song != null) {
-                            tvSongTitle.text = "${song.title} - ${song.artist}"
+                        if (song != null && editingSongPath == null) {
+                            editingSongPath = song.path
+                            editingSongTitle = "${song.title} - ${song.artist}"
+                            tvSongTitle.text = editingSongTitle
                             val existingLyrics = viewModel.getLyricsForSong(song.path)
                             if (!existingLyrics.isNullOrBlank() && etLyricsText.text.isNullOrBlank()) {
                                 etLyricsText.setText(existingLyrics)
@@ -265,6 +277,8 @@ class LyricEditorBottomSheet : BottomSheetDialogFragment() {
 
     companion object {
         const val TAG = "LyricEditorBottomSheet"
+        const val RESULT_LYRICS_SAVED = "lyrics_saved"
+        const val ARG_SONG_PATH = "song_path"
         fun newInstance() = LyricEditorBottomSheet()
     }
 }

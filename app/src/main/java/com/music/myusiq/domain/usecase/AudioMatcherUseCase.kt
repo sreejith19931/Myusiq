@@ -54,24 +54,7 @@ class AudioMatcherUseCase(private val context: Context) {
                     best.suggestedAlbum.isNotBlank()
                 if (!isComplete || best.confidenceScore < 0.9f) return@withContext false
 
-                // 4. Snapshot the original tags so the user can revert
-                try {
-                    MetadataBackupUtils.logTrackEdit(
-                        context,
-                        song,
-                        com.music.myusiq.ui.viewmodels.PendingTrackEdit(
-                            songId = song.id,
-                            title = song.title,
-                            artist = song.artist,
-                            album = song.album,
-                            year = song.year ?: "",
-                            genre = song.genre,
-                            artworkUri = null,
-                            path = song.path
-                        )
-                    )
-                } catch (_: Exception) {}
-
+                // 4. Snapshot state; history is written only after tags save.
                 // 5. Write tags
                 val uri = Uri.fromFile(file)
                 val tagResult = FileTagEditor.updateFileTags(
@@ -91,6 +74,22 @@ class AudioMatcherUseCase(private val context: Context) {
                     return@withContext false
                 }
                 val newPath = tagResult.filePath
+                try {
+                    MetadataBackupUtils.logTrackEdit(
+                        context,
+                        song,
+                        com.music.myusiq.ui.viewmodels.PendingTrackEdit(
+                            songId = song.id,
+                            title = best.suggestedTitle,
+                            artist = best.suggestedArtist,
+                            album = best.suggestedAlbum,
+                            year = best.suggestedYear ?: song.year ?: "",
+                            genre = best.suggestedGenre ?: song.genre,
+                            artworkUri = null,
+                            path = newPath.ifBlank { song.path }
+                        )
+                    )
+                } catch (_: Exception) {}
 
                 // 6. Persist override so the library reflects the fix
                 val db = DatabaseProvider.getDatabase(context)

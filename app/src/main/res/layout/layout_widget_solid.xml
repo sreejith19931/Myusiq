@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The compact solid mini player (3×1): the same row rule as the glass one. -->
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/widgetRoot"
@@ -10,8 +11,8 @@
     <ImageView
         android:id="@+id/widgetAlbumArt"
         android:contentDescription="@string/widget_album_art"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
         android:layout_centerVertical="true"
         android:scaleType="centerCrop"
         android:src="@drawable/ic_music_note_2" />
@@ -21,15 +22,15 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_toEndOf="@id/widgetAlbumArt"
-        android:layout_toStartOf="@+id/widgetControls"
+        android:layout_toStartOf="@id/widgetControls"
         android:layout_centerVertical="true"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="8dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="6dp"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/widgetTitle"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/unknown_title"
             android:textColor="@color/widget_solid_text_primary"
@@ -38,6 +39,7 @@
             android:fontFamily="@font/syne"
             android:ellipsize="end"
             android:maxLines="1"
+            android:singleLine="true"
             android:shadowColor="#4D000000"
             android:shadowDx="1"
             android:shadowDy="1"
@@ -45,7 +47,7 @@
 
         <TextView
             android:id="@+id/widgetArtist"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/unknown_artist"
             android:textColor="@color/widget_solid_text_secondary"
@@ -53,6 +55,7 @@
             android:fontFamily="@font/space_grotesk"
             android:ellipsize="end"
             android:maxLines="1"
+            android:singleLine="true"
             android:shadowColor="#4D000000"
             android:shadowDx="1"
             android:shadowDy="1"
@@ -62,53 +65,45 @@
     <LinearLayout
         android:id="@+id/widgetControls"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_height="48dp"
         android:layout_alignParentEnd="true"
         android:layout_centerVertical="true"
         android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <ImageButton
-            android:id="@+id/widgetBtnShuffle"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:background="@drawable/bg_widget_button_control"
-            android:src="@drawable/ic_shuffle"
-            android:contentDescription="@string/shuffle_all"
-            android:scaleType="centerInside"
-            android:padding="6dp" />
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
 
         <ImageButton
             android:id="@+id/widgetBtnPrev"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="@drawable/bg_widget_button_control"
             android:src="@drawable/ic_prev"
             android:contentDescription="@string/prev"
             android:scaleType="centerInside"
-            android:padding="6dp" />
+            android:padding="8dp" />
 
         <ImageButton
             android:id="@+id/widgetBtnPlayPause"
             android:layout_width="48dp"
             android:layout_height="48dp"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="4dp"
             android:background="@drawable/bg_widget_button_play"
             android:src="@drawable/ic_play"
-            android:contentDescription="@string/play_music"
+            android:contentDescription="@string/widget_play_or_pause"
             android:scaleType="centerInside"
             android:padding="10dp" />
 
         <ImageButton
             android:id="@+id/widgetBtnNext"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
             android:background="@drawable/bg_widget_button_control"
             android:src="@drawable/ic_next"
             android:contentDescription="@string/next"
             android:scaleType="centerInside"
-            android:padding="6dp" />
+            android:padding="8dp" />
     </LinearLayout>
 
     <ProgressBar
@@ -118,7 +113,7 @@
         android:layout_height="2.5dp"
         android:layout_alignParentBottom="true"
         android:layout_marginBottom="2dp"
-        android:layout_marginStart="64dp"
+        android:layout_marginStart="54dp"
         android:layout_marginEnd="8dp"
         android:progress="30"
         android:progressDrawable="@drawable/widget_progress_drawable_solid" />

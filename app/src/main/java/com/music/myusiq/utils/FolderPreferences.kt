@@ -119,6 +119,25 @@ class FolderPreferences(context: Context) {
         invalidateScanCache()
     }
 
+    /**
+     * Removes every folder restriction so the next scan covers all device
+     * music: whitelist mode and its URIs, the blacklist, the scan-all snapshot
+     * and the smart exclusions. Clearing only the allowed URIs left the scanner
+     * in whitelist mode with an empty list, so the rescan found no songs.
+     */
+    fun resetFolderRestrictions() {
+        prefs.edit {
+            remove(KEY_ALLOWED_URIS)
+            remove(KEY_BLACKLISTED_PATHS)
+            remove(KEY_SCAN_MODE)
+            remove(KEY_SCANALL_COMMITTED)
+            remove(KEY_EXCLUDE_VOICE_NOTES)
+            remove(KEY_EXCLUDE_MESSAGING)
+            remove(KEY_EXCLUDE_RINGTONES)
+        }
+        invalidateScanCache()
+    }
+
     fun getBlacklistedFolderPaths(): Set<String> {
         return prefs.getStringSet(KEY_BLACKLISTED_PATHS, emptySet()) ?: emptySet()
     }

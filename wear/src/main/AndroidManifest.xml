@@ -3,7 +3,6 @@
 
     <uses-feature android:name="android.hardware.type.watch" />
 
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <!-- REQUEST_INSTALL_PACKAGES is not here: the watch installs the APK the
          phone sends it, and only the builds that ship carry the permission

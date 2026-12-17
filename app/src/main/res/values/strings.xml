@@ -422,12 +422,8 @@
     <string name="scrobble_lf_needs_keys">Enter your API key and shared secret first</string>
     <string name="scrobble_lf_login_fail">Login did not complete — approve the request in the browser and try again</string>
     <string name="replaygain_desc">Automatically balance track loudness using ID3/FLAC ReplayGain tags</string>
-    <string name="glassmorphism_player">Glassmorphism Player Controls</string>
-    <string name="glassmorphism_player_desc">Frosted translucent playback control deck</string>
     <string name="lyric_focus_blur">Lyrics Depth Focus Blur</string>
     <string name="lyric_focus_blur_desc">Blur inactive lyric lines and highlight active line</string>
-    <string name="autoplay_song_radio">Autoplay Song Radio</string>
-    <string name="autoplay_song_radio_desc">Automatically queue matching songs when reaching the end of queue</string>
     <string name="player_guide">Player Controls Guide</string>
     <string name="player_guide_desc">View gestures and interactive controls guide</string>
     <string name="player_guide_title">Myusiq Player Guide</string>
@@ -508,7 +504,7 @@
     <string name="setup_desc_allowed_directories">Only audio tracks inside the selected custom directories below will be added to your library.</string>
     <string name="setup_no_custom_directories">No custom directories added yet. Tap below to choose a folder.</string>
     <string name="setup_scan_all_audio">Scan All Audio</string>
-    <string name="setup_scanning_audio">Scanning audio files...</string>
+    <string name="setup_scanning_audio">Scanning audio files…</string>
     <string name="setup_whitelist_only">Whitelist Only</string>
 
     <!-- Metadata history -->
@@ -617,14 +613,14 @@
     <string name="set_mood_title">Set mood</string>
     <string name="share_poster">Share Poster</string>
     <string name="show_all_tracks">Show all %1$d tracks</string>
-    <string name="sort_albums_header">SORT ALBUMS BY</string>
+    <string name="sort_albums_header">Sort albums by</string>
     <string name="sort_alphabetical">Alphabetical</string>
     <string name="sort_ascending">Ascending</string>
     <string name="sort_by_album">By Album</string>
     <string name="sort_by_artist">By Artist</string>
     <string name="sort_descending">Descending</string>
     <string name="sort_file_size">File Size</string>
-    <string name="sort_header">SORT BY</string>
+    <string name="sort_header">Sort by</string>
     <string name="sort_recently_played">Recently Played</string>
     <string name="sort_track_count">Number of Tracks</string>
     <string name="stop">Stop</string>
@@ -680,7 +676,7 @@
     </string-array>
 
     <!-- Grouped list on the Tracks page: one header per section, with a count. -->
-    <string name="sort_songs">Songs</string>
+    <string name="sort_songs">Tracks</string>
     <string name="sort_year">Year</string>
     <string name="track_group_unknown">Unknown</string>
     <string name="track_group_unknown_artist">Unknown artist</string>
@@ -768,4 +764,98 @@
     <!-- Undo after a playlist delete -->
     <string name="playlist_deleted_named">Deleted %1$s</string>
     <string name="undo">Undo</string>
+
+    <!-- Player page: no-art tile and the cover-colour rule -->
+    <string name="unknown_album">Unknown Album</string>
+    <string name="no_artwork">No album art</string>
+    <string name="player_guide_cover_colour">Cover colour</string>
+    <string name="player_guide_cover_colour_desc">The player takes its colours from the cover. If the cover has no colour, the player uses your theme colour.</string>
+
+    <!-- Playback messages: skipped tracks, end of queue, sleep timer -->
+    <string name="playback_status_channel">Playback messages</string>
+    <string name="playback_status_channel_desc">Short messages about skipped tracks, the end of the queue and the sleep timer.</string>
+    <string name="playback_message_skipped_title">Skipped a track</string>
+    <string name="playback_message_skipped">%1$s. Playing the next track.</string>
+    <string name="playback_message_stopped_title">Playback stopped</string>
+    <string name="playback_message_three_failed">Three tracks in a row could not play. Playback stopped.</string>
+    <string name="playback_message_finished_title">Playback finished</string>
+    <string name="playback_message_finished">The queue has ended.</string>
+    <string name="sleep_timer_finished">The sleep timer ended. Playback is paused.</string>
+
+    <!-- Backup password, job notification and phases -->
+    <string name="backup_password_title">Protect this backup</string>
+    <string name="backup_password_message">A password is optional. A protected file cannot be read without it.</string>
+    <string name="backup_password_hint">Password (optional)</string>
+    <string name="backup_password_none">This file is not protected. Anyone who opens it can read your playlists and history.</string>
+    <string name="backup_password_export">Export</string>
+    <string name="backup_password_restore_title">Password needed</string>
+    <string name="backup_password_restore_message">This backup is protected. Enter its password.</string>
+    <string name="restore_clears_sort_data">A restore clears the play counts and the recent-play order used by the popularity and recent sorts.</string>
+    <string name="restore_preview_unreadable">\n\n%1$d folders in this backup cannot be opened on this device. Pick them again in Settings › Library after the restore.</string>
+    <string name="backup_job_channel">Backups</string>
+    <string name="backup_job_channel_desc">Shows a backup or a restore while it runs.</string>
+    <string name="backup_job_export_title">Backing up your data</string>
+    <string name="backup_job_restore_title">Restoring your data</string>
+    <string name="backup_job_progress">%1$d%%</string>
+    <string name="backup_job_export_done">Backup finished</string>
+    <string name="backup_job_restore_done">Restore finished</string>
+    <string name="backup_job_failed_title">The backup job failed</string>
+    <string name="backup_job_cancel">Cancel</string>
+    <string name="backup_phase_collecting">Collecting your data…</string>
+    <string name="backup_phase_copying">Writing the file…</string>
+    <string name="restore_phase_reading">Reading the file…</string>
+    <string name="restore_phase_writing">Writing your data…</string>
+    <string name="playback_audio_title">Playback &amp; Audio</string>
+    <string name="eq_profile_speaker">Device Speaker</string>
+    <string name="eq_profile_wired">Wired Headphones</string>
+    <string name="eq_profile_bluetooth">Bluetooth Audio</string>
+    <string name="eq_export_chooser">Export Equalizer Preset</string>
+    <string name="eq_export_failed">Export failed: %1$s</string>
+    <string name="widget_no_song">No song playing</string>
+    <string name="share_poster_chooser">Share Lyric Poster</string>
+    <string name="janitor_edit_fix_title">Edit Proposed Fix</string>
+    <string name="janitor_all_assigned">All tracks already have artwork and metadata assigned!</string>
+    <string name="janitor_searching_online">Searching online databases for missing artwork &amp; track tags…</string>
+    <string name="lyric_editor_saved">Synced LRC saved!</string>
+    <string name="lyric_editor_path_empty">Song path or lyrics empty</string>
+    <string name="setup_no_custom_dirs">No custom whitelist directories selected.</string>
+    <string name="audio_skip_silence">Skip silence</string>
+    <string name="audio_skip_silence_desc">Jump over quiet parts between songs and within a track</string>
+    <string name="audio_pitch">Pitch</string>
+    <string name="audio_pitch_desc">Raise or lower the pitch without changing the speed</string>
+    <string name="audio_balance">Balance</string>
+    <string name="audio_balance_desc">Move the sound toward the left or right earphone</string>
+    <string name="audio_balance_centre">Centre</string>
+    <string name="audio_balance_left_value">Left %1$d%%</string>
+    <string name="audio_balance_right_value">Right %1$d%%</string>
+    <string name="audio_mono">Mono audio</string>
+    <string name="audio_mono_desc">Play the left and right channels together on both ears</string>
+    <string name="rating">Rating</string>
+    <string name="rating_none">Not rated</string>
+    <string name="rating_value">%1$d / 5</string>
+    <string name="rating_star_desc">Rate %1$d stars</string>
+    <string name="smart_rating_hint">Minimum rating (0-5)</string>
+    <string name="bookmarks">Bookmarks</string>
+    <string name="bookmarks_empty">No bookmarks yet</string>
+    <string name="bookmark_add">Add bookmark</string>
+    <string name="bookmark_label_hint">Label (optional)</string>
+    <string name="bookmark_delete">Delete bookmark</string>
+    <string name="bookmark_added">Bookmark added</string>
+    <string name="bookmark_not_playing">Play this track to add a bookmark at the current position</string>
+    <string name="field_album_artist">Album artist</string>
+    <string name="field_composer">Composer</string>
+    <string name="field_track_number">Track number</string>
+    <string name="field_disc_number">Disc number</string>
+    <string name="field_extra_artists">More artists</string>
+    <string name="field_extra_genres">More genres</string>
+    <string name="hint_extra_artists">More artists (separated by ;)</string>
+    <string name="hint_extra_genres">More genres (separated by ;)</string>
+    <string name="janitor_scan_stopped_updated">Stopped. Updated tracks up to this point.</string>
+    <string name="janitor_online_matches_found">Found online matches for %1$d tracks!</string>
+    <string name="settings_hub_audio_subtitle">Equalizer, crossfade, balance, ReplayGain, scrobbling</string>
+    <string name="settings_hub_appearance_subtitle">Theme, colours, player style, visualizer</string>
+    <string name="settings_hub_lyrics_subtitle">Overlay, single line, focus blur, tap to seek</string>
+    <string name="settings_hub_library_subtitle">Rescan, folder filters, Library Janitor</string>
+    <string name="settings_hub_maintenance_subtitle">Backup, restore, updates, reset</string>
+    <string name="settings_hub_about_subtitle">Version, what\'s new, report a bug</string>
 </resources>

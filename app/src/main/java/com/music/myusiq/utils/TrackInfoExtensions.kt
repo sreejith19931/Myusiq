@@ -24,6 +24,12 @@ data class TrackDetailedInfo(
     val bitrate: String,
     val size: String,
     val path: String,
+    val albumArtist: String = "",
+    val extraArtists: String = "",
+    val extraGenres: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 0,
+    val composer: String = "",
 )
 
 data class AudioQualityInfo(
@@ -88,12 +94,19 @@ fun Song.getAudioQualityInfo(context: Context): AudioQualityInfo {
 suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedInfo {
     val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
     val retriever = MediaMetadataRetriever()
-    var bitrateStr = "Unknown"
-    var durationStr = "Unknown"
-    var mimeType = "Unknown"
-    var fileSizeStr = "Unknown"
-    var year = "Unknown"
-    var genre = "Unknown"
+    // The dialog shows these words when a value is missing. A string resource
+    // keeps them translatable instead of hard-coded English.
+    val unknown = context.getString(com.music.myusiq.R.string.unknown_value)
+    var bitrateStr = unknown
+    var durationStr = unknown
+    var mimeType = ""
+    var fileSizeStr = unknown
+    var year = unknown
+    var genre = unknown
+    var albumArtist = ""
+    var composer = ""
+    var trackNumber = 0
+    var discNumber = 0
 
     try {
         val projection = arrayOf(MediaStore.Audio.Media.SIZE)
@@ -111,7 +124,7 @@ suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedI
     
     try {
         retriever.setDataSource(context, trackUri)
-        mimeType = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE) ?: "audio/unknown"
+        mimeType = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
         val bitrate = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
         bitrate?.let {
             bitrateStr = "${it / 1000} kbps"
@@ -122,15 +135,25 @@ suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedI
             val seconds = (durationMs / 1000) % 60
             durationStr = String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
         }
-        year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR) ?: "Unknown"
-        genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: "Unknown"
+        year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR) ?: unknown
+        genre = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: unknown
+        albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim().orEmpty()
+        composer = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)?.trim().orEmpty()
+        trackNumber = TagValues.parseNumber(
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER),
+        )
+        discNumber = TagValues.parseNumber(
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
+        )
     } catch (e: Exception) {
         e.printStackTrace()
     } finally {
         retriever.release()
     }
     
-    val audioFormat = mimeType.substringAfter("/").uppercase()
+    // No MIME type means no format name to show. The dialog says "Unknown"
+    // through the string resource instead of a hard-coded word.
+    val audioFormat = mimeType.substringAfter("/", "").uppercase().ifBlank { unknown }
     
     // 3. Apply local overrides if present
     val songDao = DatabaseProvider.getDatabase(context).songDao()
@@ -147,6 +170,12 @@ suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedI
         bitrateStr, 
         fileSizeStr, 
         song.path,
+        albumArtist = override?.albumArtist?.takeIf { it.isNotEmpty() } ?: song.albumArtist.ifEmpty { albumArtist },
+        extraArtists = override?.extraArtists?.takeIf { it.isNotEmpty() } ?: song.extraArtists,
+        extraGenres = override?.extraGenres?.takeIf { it.isNotEmpty() } ?: song.extraGenres,
+        trackNumber = override?.trackNumber?.takeIf { it > 0 } ?: song.trackNumber.takeIf { it > 0 } ?: trackNumber,
+        discNumber = override?.discNumber?.takeIf { it > 0 } ?: song.discNumber.takeIf { it > 0 } ?: discNumber,
+        composer = override?.composer?.takeIf { it.isNotEmpty() } ?: song.composer.ifEmpty { composer },
     )
 }
 

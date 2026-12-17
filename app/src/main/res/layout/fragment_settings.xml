@@ -73,8 +73,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:hubIcon="@drawable/ic_equalizer"
-                    app:hubTitle="Playback &amp; Audio"
-                    app:hubSubtitle="Equalizer, Crossfade, ReplayGain, Autoplay" />
+                    app:hubTitle="@string/playback_audio_title"
+                    app:hubSubtitle="@string/settings_hub_audio_subtitle" />
 
                 <View
                 android:id="@+id/divAudioAppearance"
@@ -86,7 +86,7 @@
                     android:layout_height="wrap_content"
                     app:hubIcon="@drawable/ic_palette"
                     app:hubTitle="@string/appearance_title"
-                    app:hubSubtitle="Themes, Colors, Glassmorphism, Visualizers" />
+                    app:hubSubtitle="@string/settings_hub_appearance_subtitle" />
 
                 <View
                 android:id="@+id/divAppearanceLyrics"
@@ -97,8 +97,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:hubIcon="@drawable/ic_edit"
-                    app:hubTitle="Lyrics Settings"
-                    app:hubSubtitle="Overlay, Minimalist, Focus Blur, Tap-to-seek" />
+                    app:hubTitle="@string/lyrics_settings"
+                    app:hubSubtitle="@string/settings_hub_lyrics_subtitle" />
 
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -136,8 +136,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:hubIcon="@drawable/ic_search"
-                    app:hubTitle="Library &amp; Storage"
-                    app:hubSubtitle="Rescan, Filters, Library Janitor" />
+                    app:hubTitle="@string/library_and_storage"
+                    app:hubSubtitle="@string/settings_hub_library_subtitle" />
 
                 <View
                 android:id="@+id/divLibraryMaintenance"
@@ -148,8 +148,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:hubIcon="@drawable/ic_history"
-                    app:hubTitle="Backup &amp; Maintenance"
-                    app:hubSubtitle="Data Export, Restore, Clear Lyrics, Reset"
+                    app:hubTitle="@string/backup_and_maintenance"
+                    app:hubSubtitle="@string/settings_hub_maintenance_subtitle"
                     app:hubIconTint="?attr/colorError" />
 
             </LinearLayout>
@@ -183,8 +183,8 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 app:hubIcon="@drawable/ic_play"
-                app:hubTitle="About Myusiq"
-                app:hubSubtitle="Version info, updates, and changelog" />
+                app:hubTitle="@string/about_myusiq"
+                app:hubSubtitle="@string/settings_hub_about_subtitle" />
 
         </com.google.android.material.card.MaterialCardView>
 

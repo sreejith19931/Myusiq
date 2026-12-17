@@ -49,15 +49,31 @@ object M3UUtils {
                 line.startsWith("#PLAYLIST:") -> name = line.removePrefix("#PLAYLIST:").trim()
                 line.startsWith("#") -> {} // #EXTM3U / #EXTINF and friends
                 else -> {
-                    // tolerate file:// URIs
+                    // Tolerate file:// URIs, including percent-encoded local
+                    // paths with spaces. Decode without turning literal '+' into
+                    // a space.
                     val path = if (line.startsWith("file://")) {
-                        try { java.net.URI(line).path } catch (_: Exception) { line.removePrefix("file://") }
+                        decodeFileUri(line)
                     } else line
                     if (path.isNotBlank()) paths.add(path)
                 }
             }
         }
         return ParsedM3U(name, paths)
+    }
+
+    private fun decodeFileUri(line: String): String {
+        val rawPath = try {
+            val uri = java.net.URI(line)
+            uri.rawPath ?: uri.path ?: line.removePrefix("file://")
+        } catch (_: Exception) {
+            line.removePrefix("file://").substringBefore('?').substringBefore('#')
+        }
+        return try {
+            java.net.URLDecoder.decode(rawPath.replace("+", "%2B"), Charsets.UTF_8.name())
+        } catch (_: Exception) {
+            rawPath
+        }
     }
 
     fun parseFile(file: File): ParsedM3U? =

@@ -22,7 +22,9 @@ import kotlin.math.sin
  * live; this instance just follows the store's config version.
  */
 @OptIn(UnstableApi::class)
-class ParametricEqProcessor : AudioProcessor {
+class ParametricEqProcessor(
+    private val configProvider: () -> ParametricEqStore.Snapshot = { ParametricEqStore.snapshot() },
+) : AudioProcessor {
 
     private var inputEnded = false
     private var buffer = ByteBuffer.allocateDirect(0).order(java.nio.ByteOrder.nativeOrder())
@@ -55,7 +57,10 @@ class ParametricEqProcessor : AudioProcessor {
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = ParametricEqStore.enabled && ParametricEqStore.bands.isNotEmpty()
+    override fun isActive(): Boolean {
+        val config = configProvider()
+        return config.enabled && config.bands.isNotEmpty()
+    }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!isActive()) {
@@ -69,7 +74,8 @@ class ParametricEqProcessor : AudioProcessor {
         val sampleCount = inputBuffer.remaining() / pendingFormat.bytesPerFrame
         if (sampleCount == 0) return
 
-        ensureCoefficients(pendingFormat.sampleRate)
+        val config = configProvider()
+        ensureCoefficients(pendingFormat.sampleRate, config)
         ensureChannelStates(pendingFormat.channelCount)
 
         buffer = ensureCapacity(inputBuffer.remaining())
@@ -93,7 +99,7 @@ class ParametricEqProcessor : AudioProcessor {
                     buffer.putFloat((x * preampGain).toFloat())
                 }
             }
-            inputBuffer.position(start + frames * channels * frameBytes)
+            inputBuffer.position(start + frames * frameBytes)
         } else {
             val shortBuf = inputBuffer.asShortBuffer()
             val frames = shortBuf.remaining() / channels
@@ -109,7 +115,7 @@ class ParametricEqProcessor : AudioProcessor {
                     buffer.putShort(clamped.toInt().toShort())
                 }
             }
-            inputBuffer.position(start + frames * channels * frameBytes)
+            inputBuffer.position(start + frames * frameBytes)
         }
 
         buffer.flip()
@@ -132,14 +138,15 @@ class ParametricEqProcessor : AudioProcessor {
         return y0
     }
 
-    private fun ensureCoefficients(sampleRate: Int) {
-        val version = ParametricEqStore.configVersion
+    private fun ensureCoefficients(sampleRate: Int, config: ParametricEqStore.Snapshot) {
+        val version = config.version
         if (version == coeffVersionSeen && bandB0.isNotEmpty()) {
-            if (preampGain != preampGainFromStore()) recomputePreamp()
+            val target = preampGainFor(config.preampDb)
+            if (preampGain != target) preampGain = target
             return
         }
         coeffVersionSeen = version
-        val bands = ParametricEqStore.bands
+        val bands = config.bands
         val n = bands.size
         bandB0 = DoubleArray(n); bandB1 = DoubleArray(n); bandB2 = DoubleArray(n)
         bandA1 = DoubleArray(n); bandA2 = DoubleArray(n)
@@ -159,17 +166,11 @@ class ParametricEqProcessor : AudioProcessor {
         }
         // Reset filter state so stale history doesn't ring
         channelStates = emptyArray()
-        recomputePreamp()
+        preampGain = preampGainFor(config.preampDb)
     }
 
-    private fun preampGainFromStore(): Double {
-        val db = ParametricEqStore.preampDb
-        return if (db == 0.0) 1.0 else 10.0.pow(db / 20.0)
-    }
-
-    private fun recomputePreamp() {
-        preampGain = preampGainFromStore()
-    }
+    private fun preampGainFor(db: Double): Double =
+        if (db == 0.0) 1.0 else 10.0.pow(db / 20.0)
 
     private fun ensureCapacity(bytes: Int): ByteBuffer {
         return if (buffer.capacity() >= bytes) (buffer.clear() as ByteBuffer)

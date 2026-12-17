@@ -34,8 +34,8 @@
                 android:layout_height="wrap_content"
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_equalizer"
-                app:hubTitle="Playback &amp; Audio"
-                app:hubSubtitle="Equalizer, Crossfade, Gapless" />
+                app:hubTitle="@string/playback_audio_title"
+                app:hubSubtitle="@string/settings_hub_audio_subtitle" />
 
             <com.music.myusiq.ui.components.SettingsHubItem
                 android:id="@+id/hubAppearance"
@@ -44,7 +44,7 @@
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_palette"
                 app:hubTitle="@string/appearance_title"
-                app:hubSubtitle="Themes, Colors, Visualizers" />
+                app:hubSubtitle="@string/settings_hub_appearance_subtitle" />
 
             <com.music.myusiq.ui.components.SettingsHubItem
                 android:id="@+id/hubLyrics"
@@ -52,8 +52,8 @@
                 android:layout_height="wrap_content"
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_edit"
-                app:hubTitle="Lyrics Settings"
-                app:hubSubtitle="Overlay, Minimalist mode" />
+                app:hubTitle="@string/lyrics_settings"
+                app:hubSubtitle="@string/settings_hub_lyrics_subtitle" />
 
             <com.music.myusiq.ui.components.SettingsHubItem
                 android:id="@+id/hubLibrary"
@@ -61,8 +61,8 @@
                 android:layout_height="wrap_content"
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_search"
-                app:hubTitle="Library &amp; Storage"
-                app:hubSubtitle="Rescan, Filters, Folder management" />
+                app:hubTitle="@string/library_and_storage"
+                app:hubSubtitle="@string/settings_hub_library_subtitle" />
 
             <com.music.myusiq.ui.components.SettingsHubItem
                 android:id="@+id/hubMaintenance"
@@ -70,8 +70,8 @@
                 android:layout_height="wrap_content"
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_history"
-                app:hubTitle="Backup &amp; Maintenance"
-                app:hubSubtitle="Data Export, Restore, Reset"
+                app:hubTitle="@string/backup_and_maintenance"
+                app:hubSubtitle="@string/settings_hub_maintenance_subtitle"
                 app:hubIconTint="?attr/colorError" />
 
             <com.music.myusiq.ui.components.SettingsHubItem
@@ -80,8 +80,17 @@
                 android:layout_height="wrap_content"
                 app:layout_columnWeight="1"
                 app:hubIcon="@drawable/ic_play"
-                app:hubTitle="About Myusiq"
-                app:hubSubtitle="Version info, updates, and more" />
+                app:hubTitle="@string/about_myusiq"
+                app:hubSubtitle="@string/settings_hub_about_subtitle" />
+
+            <com.music.myusiq.ui.components.SettingsHubItem
+                android:id="@+id/hubWhatsNew"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:layout_columnWeight="1"
+                app:hubIcon="@drawable/ic_edit"
+                app:hubTitle="@string/whats_new_settings_title"
+                app:hubSubtitle="@string/whats_new_settings_subtitle" />
 
             <com.music.myusiq.ui.components.SettingsHubItem
                 android:id="@+id/hubReportBug"

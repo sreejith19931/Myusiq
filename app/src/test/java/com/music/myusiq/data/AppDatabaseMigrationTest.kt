@@ -90,6 +90,50 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun testDatabaseMigrations_RatingsSchemaAndDaoRegistered() {
+        val daos = AppDatabase::class.java.declaredMethods.map { it.name }
+        assertEquals(true, daos.contains("trackRatingDao"))
+        val migration = com.music.myusiq.DatabaseProvider.MIGRATION_19_20
+        assertEquals(19, migration.startVersion)
+        assertEquals(20, migration.endVersion)
+        assertEquals(0, CustomSmartPlaylist(name = "Any").minRating)
+        assertEquals(4, TrackRating("/m/a.mp3", 4, 10L).rating)
+    }
+
+    @Test
+    fun testDatabaseMigrations_BookmarksSchemaAndDaoRegistered() {
+        val daos = AppDatabase::class.java.declaredMethods.map { it.name }
+        assertEquals(true, daos.contains("trackBookmarkDao"))
+        val migration = com.music.myusiq.DatabaseProvider.MIGRATION_20_21
+        assertEquals(20, migration.startVersion)
+        assertEquals(21, migration.endVersion)
+        val bookmark = TrackBookmark(path = "/m/a.mp3", positionMs = 5000, label = "Chorus")
+        assertEquals(0L, bookmark.id)
+        assertEquals(80, TrackBookmark.MAX_LABEL_LENGTH)
+    }
+
+    @Test
+    fun testDatabaseMigrations_RichTagsSchemaDefined() {
+        val migration = com.music.myusiq.DatabaseProvider.MIGRATION_21_22
+        assertEquals(21, migration.startVersion)
+        assertEquals(22, migration.endVersion)
+        val song = Song(
+            id = 1, title = "T", artist = "A", path = "/m/a.mp3",
+            duration = 1, albumId = 1, album = "Al",
+        )
+        assertEquals("", song.albumArtist)
+        assertEquals("", song.extraArtists)
+        assertEquals("", song.extraGenres)
+        assertEquals(0, song.trackNumber)
+        assertEquals(0, song.discNumber)
+        assertEquals("", song.composer)
+        val override = SongOverride(path = "/m/a.mp3", title = "T", artist = "A", album = "Al")
+        assertEquals("", override.albumArtist)
+        assertEquals(0, override.discNumber)
+        assertEquals("", override.composer)
+    }
+
+    @Test
     fun testMoodProfileModel_Instantiation() {
         val profile = MoodProfile(
             trackId = "123",

@@ -48,5 +48,8 @@ data class CustomSmartPlaylist(
     val minPlayCount: Int = 0,
     val addedWithinDays: Int = 0,
     val limitCount: Int = 0,
-    val sortMode: String = "random" // random | plays | recent
+    val sortMode: String = "random", // random | plays | recent
+    /** 0 = any rating; 1..5 keeps tracks rated at least this many stars. */
+    @ColumnInfo(defaultValue = "0")
+    val minRating: Int = 0
 )

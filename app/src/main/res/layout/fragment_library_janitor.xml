@@ -129,7 +129,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:text="@string/clean_up_duplicates"
+                        android:text="@string/janitor_find_duplicates"
                         android:visibility="gone"
                         tools:visibility="visible" />
                 </LinearLayout>

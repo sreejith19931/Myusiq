@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.ContentUris
+import android.net.Uri
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.provider.MediaStore
@@ -65,6 +66,8 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
 
     companion object {
         private const val SUGGEST_TRACKS_ID = 11
+        private const val EXPORT_M3U_ID = 12
+        private const val DELETE_PLAYLIST_ID = 13
         private const val TYPE_INSIGHTS = 0
         private const val TYPE_REPLAY = 1
         private const val TYPE_SMART = 2
@@ -88,7 +91,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
             imageView.setImageResource(R.drawable.ic_playlist)
             return
         }
-        val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(
+        val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
             context, songId, song?.path ?: "", song?.album ?: ""
         )
         if (cachedArtFile != null) {
@@ -102,14 +105,26 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                 .into(imageView)
             return
         }
+        // Hash-id folder-walk tracks and SAF tracks do not live in MediaStore
+        // under song.id. Try the real URI/path before the MediaStore fallback.
+        val songPath = song?.path.orEmpty()
         val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
+        val albumArtUri = if (song != null && song.albumId > 0L) {
+            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), song.albumId)
+        } else null
+        val model: Any = when {
+            songPath.startsWith("content://") -> Uri.parse(songPath)
+            songPath.isNotBlank() && File(songPath).exists() -> File(songPath)
+            albumArtUri != null -> albumArtUri
+            else -> trackUri
+        }
         val fileError = Glide.with(context)
             .asBitmap()
             .load(File(song?.path ?: ""))
             .error(R.drawable.ic_playlist)
         Glide.with(context)
             .asBitmap()
-            .load(trackUri)
+            .load(model)
             .placeholder(R.drawable.ic_playlist)
             .error(fileError)
             .into(imageView)
@@ -123,6 +138,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         val etPlays = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etSmartPlays)
         val etDays = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etSmartDays)
         val etLimit = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etSmartLimit)
+        val etRating = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etSmartRating)
         MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.create_smart_playlist)
             .setView(dialogView)
@@ -141,6 +157,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         minPlayCount = etPlays.text?.toString()?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                         addedWithinDays = etDays.text?.toString()?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
                         limitCount = etLimit.text?.toString()?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                        minRating = etRating.text?.toString()?.toIntOrNull()?.coerceIn(0, 5) ?: 0,
                         sortMode = when {
                             dialogView.findViewById<RadioButton>(R.id.rbSmartPlays).isChecked -> "plays"
                             dialogView.findViewById<RadioButton>(R.id.rbSmartRecent).isChecked -> "recent"
@@ -577,20 +594,20 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
 
     private fun showPlaylistOptions(playlist: PlaylistWithTracks, view: View) {
         val popup = PopupMenu(requireContext(), view)
-        popup.menu.add(SUGGEST_TRACKS_ID, Menu.FIRST + 1, Menu.NONE, R.string.mood_suggest_menu)
-        popup.menu.add(SUGGEST_TRACKS_ID, Menu.FIRST + 2, Menu.NONE, R.string.export_m3u)
-        popup.menu.add(R.string.delete)
+        popup.menu.add(Menu.NONE, SUGGEST_TRACKS_ID, Menu.NONE, R.string.mood_suggest_menu)
+        popup.menu.add(Menu.NONE, EXPORT_M3U_ID, Menu.NONE, R.string.export_m3u)
+        popup.menu.add(Menu.NONE, DELETE_PLAYLIST_ID, Menu.NONE, R.string.delete)
         popup.setOnMenuItemClickListener {
             when (it.itemId) {
                 SUGGEST_TRACKS_ID -> {
                     showTrackSuggestions(playlist)
                     true
                 }
-                Menu.FIRST + 2 -> {
+                EXPORT_M3U_ID -> {
                     exportPlaylistM3U(playlist)
                     true
                 }
-                else -> {
+                DELETE_PLAYLIST_ID -> {
                     // Deleting a playlist takes its tracks and their order with
                     // it, so it is confirmed first and can be undone after.
                     MaterialAlertDialogBuilder(requireContext())
@@ -603,6 +620,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         .show()
                     true
                 }
+                else -> false
             }
         }
         popup.show()

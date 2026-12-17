@@ -24,4 +24,10 @@
     <string name="update_file_missing">അപ്ഡേറ്റ് ഫയൽ ഇല്ല</string>
     <string name="update_allow_unknown_sources">സെറ്റിംഗ്സിൽ Myusiq-ന് ആപ്പുകൾ ഇൻസ്റ്റോൾ ചെയ്യാൻ അനുവാദം നൽകുക</string>
     <string name="update_install_error">PackageInstaller തുടങ്ങുന്നതിൽ പിശക്</string>
+
+    <string name="no_track_playing">ട്രാക്ക് പ്ലേ ചെയ്യുന്നില്ല</string>
+    <string name="default_artist">Myusiq</string>
+    <string name="unknown">അജ്ഞാതം</string>
+    <string name="track_number">ട്രാക്ക് %1$d</string>
+    <string name="now_playing">ഇപ്പോൾ പ്ലേ ചെയ്യുന്നു</string>
 </resources>

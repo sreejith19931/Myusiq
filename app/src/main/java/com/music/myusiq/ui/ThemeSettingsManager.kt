@@ -23,7 +23,6 @@ class ThemeSettingsManager(private val context: Context) {
         val USE_LYRIC_OVERLAY_KEY = booleanPreferencesKey("use_lyric_overlay")
         val USE_SINGLE_LINE_LYRICS_KEY = booleanPreferencesKey("use_single_line_lyrics")
         val USE_CUSTOM_FONT_KEY = booleanPreferencesKey("use_custom_font")
-        val USE_GLASSMORPHISM_PLAYER_KEY = booleanPreferencesKey("use_glassmorphism_player")
         val USE_LYRIC_FOCUS_BLUR_KEY = booleanPreferencesKey("use_lyric_focus_blur")
     }
 
@@ -53,10 +52,6 @@ class ThemeSettingsManager(private val context: Context) {
 
     val useCustomFontFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[USE_CUSTOM_FONT_KEY] ?: true
-    }
-
-    val useGlassmorphismPlayerFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[USE_GLASSMORPHISM_PLAYER_KEY] ?: true
     }
 
     val useLyricFocusBlurFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -108,10 +103,6 @@ class ThemeSettingsManager(private val context: Context) {
 
     suspend fun saveUseCustomFont(enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[USE_CUSTOM_FONT_KEY] = enabled }
-    }
-
-    suspend fun saveUseGlassmorphismPlayer(enabled: Boolean) {
-        context.dataStore.edit { prefs -> prefs[USE_GLASSMORPHISM_PLAYER_KEY] = enabled }
     }
 
     suspend fun saveUseLyricFocusBlur(enabled: Boolean) {

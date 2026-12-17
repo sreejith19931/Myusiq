@@ -22,8 +22,11 @@ class MusicRepository(
     private val songHistoryDao: SongHistoryDao,
     private val musicScanner: MusicScanner,
 ) {
-    suspend fun getSongs(filterShortAudio: Boolean): List<Song> = withContext(Dispatchers.Default) {
-        val rawSongs = musicScanner.scanAllSongs()
+    /**
+     * [deep] runs the folder walk as well; only the manual rescan sets it.
+     */
+    suspend fun getSongs(filterShortAudio: Boolean, deep: Boolean = false): List<Song> = withContext(Dispatchers.Default) {
+        val rawSongs = musicScanner.scanAllSongs(deep)
         val blacklistedPaths = musicScanner.getBlacklistedFolderPaths().asSequence().map { PlatformUtils.normalizePath(it).lowercase() }.toSet()
         // Keep the whitelist exactly as the user set it. It used to be replaced
         // with an empty set whenever no scanned song matched, which showed the
@@ -82,14 +85,22 @@ class MusicRepository(
                 // An empty override means the user cleared it, so keep it empty.
                 year = if (override != null) override.year else raw.year,
                 dateAdded = raw.dateAdded,
-                size = raw.size
+                size = raw.size,
+                // Richer tags: an empty/zero override keeps the scanned value.
+                albumArtist = override?.albumArtist?.takeIf { it.isNotEmpty() } ?: raw.albumArtist,
+                extraArtists = override?.extraArtists?.takeIf { it.isNotEmpty() } ?: raw.extraArtists,
+                extraGenres = override?.extraGenres?.takeIf { it.isNotEmpty() } ?: raw.extraGenres,
+                trackNumber = override?.trackNumber?.takeIf { it > 0 } ?: raw.trackNumber,
+                discNumber = override?.discNumber?.takeIf { it > 0 } ?: raw.discNumber,
+                composer = override?.composer?.takeIf { it.isNotEmpty() } ?: raw.composer,
             )
         }.toList()
     }
 
-    suspend fun getFolderItems(): List<FolderItem> = withContext(Dispatchers.Default) {
+    /** [deep] adds the folder walk, so the manual rescan lists every folder. */
+    suspend fun getFolderItems(deep: Boolean = false): List<FolderItem> = withContext(Dispatchers.Default) {
         // Always scan all raw songs so deselected/blacklisted folders remain visible on the folders page
-        val songs = musicScanner.scanAllSongs()
+        val songs = musicScanner.scanAllSongs(deep)
         // Defensive lowercase: the Android scanner already normalizes its
         // blacklist output, but keep this consistent with getSongs() so the
         // repository is correct regardless of the scanner implementation

@@ -139,6 +139,51 @@ object LibrarySchema {
         session.exec("DROP TABLE IF EXISTS `songs`")
     }
 
+    /**
+     * 19 → 20: star ratings keyed by file path, and a minimum-rating rule for
+     * custom smart playlists. Both changes are additive; existing rows get a
+     * minimum rating of 0, which keeps every old smart playlist unchanged.
+     */
+    fun migrate19to20(session: SchemaSession) {
+        session.exec(
+            "CREATE TABLE IF NOT EXISTS `track_ratings` (" +
+                "`path` TEXT NOT NULL, `rating` INTEGER NOT NULL, " +
+                "`updatedAt` INTEGER NOT NULL, PRIMARY KEY(`path`))",
+        )
+        session.addColumnIfMissing("custom_smart_playlists", "minRating", "INTEGER NOT NULL DEFAULT 0")
+    }
+
+    /**
+     * 20 → 21: manual track bookmarks. Additive only: no existing row or table
+     * is changed.
+     */
+    fun migrate20to21(session: SchemaSession) {
+        session.exec(
+            "CREATE TABLE IF NOT EXISTS `track_bookmarks` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `path` TEXT NOT NULL, " +
+                "`positionMs` INTEGER NOT NULL, `label` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL)",
+        )
+        session.exec(
+            "CREATE INDEX IF NOT EXISTS `index_track_bookmarks_path` " +
+                "ON `track_bookmarks` (`path`)",
+        )
+    }
+
+    /**
+     * 21 → 22: richer tag overrides (album artist, extra artists and genres,
+     * track/disc number, composer). Additive columns with safe defaults so an
+     * existing override keeps showing the scanned values for the new fields.
+     */
+    fun migrate21to22(session: SchemaSession) {
+        session.addColumnIfMissing("song_overrides", "albumArtist", "TEXT NOT NULL DEFAULT ''")
+        session.addColumnIfMissing("song_overrides", "extraArtists", "TEXT NOT NULL DEFAULT ''")
+        session.addColumnIfMissing("song_overrides", "extraGenres", "TEXT NOT NULL DEFAULT ''")
+        session.addColumnIfMissing("song_overrides", "trackNumber", "INTEGER NOT NULL DEFAULT 0")
+        session.addColumnIfMissing("song_overrides", "discNumber", "INTEGER NOT NULL DEFAULT 0")
+        session.addColumnIfMissing("song_overrides", "composer", "TEXT NOT NULL DEFAULT ''")
+    }
+
     /** Full catch-up used by the 1..12 → 18 path and by the migration test. */
     fun migrateTo18(session: SchemaSession) {
         ensureSchemaIntegrity(session)

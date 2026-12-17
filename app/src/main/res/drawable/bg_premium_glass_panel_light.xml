@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The glass panel for a light home screen.
+
+    The dark panel (bg_premium_glass_panel) is a black glass and looked the same
+    in both themes, so a light home screen got a dark widget. This one keeps the
+    glass look with light tones; the provider picks it from the phone theme and
+    paints its text and icons with dark inks.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="135"
+        android:endColor="#D9FFFFFF"
+        android:startColor="#F2F6F6F8"
+        android:type="linear" />
+    <corners android:radius="24dp" />
+    <stroke
+        android:width="1.5dp"
+        android:color="#33000000" />
+</shape>

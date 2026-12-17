@@ -119,7 +119,6 @@
         android:maxLines="1"
         android:textAppearance="?attr/textAppearanceLabelLarge"
         android:textColor="?attr/colorOnSurfaceVariant"
-        android:alpha="0.7"
         app:layout_constraintStart_toEndOf="@id/ivTrackArt"
         app:layout_constraintEnd_toStartOf="@+id/barrierActions"
         app:layout_constraintTop_toBottomOf="@id/tvTrackTitle"

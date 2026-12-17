@@ -228,7 +228,8 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveTrim"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="64dp"
                 android:layout_margin="16dp"
                 android:text="@string/trim_save"
                 style="@style/Widget.Material3.Button.TonalButton" />

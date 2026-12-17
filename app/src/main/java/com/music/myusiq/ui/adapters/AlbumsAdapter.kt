@@ -24,12 +24,14 @@ import com.music.myusiq.R
 import com.music.myusiq.utils.ThemeUtils
 import com.music.myusiq.utils.isActivityDestroyed
 import com.music.myusiq.ui.AlbumUIModel
+import com.music.myusiq.utils.AlbumUtils
 import androidx.core.net.toUri
 
 class AlbumsAdapter(
     albumNames: List<AlbumUIModel>,
-    private val onAlbumClick: (String, View) -> Unit,
+    private val onAlbumClick: (String, String, View) -> Unit,
 ) : ListAdapter<AlbumUIModel, AlbumsAdapter.BaseAlbumViewHolder>(AlbumsDiffCallback()) {
+    private val listArtTargets = HashMap<BaseAlbumViewHolder, CustomTarget<Bitmap>>()
 
     init {
         stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
@@ -88,12 +90,17 @@ class AlbumsAdapter(
                 "${album.artist} • ${album.tracksCount} ${if (album.tracksCount == 1) "Track" else "Tracks"}"
         }
 
+        val representativeSong = album.firstTrack
+        val groupingKey = if (representativeSong != null) {
+            AlbumUtils.getGroupingKey(representativeSong.album, representativeSong.albumArtist)
+        } else {
+            AlbumUtils.getGroupingKey(album.name)
+        }
         holder.itemView.setOnClickListener {
             Log.d("AlbumClick", "Clicked album: ${album.name}")
-            onAlbumClick(album.name, holder.ivAlbumArt)
+            onAlbumClick(album.name, groupingKey, holder.ivAlbumArt)
         }
 
-        val representativeSong = album.firstTrack
         if (representativeSong != null) {
             val context = holder.itemView.context
             if (!context.isActivityDestroyed()) {
@@ -103,25 +110,30 @@ class AlbumsAdapter(
                 val modelToLoad: Any = cachedArtFile ?: albumArtUri
 
                 if (holder is AlbumListViewHolder) {
+                    listArtTargets.remove(holder)?.let { old ->
+                        runCatching { Glide.with(context).clear(old) }
+                    }
+                    val target = object : CustomTarget<Bitmap>() {
+                        override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                            if (holder.bindingAdapterPosition == RecyclerView.NO_POSITION) return
+                            holder.ivAlbumArt.setImageBitmap(resource)
+                            val key = "${album.name}|${album.artist}|${representativeSong.id}|${representativeSong.path}"
+                            applyPaletteToBadge(holder, key, resource)
+                        }
+
+                        override fun onLoadCleared(placeholder: Drawable?) {
+                            holder.ivAlbumArt.setImageDrawable(placeholder)
+                            resetBadgeColors(holder)
+                        }
+                    }
+                    listArtTargets[holder] = target
                     Glide.with(context)
                         .asBitmap()
                         .load(modelToLoad)
                         .override(120, 120)
                         .placeholder(R.drawable.ic_music_note_2)
                         .error(R.drawable.ic_music_note_2)
-                        .into(
-                            object : CustomTarget<Bitmap>() {
-                                override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                                    holder.ivAlbumArt.setImageBitmap(resource)
-                                    applyPaletteToBadge(holder, album.name, resource)
-                                }
-
-                                override fun onLoadCleared(placeholder: Drawable?) {
-                                    holder.ivAlbumArt.setImageDrawable(placeholder)
-                                    resetBadgeColors(holder)
-                                }
-                            },
-                        )
+                        .into(target)
                 } else {
                     Glide.with(context)
                         .load(modelToLoad)
@@ -139,8 +151,8 @@ class AlbumsAdapter(
     private data class PaletteColors(val bgColor: Int, val contentColor: Int)
     private val paletteColorCache = android.util.LruCache<String, PaletteColors>(200)
 
-    private fun applyPaletteToBadge(holder: AlbumListViewHolder, albumName: String, bitmap: Bitmap) {
-        val cached = paletteColorCache.get(albumName)
+    private fun applyPaletteToBadge(holder: AlbumListViewHolder, cacheKey: String, bitmap: Bitmap) {
+        val cached = paletteColorCache.get(cacheKey)
         if (cached != null) {
             holder.layoutBadge?.backgroundTintList = ColorStateList.valueOf(cached.bgColor)
             holder.ivBadgeIcon?.imageTintList = ColorStateList.valueOf(cached.contentColor)
@@ -164,7 +176,7 @@ class AlbumsAdapter(
                 contentColor
             }
 
-            paletteColorCache.put(albumName, PaletteColors(bgColor, finalContentColor))
+            paletteColorCache.put(cacheKey, PaletteColors(bgColor, finalContentColor))
             holder.layoutBadge?.backgroundTintList = ColorStateList.valueOf(bgColor)
             holder.ivBadgeIcon?.imageTintList = ColorStateList.valueOf(finalContentColor)
             holder.tvBadgeCount?.setTextColor(finalContentColor)
@@ -182,6 +194,10 @@ class AlbumsAdapter(
 
     override fun onViewRecycled(holder: BaseAlbumViewHolder) {
         super.onViewRecycled(holder)
+        val context = holder.itemView.context
+        listArtTargets.remove(holder)?.let { target ->
+            if (!context.isActivityDestroyed()) runCatching { Glide.with(context).clear(target) }
+        }
         clearHolderArt(holder)
     }
 

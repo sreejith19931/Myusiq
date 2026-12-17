@@ -1,6 +1,7 @@
 package com.music.myusiq.ui
 
 import android.content.ContentUris
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.ImageView
@@ -17,7 +18,9 @@ import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
+import com.music.myusiq.utils.ArtworkUtils
 import com.music.myusiq.R
+import java.io.File
 
 class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
     private val viewModel: PlaybackViewModel by activityViewModels()
@@ -66,12 +69,26 @@ class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
                         } else {
                             tvTitle.text = song.title
                             tvArtist.text = song.artist
-                            val artworkUri = ContentUris.withAppendedId(
-                                "content://media/external/audio/albumart".toUri(),
-                                song.albumId,
+                            val cachedArt = ArtworkUtils.getArtworkFile(
+                                requireContext(), song.id, song.path, song.album,
                             )
+                            val albumArtUri = if (song.albumId > 0L) {
+                                ContentUris.withAppendedId(
+                                    "content://media/external/audio/albumart".toUri(),
+                                    song.albumId,
+                                )
+                            } else null
+                            val artworkModel: Any? = cachedArt
+                                ?: song.path.takeIf { it.startsWith("content://") }?.let { Uri.parse(it) }
+                                ?: File(song.path).takeIf { it.exists() }
+                                ?: albumArtUri
+                                ?: ContentUris.withAppendedId(
+                                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                    song.id,
+                                )
                             Glide.with(this@DrivingModeFragment)
-                                .load(artworkUri)
+                                .asBitmap()
+                                .load(artworkModel)
                                 .placeholder(R.drawable.ic_music_note_2)
                                 .error(R.drawable.ic_music_note_2)
                                 .into(ivArt)

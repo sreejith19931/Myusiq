@@ -14,6 +14,10 @@ object MyusiqPrefs {
 
     const val PREFS_NAME = "app_prefs"
 
+    const val MIN_CROSSFADE_SECONDS = 1f
+    const val MAX_CROSSFADE_SECONDS = 10f
+    const val DEFAULT_CROSSFADE_SECONDS = 2f
+
     // --- Keys (single source of truth) ---
     const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
     const val KEY_CROSSFADE_DURATION = "crossfade_duration" // float seconds
@@ -22,12 +26,17 @@ object MyusiqPrefs {
     const val KEY_AUTO_DJ = "auto_dj_enabled"
     const val KEY_FILTER_SHORT_AUDIO = "filter_short_audio"
     const val KEY_REVERB_PRESET = "audio_reverb_preset"
+    const val LEGACY_KEY_REVERB_PRESET = "reverb_preset"
     const val KEY_PLAYBACK_SPEED = "playback_speed"
+    const val KEY_PLAYBACK_PITCH = "playback_pitch"
+    const val KEY_SKIP_SILENCE = "skip_silence_enabled"
+    const val KEY_AUDIO_BALANCE = "audio_balance"
+    const val KEY_AUDIO_MONO = "audio_mono"
     const val KEY_BLUETOOTH_RESUME = "bluetooth_resume_on_connect"
     const val KEY_BLUETOOTH_STOP = "bluetooth_stop_on_unplug"
     const val KEY_DUCKING = "audio_ducking"
     const val KEY_SHAKE_TO_SHUFFLE = "shake_to_shuffle"
-    const val KEY_SHOW_QUALITY_BADGE = "show_audio_quality_badge"
+    const val KEY_AUDIO_QUALITY_BADGE = "show_audio_quality_badge"
     const val KEY_AUTOPLAY_SONG_RADIO = "autoplay_song_radio"
     const val KEY_TRACK_SORT_ORDER = "track_sort_order"
     const val KEY_TRACK_SORT_DIRECTION = "track_sort_direction"
@@ -40,7 +49,7 @@ object MyusiqPrefs {
     const val KEY_FFT_VISUALIZER = "fft_visualizer_enabled"
     const val KEY_TAP_LYRIC_TO_SEEK = "tap_lyric_to_seek_enabled"
     const val KEY_GLOBAL_LYRIC_OFFSET_MS = "lyric_global_offset_ms"
-    const val KEY_AUTO_IMPROVE_METADATA = "auto_improve_metadata"
+    const val KEY_AUTO_IMPROVE = "auto_improve_metadata"
     const val KEY_BACKGROUND_AUTO_SCAN = "background_auto_scan"
     const val KEY_JANITOR_INITIAL_SCAN_DONE = "janitor_initial_scan_done"
     const val KEY_LAST_TAB = "last_tab"
@@ -55,12 +64,17 @@ object MyusiqPrefs {
         KEY_AUTO_DJ,
         KEY_FILTER_SHORT_AUDIO,
         KEY_REVERB_PRESET,
+        LEGACY_KEY_REVERB_PRESET,
         KEY_PLAYBACK_SPEED,
+        KEY_PLAYBACK_PITCH,
+        KEY_SKIP_SILENCE,
+        KEY_AUDIO_BALANCE,
+        KEY_AUDIO_MONO,
         KEY_BLUETOOTH_RESUME,
         KEY_BLUETOOTH_STOP,
         KEY_DUCKING,
         KEY_SHAKE_TO_SHUFFLE,
-        KEY_SHOW_QUALITY_BADGE,
+        KEY_AUDIO_QUALITY_BADGE,
         KEY_AUTOPLAY_SONG_RADIO,
         KEY_TRACK_SORT_ORDER,
         KEY_TRACK_SORT_DIRECTION,
@@ -72,7 +86,7 @@ object MyusiqPrefs {
         KEY_FFT_VISUALIZER,
         KEY_TAP_LYRIC_TO_SEEK,
         KEY_GLOBAL_LYRIC_OFFSET_MS,
-        KEY_AUTO_IMPROVE_METADATA,
+        KEY_AUTO_IMPROVE,
         KEY_BACKGROUND_AUTO_SCAN,
         KEY_JANITOR_INITIAL_SCAN_DONE,
         KEY_LAST_TAB,
@@ -82,7 +96,7 @@ object MyusiqPrefs {
     fun get(context: Context): SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    // --- Typed read/write helpers ---
+    // --- Typed read/write helpers (escape hatch for keys not yet modeled) ---
     fun bool(prefs: SharedPreferences, key: String, def: Boolean = false): Boolean = prefs.getBoolean(key, def)
     fun int(prefs: SharedPreferences, key: String, def: Int = 0): Int = prefs.getInt(key, def)
     fun float(prefs: SharedPreferences, key: String, def: Float = 0f): Float = prefs.getFloat(key, def)
@@ -113,20 +127,39 @@ object MyusiqPrefs {
     fun isCrossfadeEnabled(context: Context): Boolean =
         bool(get(context), KEY_CROSSFADE_ENABLED)
 
-    /** Stored as float by settings UI, but historically also as int - read either. */
+    fun sanitizeCrossfadeDuration(value: Int): Int =
+        value.coerceIn(MIN_CROSSFADE_SECONDS.toInt(), MAX_CROSSFADE_SECONDS.toInt())
+
+    fun sanitizeCrossfadeDuration(seconds: Float): Float {
+        if (!seconds.isFinite()) return DEFAULT_CROSSFADE_SECONDS
+        return kotlin.math.round(seconds.coerceIn(MIN_CROSSFADE_SECONDS, MAX_CROSSFADE_SECONDS))
+    }
+
+    /**
+     * Stored as float by settings UI, but historically also as int - read either.
+     * The slider accepts whole seconds from 1 to 10, so older or damaged values
+     * are snapped into that range instead of crashing the settings screen.
+     */
     fun crossfadeDurationSeconds(context: Context): Float {
         val prefs = get(context)
-        return try {
-            prefs.getFloat(KEY_CROSSFADE_DURATION, 2.0f)
+        val raw = try {
+            prefs.getFloat(KEY_CROSSFADE_DURATION, DEFAULT_CROSSFADE_SECONDS)
         } catch (_: ClassCastException) {
             try {
-                prefs.getInt(KEY_CROSSFADE_DURATION, 2).toFloat()
+                prefs.getInt(KEY_CROSSFADE_DURATION, DEFAULT_CROSSFADE_SECONDS.toInt()).toFloat()
             } catch (_: Exception) {
-                2.0f
+                DEFAULT_CROSSFADE_SECONDS
             }
         } catch (_: Exception) {
-            2.0f
+            DEFAULT_CROSSFADE_SECONDS
         }
+        return sanitizeCrossfadeDuration(raw)
+    }
+
+    fun getCrossfadeDuration(context: Context): Int = crossfadeDurationSeconds(context).toInt()
+
+    fun setCrossfadeDuration(context: Context, seconds: Int) {
+        putFloat(context, KEY_CROSSFADE_DURATION, sanitizeCrossfadeDuration(seconds.toFloat()))
     }
 
     fun isFadeInEnabled(context: Context): Boolean =
@@ -144,14 +177,71 @@ object MyusiqPrefs {
     fun setFilterShortAudioEnabled(context: Context, enabled: Boolean) =
         putBool(context, KEY_FILTER_SHORT_AUDIO, enabled)
 
-    fun reverbPreset(context: Context, def: Int = 0): Int =
-        int(get(context), KEY_REVERB_PRESET, def)
+    fun isDuckingEnabled(context: Context): Boolean =
+        bool(get(context), KEY_DUCKING, true)
 
-    fun setReverbPreset(context: Context, preset: Int) =
-        putInt(context, KEY_REVERB_PRESET, preset)
+    fun isShakeToShuffleEnabled(context: Context): Boolean =
+        bool(get(context), KEY_SHAKE_TO_SHUFFLE, false)
+
+    fun showAudioQualityBadge(context: Context): Boolean =
+        bool(get(context), KEY_AUDIO_QUALITY_BADGE, true)
+
+    fun isAutoImproveEnabled(context: Context): Boolean =
+        bool(get(context), KEY_AUTO_IMPROVE, false) ||
+            bool(get(context), KEY_BACKGROUND_AUTO_SCAN, false)
+
+    fun reverbPreset(context: Context, def: Int = 0): Int {
+        val prefs = get(context)
+        // Older builds wrote "reverb_preset"; keep reading it until the user
+        // picks a preset again, then save under the shared key.
+        val key = if (!prefs.contains(KEY_REVERB_PRESET) && prefs.contains(LEGACY_KEY_REVERB_PRESET)) {
+            LEGACY_KEY_REVERB_PRESET
+        } else {
+            KEY_REVERB_PRESET
+        }
+        return int(prefs, key, def)
+    }
+
+    fun setReverbPreset(context: Context, preset: Int) {
+        get(context).edit()
+            .putInt(KEY_REVERB_PRESET, preset)
+            .remove(LEGACY_KEY_REVERB_PRESET)
+            .apply()
+    }
 
     fun playbackSpeed(context: Context, def: Float = 1.0f): Float =
         float(get(context), KEY_PLAYBACK_SPEED, def)
+
+    fun setPlaybackSpeed(context: Context, speed: Float) {
+        putFloat(context, KEY_PLAYBACK_SPEED, speed.coerceIn(0.5f, 2f))
+    }
+
+    fun playbackPitch(context: Context, def: Float = 1.0f): Float =
+        float(get(context), KEY_PLAYBACK_PITCH, def)
+
+    fun setPlaybackPitch(context: Context, pitch: Float) {
+        putFloat(context, KEY_PLAYBACK_PITCH, pitch.coerceIn(0.5f, 2f))
+    }
+
+    fun skipSilenceEnabled(context: Context): Boolean =
+        bool(get(context), KEY_SKIP_SILENCE, false)
+
+    fun setSkipSilenceEnabled(context: Context, enabled: Boolean) =
+        putBool(context, KEY_SKIP_SILENCE, enabled)
+
+    /** -1.0 is full left, 0.0 is centre, +1.0 is full right. */
+    fun audioBalance(context: Context, def: Float = 0.0f): Float =
+        float(get(context), KEY_AUDIO_BALANCE, def).coerceIn(-1f, 1f)
+
+    fun setAudioBalance(context: Context, balance: Float) {
+        putFloat(context, KEY_AUDIO_BALANCE, balance.coerceIn(-1f, 1f))
+    }
+
+    fun audioMonoEnabled(context: Context): Boolean =
+        bool(get(context), KEY_AUDIO_MONO, false)
+
+    fun setAudioMonoEnabled(context: Context, enabled: Boolean) =
+        putBool(context, KEY_AUDIO_MONO, enabled)
 
     fun resumeOnBluetoothConnect(context: Context): Boolean =
         bool(get(context), KEY_BLUETOOTH_RESUME)
@@ -159,91 +249,26 @@ object MyusiqPrefs {
     fun stopOnBluetoothUnplug(context: Context): Boolean =
         bool(get(context), KEY_BLUETOOTH_STOP, true)
 
-    /** Lower the music while another app plays a short sound. On by default. */
-    fun isDuckingEnabled(context: Context): Boolean =
-        bool(get(context), KEY_DUCKING, true)
-
-    fun isShakeToShuffleEnabled(context: Context): Boolean =
-        bool(get(context), KEY_SHAKE_TO_SHUFFLE)
-
-    fun showAudioQualityBadge(context: Context): Boolean =
-        bool(get(context), KEY_SHOW_QUALITY_BADGE, true)
-
-    fun isAutoplaySongRadioEnabled(context: Context): Boolean =
-        bool(get(context), KEY_AUTOPLAY_SONG_RADIO, true)
-
-    // --- Sort orders ---
-    fun trackSortOrder(context: Context, def: String = "ALPHABETICAL"): String =
-        string(get(context), KEY_TRACK_SORT_ORDER, def)
-
-    fun setTrackSortOrder(context: Context, value: String) =
-        putString(context, KEY_TRACK_SORT_ORDER, value)
-
-    fun trackSortDirection(context: Context, def: String = "ASCENDING"): String =
-        string(get(context), KEY_TRACK_SORT_DIRECTION, def)
-
-    fun setTrackSortDirection(context: Context, value: String) =
-        putString(context, KEY_TRACK_SORT_DIRECTION, value)
-
-    fun albumSortOrder(context: Context, def: String = "ALPHABETICAL"): String =
-        string(get(context), KEY_ALBUM_SORT_ORDER, def)
-
-    fun setAlbumSortOrder(context: Context, value: String) =
-        putString(context, KEY_ALBUM_SORT_ORDER, value)
-
-    fun albumSortDirection(context: Context, def: String = "ASCENDING"): String =
-        string(get(context), KEY_ALBUM_SORT_DIRECTION, def)
-
-    fun setAlbumSortDirection(context: Context, value: String) =
-        putString(context, KEY_ALBUM_SORT_DIRECTION, value)
-
-    // --- Theme and appearance ---
-    fun cachedThemeMode(context: Context, def: String = "system"): String =
-        string(get(context), KEY_CACHED_THEME_MODE, def)
-
-    fun setCachedThemeMode(context: Context, mode: String) =
-        putString(context, KEY_CACHED_THEME_MODE, mode)
-
-    fun cachedColorStyle(context: Context, def: String = "system_colors"): String =
-        string(get(context), KEY_CACHED_COLOR_STYLE, def)
-
-    fun setCachedColorStyle(context: Context, style: String) =
-        putString(context, KEY_CACHED_COLOR_STYLE, style)
-
-    fun cachedUseCustomFont(context: Context, def: Boolean = true): Boolean =
-        bool(get(context), KEY_CACHED_USE_CUSTOM_FONT, def)
-
-    fun setCachedUseCustomFont(context: Context, enabled: Boolean) =
-        putBool(context, KEY_CACHED_USE_CUSTOM_FONT, enabled)
-
-    fun isFftVisualizerEnabled(context: Context): Boolean =
-        bool(get(context), KEY_FFT_VISUALIZER)
-
-    fun setFftVisualizerEnabled(context: Context, enabled: Boolean) =
-        putBool(context, KEY_FFT_VISUALIZER, enabled)
-
-    // --- Lyrics ---
     fun isTapLyricToSeekEnabled(context: Context, def: Boolean = true): Boolean =
         bool(get(context), KEY_TAP_LYRIC_TO_SEEK, def)
 
     fun setTapLyricToSeekEnabled(context: Context, enabled: Boolean) =
         putBool(context, KEY_TAP_LYRIC_TO_SEEK, enabled)
 
-    fun globalLyricOffsetMs(context: Context): Long =
-        long(get(context), KEY_GLOBAL_LYRIC_OFFSET_MS, 0L)
+    fun isFftVisualizerEnabled(context: Context): Boolean =
+        bool(get(context), KEY_FFT_VISUALIZER, false)
 
-    fun setGlobalLyricOffsetMs(context: Context, ms: Long) =
-        putLong(context, KEY_GLOBAL_LYRIC_OFFSET_MS, ms)
+    fun setFftVisualizerEnabled(context: Context, enabled: Boolean) =
+        putBool(context, KEY_FFT_VISUALIZER, enabled)
 
-    // --- Library and maintenance ---
     fun isAutoImproveMetadataEnabled(context: Context): Boolean =
-        bool(get(context), KEY_AUTO_IMPROVE_METADATA)
+        bool(get(context), KEY_AUTO_IMPROVE, false)
 
     fun setAutoImproveMetadataEnabled(context: Context, enabled: Boolean) =
-        putBool(context, KEY_AUTO_IMPROVE_METADATA, enabled)
+        putBool(context, KEY_AUTO_IMPROVE, enabled)
 
     fun isBackgroundAutoScanEnabled(context: Context): Boolean =
-        bool(get(context), KEY_BACKGROUND_AUTO_SCAN)
+        bool(get(context), KEY_BACKGROUND_AUTO_SCAN, false)
 
     fun setBackgroundAutoScanEnabled(context: Context, enabled: Boolean) =
         putBool(context, KEY_BACKGROUND_AUTO_SCAN, enabled)
@@ -257,6 +282,61 @@ object MyusiqPrefs {
 
     fun setJanitorInitialScanDone(context: Context, done: Boolean = true) =
         putBool(context, KEY_JANITOR_INITIAL_SCAN_DONE, done)
+
+    // --- Sorting, theme cache and lyric offset ---
+    fun trackSortOrder(context: Context, def: String = "title"): String =
+        string(get(context), KEY_TRACK_SORT_ORDER, def)
+
+    fun setTrackSortOrder(context: Context, order: String) =
+        putString(context, KEY_TRACK_SORT_ORDER, order)
+
+    fun trackSortDirection(context: Context, def: String = "asc"): String =
+        string(get(context), KEY_TRACK_SORT_DIRECTION, def)
+
+    fun setTrackSortDirection(context: Context, direction: String) =
+        putString(context, KEY_TRACK_SORT_DIRECTION, direction)
+
+    fun albumSortOrder(context: Context, def: String = "title"): String =
+        string(get(context), KEY_ALBUM_SORT_ORDER, def)
+
+    fun setAlbumSortOrder(context: Context, order: String) =
+        putString(context, KEY_ALBUM_SORT_ORDER, order)
+
+    fun albumSortDirection(context: Context, def: String = "asc"): String =
+        string(get(context), KEY_ALBUM_SORT_DIRECTION, def)
+
+    fun setAlbumSortDirection(context: Context, direction: String) =
+        putString(context, KEY_ALBUM_SORT_DIRECTION, direction)
+
+    fun isAutoplaySongRadioEnabled(context: Context, def: Boolean = false): Boolean =
+        bool(get(context), KEY_AUTOPLAY_SONG_RADIO, def)
+
+    fun setAutoplaySongRadioEnabled(context: Context, enabled: Boolean) =
+        putBool(context, KEY_AUTOPLAY_SONG_RADIO, enabled)
+
+    fun cachedThemeMode(context: Context, def: String = "system"): String =
+        string(get(context), KEY_CACHED_THEME_MODE, def)
+
+    fun setCachedThemeMode(context: Context, mode: String) =
+        putString(context, KEY_CACHED_THEME_MODE, mode)
+
+    fun cachedColorStyle(context: Context, def: String = ""): String =
+        string(get(context), KEY_CACHED_COLOR_STYLE, def)
+
+    fun setCachedColorStyle(context: Context, style: String) =
+        putString(context, KEY_CACHED_COLOR_STYLE, style)
+
+    fun cachedUseCustomFont(context: Context): Boolean =
+        bool(get(context), KEY_CACHED_USE_CUSTOM_FONT, false)
+
+    fun setCachedUseCustomFont(context: Context, enabled: Boolean) =
+        putBool(context, KEY_CACHED_USE_CUSTOM_FONT, enabled)
+
+    fun globalLyricOffsetMs(context: Context): Long =
+        long(get(context), KEY_GLOBAL_LYRIC_OFFSET_MS, 0L)
+
+    fun setGlobalLyricOffsetMs(context: Context, ms: Long) =
+        putLong(context, KEY_GLOBAL_LYRIC_OFFSET_MS, ms)
 
     // --- Navigation and one-time prompts ---
     fun lastTab(context: Context, def: Int): Int =

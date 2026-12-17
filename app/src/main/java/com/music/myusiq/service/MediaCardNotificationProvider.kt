@@ -55,7 +55,7 @@ class MediaCardNotificationProvider(
         actionFactory: MediaNotification.ActionFactory,
         onNotificationChangedCallback: MediaNotification.Provider.Callback,
     ): MediaNotification {
-        ensureChannel()
+        ensureChannel(context)
 
         val player = session.player
         val metadata = player.mediaMetadata
@@ -68,7 +68,7 @@ class MediaCardNotificationProvider(
             .setContentTitle(title)
             .setContentText(artist)
             .setContentIntent(openAppIntent())
-            .setDeleteIntent(actionFactory.createNotificationDismissalIntent(session))
+            .setDeleteIntent(notificationDismissedIntent())
             .setOnlyAlertOnce(true)
             .setOngoing(isPlaying)
             .setSilent(true)
@@ -110,6 +110,23 @@ class MediaCardNotificationProvider(
     }
 
     private fun icon(resId: Int) = IconCompat.createWithResource(context, resId)
+
+    /**
+     * Swiping the card away sends an explicit stop to the playback service.
+     * Media3's own dismissal intent does not stop the service, so a silent
+     * foreground service could stay alive after the card was gone.
+     */
+    private fun notificationDismissedIntent(): PendingIntent {
+        val intent = Intent(context, PlaybackService::class.java).apply {
+            action = DismissAction.ACTION
+        }
+        return PendingIntent.getService(
+            context,
+            1,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
     private fun openAppIntent(): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
