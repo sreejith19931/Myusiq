@@ -539,12 +539,6 @@ def main():
         print('The "## [%s]" section has no bullet points.' % version, file=sys.stderr)
         return 1
 
-    # v2.0.7 keeps the website as is: the maintainer updates the site by hand
-    # after the GitHub release is live.
-    if version == '2.0.7':
-        print('Website update for v2.0.7 is skipped; it is handled by hand.')
-        return 0
-
     release = build_release(version, releases[version], existing, args)
     values = release_values(release)
 
