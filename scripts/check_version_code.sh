@@ -14,7 +14,7 @@ tag=${tag#v}
 
 code_at() {
     git show "v$1:gradle.properties" 2>/dev/null \
-        | grep -E '^MYUSIQ_VERSION_CODE=' | cut -d= -f2 | tr -d '\r[:space:]'
+        | grep -E '^MYUSIQ_VERSION_CODE=' | cut -d= -f2 | tr -d '\r[:space:]' || true
 }
 
 # Sort order helper: prints the lower of two dotted versions.
