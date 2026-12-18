@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.7] - 2026-12-18
+
+### Fixed
+- **Status bar icons on light sheets**: the icons stay readable when a light sheet opens over the dark player.
+- **Sleep Timer sheet in landscape**: the sheet now scrolls and opens fully in landscape, so every option is reachable.
+- **Tests on Windows**: unit tests now handle Windows CRLF line endings and drive letters.
+- **Settings switch rows**: tap anywhere on a switch row to toggle its switch. TalkBack reads one control per row and announces its state and toggle action.
+
+### Improved
+- **Lyric line contrast**: the active lyric line now sits on a solid dark pill with stronger text contrast.
+- **Equalizer off state**: chips and sliders stay readable when the equalizer is off, and the active preset name is shown.
+- **Sleep Timer feedback**: the sheet shows the selected end mode and countdown for a moment before it closes.
+- **Restore preview and feedback**: the restore preview now lists lyric overrides, and Replace gives touch feedback while it restores.
+- **Backup progress panel**: Settings now shows a small panel with backup progress and the result.
+- **Skip tips and guides**: a new switch in Look & Feel stops tips, page guides and the What's New dialog from showing.
+
 ## [Unreleased]
 
 ### Added
