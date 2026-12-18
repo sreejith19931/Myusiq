@@ -2123,13 +2123,15 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         val sweep = lyricSweepColors()
         tvMinimalistLyric.setTextColor(sweep.sung)
         if (::tvLyricOverlay.isInitialized) {
+            // The pill is an opaque dark surface, so the ink is checked against
+            // exactly that colour at a stronger ratio than normal text.
             val tint = artButtonColor
             tvLyricOverlay.setTextColor(
                 if (useAdaptiveCached && tint != null) {
                     PlayerPageColors.readable(
                         tint,
-                        0xFF101010.toInt(),
-                        PlayerPageColors.MIN_TEXT_CONTRAST,
+                        LYRIC_OVERLAY_PILL,
+                        LYRIC_OVERLAY_MIN_CONTRAST,
                         Color.WHITE,
                     )
                 } else {
@@ -2809,6 +2811,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private companion object {
+        const val LYRIC_OVERLAY_PILL = 0xFF17151B.toInt()
+        const val LYRIC_OVERLAY_MIN_CONTRAST = 7.0
         const val STATE_LYRICS_FACE = "player_state_lyrics_face"
         const val STATE_LYRIC_OFFSET_MS = "player_state_lyric_offset_ms"
         const val STATE_TRANSLITERATED = "player_state_transliterated"

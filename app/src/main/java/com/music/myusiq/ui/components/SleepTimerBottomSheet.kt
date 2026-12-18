@@ -15,6 +15,8 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import com.music.myusiq.R
@@ -33,7 +35,9 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
     private lateinit var btnTurnOffTimer: MaterialButton
     private lateinit var btnStopFocusSession: MaterialButton
     private lateinit var tvFocusSessionStatus: android.widget.TextView
+    private lateinit var tvSleepTimerCountdown: android.widget.TextView
     private lateinit var chips: List<Chip>
+    private var pendingDismissJob: Job? = null
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
         return inflater.inflate(R.layout.dialog_sleep_timer, container, false)
@@ -51,6 +55,7 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
         btnStopAfterTrack = view.findViewById(R.id.btnStopAfterTrack)
         btnStopAfterQueue = view.findViewById(R.id.btnStopAfterQueue)
         tvFocusSessionStatus = view.findViewById(R.id.tvFocusSessionStatus)
+        tvSleepTimerCountdown = view.findViewById(R.id.tvSleepTimerCountdown)
         btnStopFocusSession = view.findViewById(R.id.btnStopFocusSession)
 
         chip15.setOnClickListener { startTimerAndDismiss(15) }
@@ -65,12 +70,16 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
                 if (viewModel.sleepEndMode.value == SleepEndMode.TRACK) SleepEndMode.OFF
                 else SleepEndMode.TRACK
             )
+            refreshEndModeButtons()
+            updateChipStates(viewModel.sleepTimerMinutes.value, viewModel.currentVibrantColor.value)
         }
         btnStopAfterQueue.setOnClickListener {
             viewModel.setSleepEndMode(
                 if (viewModel.sleepEndMode.value == SleepEndMode.QUEUE) SleepEndMode.OFF
                 else SleepEndMode.QUEUE
             )
+            refreshEndModeButtons()
+            updateChipStates(viewModel.sleepTimerMinutes.value, viewModel.currentVibrantColor.value)
         }
 
         view.findViewById<View>(R.id.btnFocus25).setOnClickListener { chooseFocusPlaylist(25, 5, 4) }
@@ -79,6 +88,17 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
         btnStopFocusSession.setOnClickListener { viewModel.stopFocusSession() }
 
         setupObservers()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Landscape leaves little height: expand the sheet and let the
+        // ScrollView inside it reach every option in both light and dark.
+        val sheet = dialog?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet) ?: return
+        val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet)
+        behavior.isFitToContents = true
+        behavior.skipCollapsed = true
+        behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
     }
 
     private fun chooseFocusPlaylist(workMinutes: Int, breakMinutes: Int, rounds: Int) {
@@ -130,7 +150,23 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
                         updateStopAfterQueueUI(it == SleepEndMode.QUEUE)
                     }
                 }
-                launch { viewModel.stopAfterCurrentTrack.collectLatest { updateStopAfterTrackUI(it) } }
+                                launch {
+                    viewModel.stopAfterCurrentTrack.collectLatest { updateStopAfterTrackUI(it) }
+                }
+                launch {
+                    kotlinx.coroutines.flow.combine(
+                        viewModel.isSleepTimerActive,
+                        viewModel.sleepTimerTimeLeft,
+                    ) { active, left -> active to left }.collectLatest { (active, left) ->
+                        if (active) {
+                            tvSleepTimerCountdown.text =
+                                getString(R.string.sleep_timer_active_countdown, left)
+                            tvSleepTimerCountdown.visibility = View.VISIBLE
+                        } else {
+                            tvSleepTimerCountdown.visibility = View.GONE
+                        }
+                    }
+                }
                 launch {
                     // Only the chip of the running countdown looks selected;
                     // inactive chips stay neutral so the options never read
@@ -197,40 +233,64 @@ class SleepTimerBottomSheet : ThemedBottomSheetDialogFragment(), ThemeRefreshabl
             }
         }
         btnTurnOffTimer.setTextColor(accent)
+        refreshEndModeButtons()
+    }
+
+    private fun refreshEndModeButtons() {
         updateStopAfterTrackUI(viewModel.stopAfterCurrentTrack.value)
         updateStopAfterQueueUI(viewModel.sleepEndMode.value == SleepEndMode.QUEUE)
     }
 
-    private fun updateStopAfterTrackUI(isActive: Boolean) {
-        val context = themedContext()
-        val accent = (viewModel.currentVibrantColor.value
-            ?: ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)) or OPAQUE
-        val color = if (isActive) accent
-                    else MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
-        btnStopAfterTrack.setTextColor(color)
-        btnStopAfterTrack.iconTint = ColorStateList.valueOf(color)
-        btnStopAfterTrack.setIconResource(if (isActive) R.drawable.ic_check else R.drawable.ic_stop_after_track)
-    }
+    private fun updateStopAfterTrackUI(isActive: Boolean) =
+        styleEndModeButton(btnStopAfterTrack, isActive)
 
-    private fun updateStopAfterQueueUI(isActive: Boolean) {
+    private fun updateStopAfterQueueUI(isActive: Boolean) =
+        styleEndModeButton(btnStopAfterQueue, isActive)
+
+    /** A tonal filled row makes the active track/queue mode unmistakable. */
+    private fun styleEndModeButton(button: MaterialButton, isActive: Boolean) {
         val context = themedContext()
         val accent = (viewModel.currentVibrantColor.value
             ?: ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)) or OPAQUE
-        val color = if (isActive) accent
-                    else MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, Color.GRAY)
-        btnStopAfterQueue.setTextColor(color)
-        btnStopAfterQueue.iconTint = ColorStateList.valueOf(color)
-        btnStopAfterQueue.setIconResource(if (isActive) R.drawable.ic_check else R.drawable.ic_stop_after_track)
+        val onAccent = PlayerButtonColors.contentOn(accent)
+        val onSurface = MaterialColors.getColor(
+            context,
+            com.google.android.material.R.attr.colorOnSurface,
+            Color.GRAY,
+        )
+        if (isActive) {
+            button.backgroundTintList = ColorStateList.valueOf(accent)
+            button.setTextColor(onAccent)
+            button.iconTint = ColorStateList.valueOf(onAccent)
+            button.setIconResource(R.drawable.ic_check)
+        } else {
+            button.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+            button.setTextColor(onSurface)
+            button.iconTint = ColorStateList.valueOf(onSurface)
+            button.setIconResource(R.drawable.ic_stop_after_track)
+        }
+        button.isSelected = isActive
     }
 
     private fun startTimerAndDismiss(minutes: Int) {
+        pendingDismissJob?.cancel()
         viewModel.startSleepTimer(minutes)
-        dismiss()
+        updateChipStates(minutes, viewModel.currentVibrantColor.value)
+        tvSleepTimerCountdown.text =
+            getString(R.string.sleep_timer_active_countdown, viewModel.sleepTimerTimeLeft.value)
+        tvSleepTimerCountdown.visibility = View.VISIBLE
+        // Keep the sheet open for a moment so the selected chip and the
+        // countdown are seen before the sheet closes.
+        pendingDismissJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay(COUNTDOWN_PREVIEW_MS)
+            if (isAdded) dismiss()
+        }
     }
 
     companion object {
         const val TAG = "SleepTimerBottomSheet"
         private const val OPAQUE = 0xFF000000.toInt()
+        const val COUNTDOWN_PREVIEW_MS = 1200L
         fun newInstance() = SleepTimerBottomSheet()
     }
 }

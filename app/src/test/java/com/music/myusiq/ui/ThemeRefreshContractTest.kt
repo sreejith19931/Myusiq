@@ -13,12 +13,12 @@ import org.junit.Test
  */
 class ThemeRefreshContractTest {
 
-    private val applier = file("app/src/main/java/com/music/myusiq/ui/ThemeApplier.kt").readText()
-    private val main = file("app/src/main/java/com/music/myusiq/ui/MainActivity.kt").readText()
-    private val player = file("app/src/main/java/com/music/myusiq/ui/PlayerFragment.kt").readText()
-    private val adapter = file("app/src/main/java/com/music/myusiq/ui/adapters/TrackAdapter.kt").readText()
-    private val seekBar = file("app/src/main/java/com/music/myusiq/ui/components/AnimatedWaveSeekBar.kt").readText()
-    private val sleepSheet = file("app/src/main/java/com/music/myusiq/ui/components/SleepTimerBottomSheet.kt").readText()
+    private val applier = readText("app/src/main/java/com/music/myusiq/ui/ThemeApplier.kt")
+    private val main = readText("app/src/main/java/com/music/myusiq/ui/MainActivity.kt")
+    private val player = readText("app/src/main/java/com/music/myusiq/ui/PlayerFragment.kt")
+    private val adapter = readText("app/src/main/java/com/music/myusiq/ui/adapters/TrackAdapter.kt")
+    private val seekBar = readText("app/src/main/java/com/music/myusiq/ui/components/AnimatedWaveSeekBar.kt")
+    private val sleepSheet = readText("app/src/main/java/com/music/myusiq/ui/components/SleepTimerBottomSheet.kt")
 
     @Test
     fun `every page including hidden settings pages is rebuilt on theme change`() {
@@ -92,7 +92,8 @@ class ThemeRefreshContractTest {
         )
         assertTrue(applier.contains("design_bottom_sheet"))
         assertTrue(applier.contains("window.setDimAmount(SystemBarIcons.dimAmountFor(sheetColor))"))
-        assertTrue(applier.contains("applySystemBarIcons(window, sheetColor)"))
+        assertTrue(applier.contains("applySystemBarIcons(window, statusSurface, sheetColor)"))
+        assertTrue(applier.contains("activity.barSurfaceColor()"))
         assertTrue(applier.contains("rebuildFragmentView(manager, fragment)"))
         assertTrue(applier.contains("if (fragment is ThemeRefreshable) fragment.refreshTheme()"))
         assertTrue(sleepSheet.contains("ThemeRefreshable"))
@@ -145,7 +146,9 @@ class ThemeRefreshContractTest {
         assertFalse(applier.contains("barIconsAreDark"))
         assertFalse(applier.contains("PlayerButtonColors.relativeLuminance(background) > 0.5"))
         assertTrue(applier.contains("fun applySystemBarIcons(window: Window?, surfaceColor: Int)"))
-        assertTrue(applier.contains("SystemBarIcons.needsDarkIcons(surfaceColor)"))
+        assertTrue(applier.contains("fun applySystemBarIcons(\n        window: Window?,\n        statusBarSurfaceColor: Int,\n        navigationBarSurfaceColor: Int,"))
+        assertTrue(applier.contains("SystemBarIcons.needsDarkIcons(statusBarSurfaceColor)"))
+        assertTrue(applier.contains("SystemBarIcons.needsDarkIcons(navigationBarSurfaceColor)"))
         assertTrue(main.contains("currentPlayerSurfaceColor"))
         assertTrue(main.contains("playerSurfaceColor"))
         assertTrue(main.contains("barSurfaceColor()"))
@@ -173,10 +176,14 @@ class ThemeRefreshContractTest {
             "PulseLoadingView.kt",
             "PeqResponseView.kt",
         ).forEach { name ->
-            val text = file("app/src/main/java/com/music/myusiq/ui/components/$name").readText()
+            val text = readText("app/src/main/java/com/music/myusiq/ui/components/$name")
             assertTrue("$name must refresh theme colours", text.contains("refreshThemeColors"))
         }
     }
 
     private fun file(path: String) = if (File(path).exists()) File(path) else File(path.removePrefix("app/"))
+
+    /** Reads a source file with LF line endings on every checkout, including Windows CRLF. */
+    private fun readText(path: String): String =
+        file(path).readText().replace("\r\n", "\n")
 }

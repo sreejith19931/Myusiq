@@ -73,6 +73,10 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     /** Password, interval and retention waiting for the folder picker (F2). */
     private var pendingScheduledConfig: Triple<String, Int, Int>? = null
 
+    /** Auto-hides the short backup progress/success panel. */
+    private val backupPanelHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var backupPanelHideRunnable: Runnable? = null
+
     // ------------------------------------------- scheduled encrypted backup
 
     private val scheduledFolderLauncher =
@@ -251,10 +255,13 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     }
 
     private fun startExport(uri: Uri, password: String?) {
+        showBackupPanel(R.string.backup_in_progress, percent = 0)
         val dialog = showTransferDialog(getString(R.string.backup_in_progress))
         if (!BackupService.startExport(requireContext().applicationContext, uri, password)) {
             dialog.dismiss()
             transferDialog = null
+            showBackupPanel(R.string.backup_failed, percent = null)
+            hideBackupPanelLater()
             Toast.makeText(requireContext(), R.string.backup_failed, Toast.LENGTH_LONG).show()
         }
     }
@@ -368,6 +375,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             preview.edits,
             preview.historyEntries,
             preview.folders,
+            preview.lyricOverrides,
         )
         // Say this before a replace wipes the library, not after.
         val unreadable = if (preview.unreadableFolders > 0) {
@@ -382,17 +390,26 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             unreadableFoldersLine = unreadable,
         )
 
-        MaterialAlertDialogBuilder(requireContext())
+        val dialog = MaterialAlertDialogBuilder(requireContext())
             .setTitle(R.string.restore_preview_title)
             .setMessage(message)
             .setNegativeButton(R.string.cancel, null)
             .setNeutralButton(R.string.restore_mode_merge) { _, _ ->
                 startRestore(uri, BackupManager.RestoreMode.MERGE, pendingRestorePassword)
             }
-            .setPositiveButton(R.string.restore_mode_replace) { _, _ ->
-                startRestore(uri, BackupManager.RestoreMode.REPLACE, pendingRestorePassword)
-            }
+            .setPositiveButton(R.string.restore_mode_replace, null)
             .show()
+        // Replace wipes the current library: give touch feedback and disable
+        // the button before the restore starts, so a second tap cannot fire.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.let { button ->
+            button.setOnClickListener {
+                button.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+                button.isEnabled = false
+                button.text = getString(R.string.restore_in_progress)
+                startRestore(uri, BackupManager.RestoreMode.REPLACE, pendingRestorePassword)
+                dialog.dismiss()
+            }
+        }
     }
 
     private fun startRestore(
@@ -429,6 +446,9 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                     )
                 )
             updateTransferProgress(dialog, status.progress / 100f, status.files)
+            if (status.kind == BackupJobKind.EXPORT) {
+                showBackupPanel(R.string.backup_in_progress, percent = status.progress)
+            }
             return
         }
         if (status.id == 0L || status.id == handledJobId) return
@@ -449,7 +469,42 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             BackupManager.ExportResult.Cancelled -> R.string.backup_cancelled
             else -> R.string.backup_failed
         }
+        showBackupPanel(message, percent = null)
+        hideBackupPanelLater()
         Toast.makeText(requireContext(), getString(message), Toast.LENGTH_LONG).show()
+    }
+
+    /** Short inline panel so a backup result is visible without catching a toast. */
+    private fun showBackupPanel(titleRes: Int, percent: Int?) {
+        val root = view ?: return
+        val card = root.findViewById<View>(R.id.backupStatusCard) ?: return
+        val title = root.findViewById<TextView>(R.id.tvBackupStatusTitle)
+        val detail = root.findViewById<TextView>(R.id.tvBackupStatusDetail)
+        val progress = root.findViewById<ProgressBar>(R.id.backupStatusProgress)
+        backupPanelHideRunnable?.let { backupPanelHandler.removeCallbacks(it) }
+        backupPanelHideRunnable = null
+        card.isVisible = true
+        title.text = getString(titleRes)
+        if (percent != null) {
+            val safe = percent.coerceIn(0, 100)
+            progress.isVisible = true
+            progress.progress = safe
+            detail.isVisible = true
+            detail.text = getString(R.string.backup_job_progress, safe)
+        } else {
+            progress.isVisible = false
+            detail.isVisible = false
+        }
+    }
+
+    private fun hideBackupPanelLater(delayMs: Long = 4500L) {
+        val root = view ?: return
+        backupPanelHideRunnable?.let { backupPanelHandler.removeCallbacks(it) }
+        val hide = Runnable {
+            root.findViewById<View>(R.id.backupStatusCard)?.isVisible = false
+        }
+        backupPanelHideRunnable = hide
+        backupPanelHandler.postDelayed(hide, delayMs)
     }
 
     private fun showRestoreResult(result: BackupManager.RestoreResult?) {
@@ -779,6 +834,8 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         // collected and can be shown over another screen.
         transferDialog?.dismiss()
         transferDialog = null
+        backupPanelHideRunnable?.let { backupPanelHandler.removeCallbacks(it) }
+        backupPanelHideRunnable = null
         super.onDestroyView()
     }
 

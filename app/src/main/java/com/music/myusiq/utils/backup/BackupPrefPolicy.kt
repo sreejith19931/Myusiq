@@ -48,6 +48,7 @@ object BackupPrefPolicy {
         "lyric_global_offset_ms",
         "last_tab",
         "restore_offer_shown",
+        "skip_tips",
         "restored_folders_checked",
         // Parametric EQ and visualiser
         "peq_enabled",

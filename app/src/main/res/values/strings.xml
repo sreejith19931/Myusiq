@@ -748,7 +748,7 @@
     <string name="restore_preview_title">Check this backup</string>
     <string name="restore_preview_unknown_date">an unknown date</string>
     <string name="restore_preview_unknown_version">an unknown version</string>
-    <string name="restore_preview_message">Backup from %1$s, written by Myusiq %2$s.\n\n%3$d playlists (%4$d tracks)\n%5$d favorites\n%6$d tag edits\n%7$d history entries\n%8$d folder settings</string>
+    <string name="restore_preview_message">Backup from %1$s, written by Myusiq %2$s.\n\n%3$d playlists (%4$d tracks)\n%5$d favorites\n%6$d tag edits\n%7$d history entries\n%8$d folder settings\n%9$d lyric overrides</string>
     <string name="recovered_data_title">Recovered data</string>
     <string name="recovered_data_desc">Database copies kept before an update or after a reset</string>
     <string name="recovered_data_message">A copy of the database is kept before a database update and when a database cannot be opened. Pick a copy to export it, or delete the older copies.</string>
@@ -858,4 +858,9 @@
     <string name="settings_hub_library_subtitle">Rescan, folder filters, Library Janitor</string>
     <string name="settings_hub_maintenance_subtitle">Backup, restore, updates, reset</string>
     <string name="settings_hub_about_subtitle">Version, what\'s new, report a bug</string>
+    <string name="sleep_timer_active_countdown">Timer set · %1$s left</string>
+    <string name="eq_active_preset">Active preset: %1$s</string>
+    <string name="skip_tips_title">Skip tips and guides</string>
+    <string name="skip_tips_desc">Do not show What\'s new cards or page guides. You can still open What\'s new from Settings.</string>
+    <string name="skip_all_tips">Skip all tips</string>
 </resources>

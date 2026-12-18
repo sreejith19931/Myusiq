@@ -460,7 +460,8 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
     private fun pageSurfaceColor(): Int =
         ThemeUtils.getThemeColor(this, com.google.android.material.R.attr.colorSurface)
 
-    private fun barSurfaceColor(): Int {
+    /** The surface behind the status bar: player when expanded, else page. */
+    fun barSurfaceColor(): Int {
         val playerVisible = ::bottomSheetBehavior.isInitialized &&
             bottomSheetBehavior.state == BottomSheetBehavior.STATE_EXPANDED
         return if (playerVisible) playerSurfaceColor ?: pageSurfaceColor() else pageSurfaceColor()

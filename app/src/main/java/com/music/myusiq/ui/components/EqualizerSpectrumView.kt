@@ -90,8 +90,8 @@ class EqualizerSpectrumView @JvmOverloads constructor(
 
         onSurfaceVariantColor = ThemeUtils.getThemeColor(context, android.R.attr.textColorSecondary)
 
-        gridPaint.color = ColorUtils.setAlphaComponent(onSurfaceVariantColor, 60)
-        gridTextPaint.color = ColorUtils.setAlphaComponent(onSurfaceVariantColor, 120)
+        gridPaint.color = ColorUtils.setAlphaComponent(onSurfaceVariantColor, 90)
+        gridTextPaint.color = ColorUtils.setAlphaComponent(onSurfaceVariantColor, 180)
         curvePaint.color = primaryColor
         barPaint.color = ColorUtils.setAlphaComponent(primaryColor, 140)
     }
@@ -118,7 +118,7 @@ class EqualizerSpectrumView @JvmOverloads constructor(
 
     fun setEqEnabled(enabled: Boolean) {
         this.isEqEnabled = enabled
-        alpha = if (enabled) 1.0f else 0.4f
+        alpha = if (enabled) 1.0f else 0.85f
         contentDescription = context.getString(
             if (enabled) R.string.a11y_eq_spectrum_on else R.string.a11y_eq_spectrum_off,
         )

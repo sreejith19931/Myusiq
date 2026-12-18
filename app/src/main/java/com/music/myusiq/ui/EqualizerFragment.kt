@@ -2,6 +2,8 @@ package com.music.myusiq.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -21,6 +23,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.chip.Chip
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import kotlinx.coroutines.flow.collectLatest
@@ -39,6 +42,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
     private var glPresetContainer: GridLayout? = null
     private var llBandsContainer: LinearLayout? = null
     private var switchEqualizer: MaterialSwitch? = null
+    private var tvActiveEqPreset: TextView? = null
     private var spinnerDeviceProfile: MaterialAutoCompleteTextView? = null
     private var llCustomSlidersWrapper: LinearLayout? = null
     private var equalizerSpectrumView: EqualizerSpectrumView? = null
@@ -300,6 +304,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         llCustomSlidersWrapper = view.findViewById(R.id.llCustomSlidersWrapper)
         llBandsContainer = view.findViewById(R.id.llBandsContainer)
         switchEqualizer = view.findViewById(R.id.switchEqualizer)
+        tvActiveEqPreset = view.findViewById(R.id.tvActiveEqPreset)
         spinnerDeviceProfile = view.findViewById(R.id.spinnerDeviceProfile)
 
         val context = context ?: return
@@ -610,6 +615,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         val safeContext = context ?: return
         val safeAppContext = safeContext.applicationContext
         val currentlySavedPreset = EqualizerManager.getActivePresetForProfile(safeAppContext)
+        tvActiveEqPreset?.text = getString(R.string.eq_active_preset, currentlySavedPreset)
         val allPresets = EqualizerManager.getAllPresets(safeAppContext)
 
         for (presetName in allPresets.keys) {
@@ -641,6 +647,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                         EqualizerManager.applyPresetToHardware(safeAppContext, presetName)
                         handleCustomSlidersVisibility(showSliders = false)
                     }
+                    tvActiveEqPreset?.text = getString(R.string.eq_active_preset, presetName)
                     updateSpectrumCurve()
                 }
             }
@@ -745,6 +752,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                             val child = container.getChildAt(i) as? Chip
                             child?.isChecked = child.text == "Custom"
                         }
+                        tvActiveEqPreset?.text = getString(R.string.eq_active_preset, "Custom")
                     }
                 },
             )
@@ -759,7 +767,11 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
 
         glPresetContainer?.let { container ->
             for (i in 0 until container.childCount) {
-                container.getChildAt(i).isEnabled = isEnabled
+                val child = container.getChildAt(i)
+                child.isEnabled = isEnabled
+                (child as? Chip)?.let { chip ->
+                    stylePresetChip(chip, isEnabled)
+                }
             }
         }
 
@@ -767,9 +779,56 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
             for (i in 0 until bandsContainer.childCount) {
                 val child = bandsContainer.getChildAt(i)
                 child.findViewById<SeekBar>(R.id.sbBandSlider)?.isEnabled = isEnabled
-                child.alpha = if (isEnabled) 1.0f else 0.35f
+                child.alpha = if (isEnabled) 1.0f else 0.8f
             }
         }
+    }
+
+    /**
+     * Disabled chips keep full-opacity text and a visible container instead of
+     * the Material 38% disabled fade, which made labels unreadable when the
+     * Master Equalizer was off.
+     */
+    private fun stylePresetChip(chip: Chip, enabled: Boolean) {
+        val ctx = context ?: return
+        val onSurfaceVariant = MaterialColors.getColor(
+            ctx,
+            com.google.android.material.R.attr.colorOnSurfaceVariant,
+            Color.GRAY,
+        )
+        val secondaryContainer = MaterialColors.getColor(
+            ctx,
+            com.google.android.material.R.attr.colorSecondaryContainer,
+            Color.LTGRAY,
+        )
+        val onSecondaryContainer = MaterialColors.getColor(
+            ctx,
+            com.google.android.material.R.attr.colorOnSecondaryContainer,
+            Color.BLACK,
+        )
+        val outline = MaterialColors.getColor(
+            ctx,
+            com.google.android.material.R.attr.colorOutline,
+            Color.GRAY,
+        )
+        val selectedBg = secondaryContainer
+        val selectedInk = onSecondaryContainer
+        val checked = intArrayOf(android.R.attr.state_checked)
+        val empty = intArrayOf()
+        chip.isEnabled = enabled
+        chip.alpha = 1f
+        chip.setTextColor(
+            ColorStateList(arrayOf(checked, empty), intArrayOf(selectedInk, onSurfaceVariant)),
+        )
+        chip.chipBackgroundColor = ColorStateList(
+            arrayOf(checked, empty),
+            intArrayOf(selectedBg, Color.TRANSPARENT),
+        )
+        chip.chipStrokeColor = ColorStateList(
+            arrayOf(checked, empty),
+            intArrayOf(selectedInk, outline),
+        )
+        chip.chipIconTint = ColorStateList(arrayOf(checked, empty), intArrayOf(selectedInk, onSurfaceVariant))
     }
 
     override fun onResume() {

@@ -160,6 +160,16 @@ class LyricsSweepColorsTest {
     }
 
     @Test
+    fun `the lyric overlay pill ink reaches seven to one on every cover`() {
+        val pill = 0xFF17151B.toInt()
+        covers.forEach { cover ->
+            val ink = PlayerPageColors.readable(cover, pill, 7.0, 0xFFFFFFFF.toInt())
+            val ratio = PlayerButtonColors.contrastRatio(ink, pill)
+            assertTrue("ink ${hex(ink)} for cover ${hex(cover)} gave $ratio", ratio >= 7.0)
+        }
+    }
+
+    @Test
     fun `the sweep colours are opaque`() {
         covers.forEach { cover ->
             val colors = sweep(cover)

@@ -54,6 +54,7 @@ object ChangelogManager {
     fun showChangelog(activity: Activity) = checkAndShowChangelog(activity, forceShow = true)
 
     fun checkAndShowChangelog(activity: Activity, forceShow: Boolean = false) {
+        if (!forceShow && MyusiqPrefs.skipTips(activity)) return
         val prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val lastSeenVersionCode = prefs.getInt(KEY_LAST_VERSION_CODE, 0)
 
@@ -86,6 +87,7 @@ object ChangelogManager {
         val tvSub = dialogView.findViewById<TextView>(R.id.tvChangelogSub)
         val items = dialogView.findViewById<LinearLayout>(R.id.changelogItems)
         val btnGotIt = dialogView.findViewById<MaterialButton>(R.id.btnChangelogGotIt)
+        val btnSkipTips = dialogView.findViewById<MaterialButton>(R.id.btnChangelogSkipTips)
 
         tvTitle.text = activity.getString(
             if (isBetaBuild) R.string.whats_new_title_beta else R.string.whats_new_title
@@ -115,6 +117,11 @@ object ChangelogManager {
         }
 
         btnGotIt.setOnClickListener {
+            dialog.dismiss()
+        }
+
+        btnSkipTips.setOnClickListener {
+            MyusiqPrefs.setSkipTips(activity, true)
             dialog.dismiss()
         }
 

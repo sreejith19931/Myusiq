@@ -92,17 +92,32 @@ object ThemeApplier {
 
     /** Sets status and navigation bar icons from the surface actually on screen. */
     fun applySystemBarIcons(window: Window?, surfaceColor: Int) {
+        applySystemBarIcons(window, surfaceColor, surfaceColor)
+    }
+
+    /**
+     * Sets the status bar icons from [statusBarSurfaceColor] and the navigation
+     * bar icons from [navigationBarSurfaceColor]. An open sheet keeps its own
+     * surface behind the navigation bar, but the status bar sits over the page
+     * or player behind the sheet, so its icons must match that surface.
+     */
+    fun applySystemBarIcons(
+        window: Window?,
+        statusBarSurfaceColor: Int,
+        navigationBarSurfaceColor: Int,
+    ) {
         if (window == null) return
         val controller = WindowCompat.getInsetsController(window, window.decorView)
-        val darkIcons = SystemBarIcons.needsDarkIcons(surfaceColor)
-        controller.isAppearanceLightStatusBars = darkIcons
-        controller.isAppearanceLightNavigationBars = darkIcons
+        controller.isAppearanceLightStatusBars = SystemBarIcons.needsDarkIcons(statusBarSurfaceColor)
+        controller.isAppearanceLightNavigationBars =
+            SystemBarIcons.needsDarkIcons(navigationBarSurfaceColor)
     }
 
     /**
      * Tints an open bottom sheet window from the live Activity palette, sets
-     * its bar icons from the sheet surface and sets a dim that matches that
-     * surface.
+     * its status bar icons from the page/player surface behind the status bar,
+     * its navigation bar icons from the sheet surface and a dim that matches
+     * that surface.
      *
      * Dialog fragments are built again with a new dialog context that inherits
      * the live Activity theme, so the sheet labels and widgets already resolve
@@ -116,7 +131,12 @@ object ThemeApplier {
             activity, com.google.android.material.R.attr.colorSurfaceContainerLow,
         )
         window.setDimAmount(SystemBarIcons.dimAmountFor(sheetColor))
-        applySystemBarIcons(window, sheetColor)
+        val statusSurface = if (activity is MainActivity) {
+            activity.barSurfaceColor()
+        } else {
+            ThemeUtils.getThemeColor(activity, com.google.android.material.R.attr.colorSurface)
+        }
+        applySystemBarIcons(window, statusSurface, sheetColor)
         val sheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
         if (sheet != null) {
             val background = sheet.background?.mutate()

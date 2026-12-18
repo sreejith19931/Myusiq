@@ -31,6 +31,7 @@ object PageGuideManager {
         features: List<GuideFeatureItem>,
         forceShow: Boolean = false
     ) {
+        if (!forceShow && MyusiqPrefs.skipTips(context)) return
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val keyName = "has_seen_guide_$pageKey"
         
@@ -64,6 +65,7 @@ object PageGuideManager {
         val ivHeaderIcon = dialogView.findViewById<ImageView>(R.id.ivPageGuideHeaderIcon)
         val container = dialogView.findViewById<android.widget.LinearLayout>(R.id.layoutGuideFeaturesContainer)
         val btnGotIt = dialogView.findViewById<MaterialButton>(R.id.btnGuideGotIt)
+        val btnSkipTips = dialogView.findViewById<MaterialButton>(R.id.btnGuideSkipTips)
 
         tvTitle.text = pageTitle
         ivHeaderIcon.setImageResource(headerIconRes)
@@ -87,6 +89,12 @@ object PageGuideManager {
             .create()
 
         btnGotIt.setOnClickListener {
+            prefs.edit { putBoolean(keyName, true) }
+            dialog.dismiss()
+        }
+
+        btnSkipTips.setOnClickListener {
+            MyusiqPrefs.setSkipTips(context, true)
             prefs.edit { putBoolean(keyName, true) }
             dialog.dismiss()
         }

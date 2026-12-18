@@ -62,6 +62,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         val switchBlurredBackground = view.findViewById<MaterialSwitch>(R.id.switchBlurredBackground)
         val switchFftVisualizer = view.findViewById<MaterialSwitch>(R.id.switchFftVisualizer)
         val switchAppTypography = view.findViewById<MaterialSwitch>(R.id.switchAppTypography)
+        val switchSkipTips = view.findViewById<MaterialSwitch>(R.id.switchSkipTips)
 
         // Wait for the saved values before accepting taps, so a fast tap cannot
         // write a default over the stored theme or palette.
@@ -71,6 +72,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         switchBlurredBackground.isEnabled = false
         switchFftVisualizer.isEnabled = false
         switchAppTypography.isEnabled = false
+        switchSkipTips.isEnabled = false
 
         val swatches = mapOf(
             "system_colors" to view.findViewById<View>(R.id.paletteDefault),
@@ -135,6 +137,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             // FFT
             switchFftVisualizer.isChecked =
                 com.music.myusiq.utils.MyusiqPrefs.bool(com.music.myusiq.utils.MyusiqPrefs.get(requireContext()), com.music.myusiq.utils.MyusiqPrefs.KEY_FFT_VISUALIZER, false)
+            switchSkipTips.isChecked = com.music.myusiq.utils.MyusiqPrefs.skipTips(requireContext())
 
             toggleThemeMode.isEnabled = true
             switchColorPalette.isEnabled = true
@@ -142,10 +145,11 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             switchBlurredBackground.isEnabled = true
             switchFftVisualizer.isEnabled = true
             switchAppTypography.isEnabled = true
+            switchSkipTips.isEnabled = true
             isInitialSetup = false
         }
 
-        setupListeners(toggleThemeMode, switchColorPalette, swatches, switchAlbumArtTheming, switchBlurredBackground, switchFftVisualizer, switchAppTypography)
+        setupListeners(toggleThemeMode, switchColorPalette, swatches, switchAlbumArtTheming, switchBlurredBackground, switchFftVisualizer, switchAppTypography, switchSkipTips)
     }
 
     private fun setupListeners(
@@ -155,7 +159,8 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         switchAlbumArtTheming: MaterialSwitch,
         switchBlurredBackground: MaterialSwitch,
         switchFftVisualizer: MaterialSwitch,
-        switchAppTypography: MaterialSwitch
+        switchAppTypography: MaterialSwitch,
+        switchSkipTips: MaterialSwitch
     ) {
         toggleThemeMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
             // Picking the saved mode above checks a button here. Without this
@@ -254,6 +259,11 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 themeManager.saveUseCustomFont(isChecked)
                 activity?.recreate()
             }
+        }
+
+        switchSkipTips.setOnCheckedChangeListener { _, isChecked ->
+            if (isInitialSetup) return@setOnCheckedChangeListener
+            com.music.myusiq.utils.MyusiqPrefs.setSkipTips(requireContext(), isChecked)
         }
     }
 

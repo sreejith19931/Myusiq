@@ -54,6 +54,7 @@ object MyusiqPrefs {
     const val KEY_JANITOR_INITIAL_SCAN_DONE = "janitor_initial_scan_done"
     const val KEY_LAST_TAB = "last_tab"
     const val KEY_RESTORE_OFFER_SHOWN = "restore_offer_shown"
+    const val KEY_SKIP_TIPS = "skip_tips"
 
     /** Every key this facade owns, for contract tests and allowlists. */
     val ALL_KEYS: List<String> = listOf(
@@ -91,6 +92,7 @@ object MyusiqPrefs {
         KEY_JANITOR_INITIAL_SCAN_DONE,
         KEY_LAST_TAB,
         KEY_RESTORE_OFFER_SHOWN,
+        KEY_SKIP_TIPS,
     )
 
     fun get(context: Context): SharedPreferences =
@@ -354,4 +356,11 @@ object MyusiqPrefs {
 
     fun setRestoreOfferShown(context: Context, shown: Boolean = true) =
         putBool(context, KEY_RESTORE_OFFER_SHOWN, shown)
+
+    /** True when the user asked to stop showing What's new cards and page guides. */
+    fun skipTips(context: Context): Boolean =
+        bool(get(context), KEY_SKIP_TIPS, false)
+
+    fun setSkipTips(context: Context, skip: Boolean) =
+        putBool(context, KEY_SKIP_TIPS, skip)
 }

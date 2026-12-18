@@ -100,6 +100,8 @@ object BackupManager {
         val edits: Int,
         val historyEntries: Int,
         val folders: Int,
+        /** Lyric overrides stored in the backup. */
+        val lyricOverrides: Int = 0,
         /** Folders in the file that this device cannot open. */
         val unreadableFolders: Int = 0,
         /** True when the file is locked and needs its password first. */
@@ -391,6 +393,7 @@ object BackupManager {
                 edits = payload.overrides.orEmpty().filterNotNull().size,
                 historyEntries = payload.history.orEmpty().filterNotNull().size,
                 folders = payload.folders.orEmpty().filterNotNull().size,
+                lyricOverrides = payload.lyrics.orEmpty().filterNotNull().size,
                 // Shown before a replace wipes the library, so the user knows
                 // why the restored library may scan empty on this phone.
                 unreadableFolders = countUnreadable(folderUris(payload), canReadFolders(context)),
