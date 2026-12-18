@@ -147,9 +147,11 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             switchAppTypography.isEnabled = true
             switchSkipTips.isEnabled = true
             isInitialSetup = false
+            view.bindSwitchRows()
         }
 
         setupListeners(toggleThemeMode, switchColorPalette, swatches, switchAlbumArtTheming, switchBlurredBackground, switchFftVisualizer, switchAppTypography, switchSkipTips)
+        view.bindSwitchRows()
     }
 
     private fun setupListeners(

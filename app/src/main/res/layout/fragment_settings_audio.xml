@@ -96,11 +96,15 @@
 
                 <!-- ReplayGain -->
                 <LinearLayout
+                    android:id="@+id/rowReplayGain"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -136,11 +140,15 @@
 
                 <!-- Fade In -->
                 <LinearLayout
+                    android:id="@+id/rowFadeIn"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -176,11 +184,15 @@
 
                 <!-- Mood Auto-DJ -->
                 <LinearLayout
+                    android:id="@+id/rowAutoDj"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -216,11 +228,15 @@
 
                 <!-- Ducking -->
                 <LinearLayout
+                    android:id="@+id/rowDucking"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -256,11 +272,15 @@
 
                 <!-- Skip silence -->
                 <LinearLayout
+                    android:id="@+id/rowSkipSilence"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -411,11 +431,15 @@
 
                 <!-- Mono -->
                 <LinearLayout
+                    android:id="@+id/rowMono"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -481,13 +505,17 @@
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="12dp">
+                    android:orientation="vertical">
                     <LinearLayout
+                        android:id="@+id/rowCrossfade"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:gravity="center_vertical">
+                        android:gravity="center_vertical"
+                        android:padding="12dp"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true">
                         <ImageView
                             android:layout_width="24dp"
                             android:layout_height="24dp"
@@ -523,7 +551,9 @@
                         android:id="@+id/sliderCrossfade"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="40dp"
+                        android:layout_marginStart="52dp"
+                        android:layout_marginEnd="12dp"
+                        android:layout_marginBottom="12dp"
                         android:valueFrom="1.0"
                         android:valueTo="10.0"
                         android:stepSize="1.0"
@@ -536,11 +566,15 @@
 
                 <!-- Shake to Shuffle -->
                 <LinearLayout
+                    android:id="@+id/rowShakeToShuffle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -604,11 +638,15 @@
 
                 <!-- Bluetooth Auto-Resume -->
                 <LinearLayout
+                    android:id="@+id/rowBtResume"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -644,11 +682,15 @@
 
                 <!-- Unplug Auto-Pause -->
                 <LinearLayout
+                    android:id="@+id/rowUnplugPause"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -712,11 +754,15 @@
 
                 <!-- Audio Quality Badge -->
                 <LinearLayout
+                    android:id="@+id/rowAudioQualityBadge"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -798,11 +844,15 @@
 
                 <!-- Scrobbling: ListenBrainz -->
                 <LinearLayout
+                    android:id="@+id/rowScrobbleLb"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -869,11 +919,15 @@
 
                 <!-- Scrobbling: Last.fm -->
                 <LinearLayout
+                    android:id="@+id/rowScrobbleLf"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"

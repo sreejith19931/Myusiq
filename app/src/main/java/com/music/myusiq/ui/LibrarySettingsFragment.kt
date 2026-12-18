@@ -99,10 +99,6 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
             }
         }
 
-        view.findViewById<View>(R.id.rowAutoImprove)?.setOnClickListener {
-            switchAutoImprove.isChecked = !switchAutoImprove.isChecked
-        }
-
         view.findViewById<View>(R.id.rowLibraryJanitor).setOnClickListener {
             parentFragmentManager.beginTransaction()
                 .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
@@ -120,5 +116,7 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
                 .addToBackStack(null)
                 .commit()
         }
+
+        view.bindSwitchRows()
     }
 }

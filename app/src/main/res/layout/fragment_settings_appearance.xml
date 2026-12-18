@@ -99,11 +99,15 @@
 
                 <!-- Custom Palette -->
                 <LinearLayout
+                    android:id="@+id/rowColorPalette"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -178,11 +182,15 @@
 
                 <!-- Adaptive Colors -->
                 <LinearLayout
+                    android:id="@+id/rowAlbumArtTheming"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -230,11 +238,15 @@
 
                 <!-- Blurred Background -->
                 <LinearLayout
+                    android:id="@+id/rowBlurredBackground"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -270,11 +282,15 @@
 
                 <!-- FFT Waveform Visualizer -->
                 <LinearLayout
+                    android:id="@+id/rowFftVisualizer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -343,7 +359,10 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"
@@ -384,7 +403,10 @@
                     android:layout_height="wrap_content"
                     android:orientation="horizontal"
                     android:gravity="center_vertical"
-                    android:padding="12dp">
+                    android:padding="12dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true">
                     <ImageView
                         android:layout_width="24dp"
                         android:layout_height="24dp"

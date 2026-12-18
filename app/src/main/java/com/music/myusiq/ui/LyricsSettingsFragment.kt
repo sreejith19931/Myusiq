@@ -76,6 +76,8 @@ class LyricsSettingsFragment : Fragment(R.layout.fragment_settings_lyrics) {
         view.findViewById<View>(R.id.btnGlobalOffsetReset).setOnClickListener {
             setGlobalOffset(0L)
         }
+
+        view.bindSwitchRows()
     }
 
     private fun setGlobalOffset(ms: Long) {

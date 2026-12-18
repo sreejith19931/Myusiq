@@ -597,6 +597,8 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                 )
             )
         }
+
+        view.bindSwitchRows()
     }
 
     private fun updateSpectrumCurve() {

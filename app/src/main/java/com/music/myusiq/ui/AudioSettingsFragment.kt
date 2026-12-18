@@ -359,6 +359,7 @@ class AudioSettingsFragment : Fragment(R.layout.fragment_settings_audio) {
         }
 
         updateLastFmStatus(view)
+        view.bindSwitchRows()
     }
 
     private fun validateListenBrainzToken(
