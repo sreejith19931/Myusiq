@@ -29,6 +29,7 @@ import androidx.core.app.NotificationCompat
 import android.os.Binder
 import android.os.Bundle
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.MediaStore
 import com.music.myusiq.utils.AppLog as Log
 import java.util.concurrent.Executor
@@ -107,6 +108,9 @@ class PlaybackService : MediaLibraryService() {
         /** Short messages about playback: a skipped track, the queue end. */
         private const val CHANNEL_PLAYBACK_STATUS = "playback_status"
         private const val STATUS_NOTIFICATION_ID = 1002
+
+        /** Controller package Android Auto uses when it projects to the car. */
+        private const val CAR_PROJECTION_CONTROLLER_PACKAGE = "com.google.android.projection.gearhead"
 
         fun getInstance(): PlaybackService? = activeInstance?.get()
     }
@@ -192,6 +196,8 @@ class PlaybackService : MediaLibraryService() {
     private var lastBluetoothConnectionTime: Long = 0L
     private var consecutiveErrorCount = 0
     private var audioRetryUsedForItem = false
+    private var audioSinkRetriesUsed = 0
+    private var audioRouteOrFocusChangedAtMs = 0L
     private var stablePlaybackJob: Job? = null
     private var lastHistoryPrune = 0L
 
@@ -281,6 +287,16 @@ class PlaybackService : MediaLibraryService() {
     private var hasAudioFocus = false
     /** True while a delayed focus request is waiting for the gain callback. */
     private var pendingAudioFocus = false
+    /** When the Android Auto media controller last left; 0 until it leaves. */
+    private var carProjectionExitAtMs = 0L
+    /** When the last permanent focus loss was delivered. */
+    private var lastPermanentLossAtMs = 0L
+    /** Saved position when that permanent loss paused playback. */
+    private var lastPermanentLossPositionMs = 0L
+    /** True after a permanent loss paused active playback and the car may still leave. */
+    private var permanentLossPausedPlayback = false
+    /** One delayed focus request after Android Auto leaves the car screen. */
+    private var carExitFocusRetryJob: Job? = null
     /** Position restored from the last session, applied once the player is ready. */
     private var pendingStartPositionMs = 0L
     private var positionSaveJob: Job? = null
@@ -308,10 +324,30 @@ class PlaybackService : MediaLibraryService() {
             else -> null
         } ?: return@OnAudioFocusChangeListener
 
+        val now = SystemClock.elapsedRealtime()
+        audioRouteOrFocusChangedAtMs = now
+        val player = sessionPlayer()
+        val wasPlaying = player.isPlaying
+        val wasInterrupted = pausedForFocusLoss
+        val carExit = change == FocusChange.LOSS &&
+            AudioFocusPolicy.isRecentCarExit(now, carProjectionExitAtMs)
+
         // The decision lives in AudioFocusPolicy and is unit tested, so the car
         // can no longer stop the music with a duck request or lose the resume
         // when navigation speaks twice in a row.
-        val outcome = AudioFocusPolicy.decide(change, pausedForFocusLoss, sessionPlayer().isPlaying)
+        val outcome = AudioFocusPolicy.decide(
+            change = change,
+            interrupted = wasInterrupted,
+            isPlaying = wasPlaying,
+            lossSource = if (carExit) FocusLossSource.CAR_EXIT else FocusLossSource.OTHER_APP,
+        )
+
+        if (change == FocusChange.LOSS) {
+            lastPermanentLossAtMs = now
+            lastPermanentLossPositionMs = player.currentPosition.coerceAtLeast(0L)
+        } else {
+            permanentLossPausedPlayback = false
+        }
 
         if (outcome.clearDuck) {
             duckingFactor = 1.0f
@@ -323,11 +359,15 @@ class PlaybackService : MediaLibraryService() {
         }
         if (outcome.pause) {
             // Act on the session player so a cast session pauses too.
-            sessionPlayer().pause()
+            player.pause()
             hasAudioFocus = false
+            if (change == FocusChange.LOSS) {
+                // If Android Auto leaves just after this loss, the controller
+                // disconnect handler starts the retry instead.
+                permanentLossPausedPlayback = !carExit && (wasPlaying || wasInterrupted)
+            }
         }
         if (outcome.resume) {
-            val player = sessionPlayer()
             if (player.mediaItemCount > 0) {
                 // The gain means focus is ours again; no new request is needed.
                 hasAudioFocus = true
@@ -336,6 +376,67 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         pausedForFocusLoss = outcome.resumeAfterwards
+        outcome.retryFocusAfterMs?.let {
+            scheduleCarExitFocusRetry(lastPermanentLossPositionMs)
+        }
+    }
+
+    /**
+     * After Android Auto leaves mid-track, the system sends a permanent focus
+     * loss. Ask for focus once after a short delay and resume at the saved
+     * position only if it is granted. A manual pause and a pause from another
+     * app never get here.
+     */
+    private fun scheduleCarExitFocusRetry(resumePositionMs: Long) {
+        carExitFocusRetryJob?.cancel()
+        permanentLossPausedPlayback = false
+        carExitFocusRetryJob = serviceScope.launch {
+            delay(AudioFocusPolicy.CAR_EXIT_FOCUS_RETRY_MS)
+            val player = sessionPlayer()
+            if (hasAudioFocus || player.isPlaying || !pausedForFocusLoss) return@launch
+            if (player.mediaItemCount == 0) return@launch
+            if (resumePositionMs >= 0L) player.seekTo(resumePositionMs)
+            val granted = requestAudioFocus()
+            if (granted) {
+                pausedForFocusLoss = false
+                player.play()
+                Log.d("PlaybackService", "Car exit: focus granted; resumed at ${player.currentPosition} ms")
+            } else if (!pendingAudioFocus) {
+                pausedForFocusLoss = false
+                Log.d("PlaybackService", "Car exit: focus not granted; staying paused")
+            }
+        }
+    }
+
+    /** Cancels a pending car-exit retry after a manual play or pause. */
+    private fun cancelCarExitFocusRetry() {
+        carExitFocusRetryJob?.cancel()
+        carExitFocusRetryJob = null
+        permanentLossPausedPlayback = false
+    }
+
+    /**
+     * Called when the Android Auto media controller disconnects. If a
+     * permanent focus loss paused playback just before the disconnect, start
+     * the same retry as for a loss that arrives after the disconnect.
+     */
+    private fun handleCarProjectionDisconnected() {
+        val now = SystemClock.elapsedRealtime()
+        carProjectionExitAtMs = now
+        val lossWasRecent = lastPermanentLossAtMs > 0L &&
+            now >= lastPermanentLossAtMs &&
+            now - lastPermanentLossAtMs <= AudioFocusPolicy.CAR_EXIT_WINDOW_MS
+        val pausedByLoss = permanentLossPausedPlayback
+        permanentLossPausedPlayback = false
+        if (!lossWasRecent || !pausedByLoss) return
+        val player = sessionPlayer()
+        if (hasAudioFocus || player.isPlaying) return
+        pausedForFocusLoss = true
+        scheduleCarExitFocusRetry(lastPermanentLossPositionMs)
+        Log.d(
+            "PlaybackService",
+            "Car projection left after a permanent focus loss; retrying focus in ${AudioFocusPolicy.CAR_EXIT_FOCUS_RETRY_MS} ms",
+        )
     }
 
     private fun updateAllPlayersVolume() {
@@ -654,6 +755,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            audioRouteOrFocusChangedAtMs = SystemClock.elapsedRealtime()
             EqualizerManager.handleAudioDeviceRouting(applicationContext, audioManager)
             
             val hasBluetooth = addedDevices?.any { d ->
@@ -687,6 +789,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            audioRouteOrFocusChangedAtMs = SystemClock.elapsedRealtime()
             EqualizerManager.handleAudioDeviceRouting(applicationContext, audioManager)
             val hasBluetoothRemoved = removedDevices?.any { d ->
                 d.isSink && (d.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
@@ -759,6 +862,7 @@ class PlaybackService : MediaLibraryService() {
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
+            audioRouteOrFocusChangedAtMs = SystemClock.elapsedRealtime()
             EqualizerManager.handleAudioDeviceRouting(applicationContext, audioManager)
             
             when (intent.action) {
@@ -1470,6 +1574,9 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+                if (controller.packageName == CAR_PROJECTION_CONTROLLER_PACKAGE) {
+                    carProjectionExitAtMs = 0L
+                }
                 val builder = MediaSession.ConnectionResult.DEFAULT_SESSION_COMMANDS.buildUpon()
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_GET_LIBRARY_ROOT)
                     .add(SessionCommand.COMMAND_CODE_LIBRARY_GET_CHILDREN)
@@ -1508,6 +1615,12 @@ class PlaybackService : MediaLibraryService() {
                     .setAvailableSessionCommands(availableSessionCommands)
                     .setAvailablePlayerCommands(availablePlayerCommands)
                     .build()
+            }
+
+            override fun onDisconnected(session: MediaSession, controller: MediaSession.ControllerInfo) {
+                if (controller.packageName == CAR_PROJECTION_CONTROLLER_PACKAGE) {
+                    handleCarProjectionDisconnected()
+                }
             }
 
             override fun onPlaybackResumption(
@@ -1549,7 +1662,10 @@ class PlaybackService : MediaLibraryService() {
                 if (playerCommand == Player.COMMAND_PLAY_PAUSE) {
                     // A pause from the car screen or the notification is the
                     // user's own pause, not an interruption.
-                    if (exoPlayer.isPlaying) pausedForFocusLoss = false
+                    if (exoPlayer.isPlaying) {
+                        pausedForFocusLoss = false
+                        cancelCarExitFocusRetry()
+                    }
                     val isRecentBtConnection = now - lastBluetoothConnectionTime < 2000 // 2 seconds window
                     val autoResumeEnabled = MyusiqPrefs.resumeOnBluetoothConnect(this@PlaybackService)
 
@@ -1565,6 +1681,9 @@ class PlaybackService : MediaLibraryService() {
                         if (!requestAudioFocus()) {
                             return SessionResult.RESULT_ERROR_PERMISSION_DENIED
                         }
+                        // A manual start cancels any pending car-exit retry.
+                        pausedForFocusLoss = false
+                        cancelCarExitFocusRetry()
                     }
                 }
                 return super.onPlayerCommandRequest(session, controller, playerCommand)
@@ -1814,6 +1933,7 @@ class PlaybackService : MediaLibraryService() {
                 isFadingForStopAfterTrack = false
                 isFadingOutForGapless = false
                 audioRetryUsedForItem = false
+                audioSinkRetriesUsed = 0
                 
                 if ((stopAfterCurrentTrack || sleepStopAtNextTransition) &&
                     reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO
@@ -1947,6 +2067,7 @@ class PlaybackService : MediaLibraryService() {
                         if (exoPlayer === player && player.isPlaying) {
                             consecutiveErrorCount = 0
                             audioRetryUsedForItem = false
+                            audioSinkRetriesUsed = 0
                         }
                     }
                 }
@@ -1986,6 +2107,7 @@ class PlaybackService : MediaLibraryService() {
                 Log.e("PlaybackService", "Player error code: ${error.errorCode}", error)
                 stablePlaybackJob?.cancel()
                 val errorCode = error.errorCode
+                val savedPositionMs = player.currentPosition.coerceAtLeast(0L)
                 val reason = when (errorCode) {
                     PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> getString(R.string.playback_err_not_found)
                     PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
@@ -1998,11 +2120,44 @@ class PlaybackService : MediaLibraryService() {
                 serviceScope.launch {
                     withContext(Dispatchers.Main) {
                         if (exoPlayer !== player) return@withContext
+                        val now = SystemClock.elapsedRealtime()
+                        val afterRouteOrFocusChange = PlaybackErrorPolicy.isRecentRouteOrFocusChange(
+                            audioRouteOrFocusChangedAtMs,
+                            now,
+                        )
+                        val routeOrFocusSinkFailure = afterRouteOrFocusChange &&
+                            PlaybackErrorPolicy.isAudioSinkError(errorCode)
+                        if (PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                                errorCode = errorCode,
+                                afterRouteOrFocusChange = afterRouteOrFocusChange,
+                                retriesUsed = audioSinkRetriesUsed,
+                            )
+                        ) {
+                            audioSinkRetriesUsed++
+                            if (PlaybackErrorPolicy.shouldRetryWithoutEffects(
+                                    errorCode = errorCode,
+                                    hasActiveEffects = PlaybackAudioChain.hasActiveEffects(),
+                                    alreadyRetried = audioRetryUsedForItem,
+                                )
+                            ) {
+                                audioRetryUsedForItem = true
+                                PlaybackAudioChain.bypass()
+                            }
+                            Log.w(
+                                "PlaybackService",
+                                "Retrying current track at ${savedPositionMs}ms after audio sink error $errorCode " +
+                                    "(attempt $audioSinkRetriesUsed/${PlaybackErrorPolicy.MAX_AUDIO_SINK_RETRIES})",
+                            )
+                            retryCurrentTrackAt(player, savedPositionMs)
+                            return@withContext
+                        }
                         // An audio sink error while effects are on is most
                         // likely a processor problem. Retry the same track
                         // once with the effects bypassed instead of skipping
                         // it; only a second failure takes the skip/stop rule.
-                        if (PlaybackErrorPolicy.shouldRetryWithoutEffects(
+                        // When the error followed a route or focus change, the
+                        // saved-position retry above owns the whole retry budget.
+                        if (!routeOrFocusSinkFailure && PlaybackErrorPolicy.shouldRetryWithoutEffects(
                                 errorCode = errorCode,
                                 hasActiveEffects = PlaybackAudioChain.hasActiveEffects(),
                                 alreadyRetried = audioRetryUsedForItem,
@@ -2011,8 +2166,7 @@ class PlaybackService : MediaLibraryService() {
                             audioRetryUsedForItem = true
                             PlaybackAudioChain.bypass()
                             Log.w("PlaybackService", "Retrying current track with audio effects bypassed after error $errorCode")
-                            player.prepare()
-                            player.play()
+                            retryCurrentTrackAt(player, savedPositionMs)
                             return@withContext
                         }
                         if (audioRetryUsedForItem) {
@@ -2033,6 +2187,7 @@ class PlaybackService : MediaLibraryService() {
                                 player.seekToNextMediaItem()
                                 player.prepare()
                                 player.play()
+                                audioSinkRetriesUsed = 0
                                 postStatusNotification(
                                     getString(R.string.playback_message_skipped_title),
                                     getString(R.string.playback_message_skipped, reason),
@@ -2050,12 +2205,20 @@ class PlaybackService : MediaLibraryService() {
                                     text,
                                 )
                                 consecutiveErrorCount = 0
+                                audioSinkRetriesUsed = 0
                             }
                         }
                     }
                 }
             }
         })
+    }
+
+    /** Rebuilds the player on the same item at the position saved before the error. */
+    private fun retryCurrentTrackAt(player: ExoPlayer, positionMs: Long) {
+        player.seekTo(positionMs.coerceAtLeast(0L))
+        player.prepare()
+        player.play()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? {
@@ -2897,6 +3060,7 @@ class PlaybackService : MediaLibraryService() {
         } catch (e: Exception) {
             Log.w("PlaybackService", "Could not save the position on destroy", e)
         }
+        cancelCarExitFocusRetry()
         abandonAudioFocus()
         positionSaveJob?.cancel()
         serviceScope.cancel()
@@ -2941,9 +3105,12 @@ class PlaybackService : MediaLibraryService() {
             // The user asked for this pause, so a later focus gain must not
             // start the music again.
             pausedForFocusLoss = false
+            cancelCarExitFocusRetry()
             player.pause()
         } else {
             if (requestAudioFocus()) {
+                pausedForFocusLoss = false
+                cancelCarExitFocusRetry()
                 player.play()
             }
         }

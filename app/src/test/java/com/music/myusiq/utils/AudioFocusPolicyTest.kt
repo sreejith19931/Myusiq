@@ -1,6 +1,7 @@
 package com.music.myusiq.utils
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -83,7 +84,85 @@ class AudioFocusPolicyTest {
         assertTrue(outcome.pause)
         assertEquals(false, outcome.resume)
         assertEquals(false, outcome.resumeAfterwards)
+        assertNull(outcome.retryFocusAfterMs)
         assertTrue(outcome.clearDuck)
+    }
+
+    @Test
+    fun `a permanent loss from the car exit retries focus and resumes after gain`() {
+        val loss = AudioFocusPolicy.decide(
+            FocusChange.LOSS,
+            interrupted = false,
+            isPlaying = true,
+            lossSource = FocusLossSource.CAR_EXIT,
+        )
+
+        assertTrue(loss.pause)
+        assertEquals(AudioFocusPolicy.CAR_EXIT_FOCUS_RETRY_MS, loss.retryFocusAfterMs)
+        assertTrue(loss.resumeAfterwards)
+
+        val gain = AudioFocusPolicy.decide(
+            FocusChange.GAIN,
+            interrupted = loss.resumeAfterwards,
+            isPlaying = false,
+        )
+
+        assertTrue(gain.resume)
+        assertEquals(false, gain.resumeAfterwards)
+    }
+
+    @Test
+    fun `a permanent loss from another app does not retry or resume`() {
+        val loss = AudioFocusPolicy.decide(
+            FocusChange.LOSS,
+            interrupted = false,
+            isPlaying = true,
+            lossSource = FocusLossSource.OTHER_APP,
+        )
+
+        assertTrue(loss.pause)
+        assertNull(loss.retryFocusAfterMs)
+        assertEquals(false, loss.resumeAfterwards)
+
+        val gain = AudioFocusPolicy.decide(
+            FocusChange.GAIN,
+            interrupted = loss.resumeAfterwards,
+            isPlaying = false,
+        )
+
+        assertEquals(false, gain.resume)
+    }
+
+    @Test
+    fun `a manual pause does not resume when the car exit sends a loss`() {
+        val loss = AudioFocusPolicy.decide(
+            FocusChange.LOSS,
+            interrupted = false,
+            isPlaying = false,
+            lossSource = FocusLossSource.CAR_EXIT,
+        )
+
+        assertTrue(loss.pause)
+        assertNull(loss.retryFocusAfterMs)
+        assertEquals(false, loss.resumeAfterwards)
+
+        val gain = AudioFocusPolicy.decide(
+            FocusChange.GAIN,
+            interrupted = loss.resumeAfterwards,
+            isPlaying = false,
+        )
+
+        assertEquals(false, gain.resume)
+    }
+
+    @Test
+    fun `the car exit window covers only the time around the disconnect`() {
+        val exitAt = 10_000L
+        assertTrue(AudioFocusPolicy.isRecentCarExit(exitAt, exitAt))
+        assertTrue(AudioFocusPolicy.isRecentCarExit(exitAt + AudioFocusPolicy.CAR_EXIT_WINDOW_MS, exitAt))
+        assertFalse(AudioFocusPolicy.isRecentCarExit(exitAt + AudioFocusPolicy.CAR_EXIT_WINDOW_MS + 1, exitAt))
+        assertFalse(AudioFocusPolicy.isRecentCarExit(exitAt - 1, exitAt))
+        assertFalse(AudioFocusPolicy.isRecentCarExit(exitAt, 0L))
     }
 
     @Test

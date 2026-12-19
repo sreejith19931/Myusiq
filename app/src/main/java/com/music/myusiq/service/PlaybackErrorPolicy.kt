@@ -13,6 +13,10 @@ import androidx.media3.common.PlaybackException
  * a file the phone cannot parse all take the same rule, so one bad download
  * cannot stop the music. No Android types are needed by the test, because the
  * media error codes are plain numbers.
+ *
+ * An audio sink error after a route or focus change is different: the track is
+ * usually fine and only the audio output failed. It retries the same track at
+ * its saved position a small number of times before the normal skip rule runs.
  */
 object PlaybackErrorPolicy {
 
@@ -25,6 +29,12 @@ object PlaybackErrorPolicy {
      * the counter, or a broken effect would skip through the whole queue.
      */
     const val STABLE_PLAYBACK_MS = 5_000L
+
+    /** How many times a route or focus change may retry the same track. */
+    const val MAX_AUDIO_SINK_RETRIES = 2
+
+    /** How soon after a route or focus change an audio sink error counts as part of it. */
+    const val ROUTE_OR_FOCUS_CHANGE_WINDOW_MS = 20_000L
 
     enum class Action { SKIP, STOP }
 
@@ -68,6 +78,24 @@ object PlaybackErrorPolicy {
         alreadyRetried: Boolean,
     ): Boolean = hasActiveEffects && !alreadyRetried &&
         (isAudioSinkError(errorCode) || errorCode == PlaybackException.ERROR_CODE_UNSPECIFIED)
+
+    /** True when the route or focus change happened inside the retry window. */
+    fun isRecentRouteOrFocusChange(changeAtMs: Long, nowMs: Long): Boolean =
+        changeAtMs > 0L && nowMs >= changeAtMs &&
+            nowMs - changeAtMs <= ROUTE_OR_FOCUS_CHANGE_WINDOW_MS
+
+    /**
+     * True when an audio sink error that follows a route or focus change should
+     * rebuild and retry the same track at its saved position. File and decoder
+     * errors never qualify, so a bad file keeps the normal skip path.
+     */
+    fun shouldRetryAtSavedPosition(
+        errorCode: Int,
+        afterRouteOrFocusChange: Boolean,
+        retriesUsed: Int,
+    ): Boolean = afterRouteOrFocusChange &&
+        retriesUsed < MAX_AUDIO_SINK_RETRIES &&
+        isAudioSinkError(errorCode)
 
     /** True once a track has played long enough to count as a fresh start. */
     fun shouldResetFailureCount(playedMs: Long): Boolean = playedMs >= STABLE_PLAYBACK_MS

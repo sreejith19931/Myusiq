@@ -112,6 +112,79 @@ class PlaybackErrorPolicyTest {
     }
 
     @Test
+    fun `5002 after a focus change retries the saved position twice then skips`() {
+        val code = PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+
+        assertTrue(
+            PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                code, afterRouteOrFocusChange = true, retriesUsed = 0,
+            )
+        )
+        assertTrue(
+            PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                code, afterRouteOrFocusChange = true, retriesUsed = 1,
+            )
+        )
+        // After two retries the same failure takes the normal skip rule.
+        assertTrue(
+            !PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                code, afterRouteOrFocusChange = true, retriesUsed = PlaybackErrorPolicy.MAX_AUDIO_SINK_RETRIES,
+            )
+        )
+        assertEquals(
+            PlaybackErrorPolicy.Action.SKIP,
+            PlaybackErrorPolicy.actionFor(
+                code,
+                consecutiveFailures = 1,
+                hasNext = true,
+            ),
+        )
+        assertTrue(
+            !PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                code, afterRouteOrFocusChange = false, retriesUsed = 0,
+            )
+        )
+    }
+
+    @Test
+    fun `decode errors keep the skip path and never retry the saved position`() {
+        assertTrue(
+            !PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                afterRouteOrFocusChange = true,
+                retriesUsed = 0,
+            )
+        )
+        assertTrue(
+            !PlaybackErrorPolicy.shouldRetryAtSavedPosition(
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                afterRouteOrFocusChange = true,
+                retriesUsed = 0,
+            )
+        )
+    }
+
+    @Test
+    fun `a route or focus change is recent only inside the window`() {
+        val changedAt = 10_000L
+        assertTrue(PlaybackErrorPolicy.isRecentRouteOrFocusChange(changedAt, changedAt))
+        assertTrue(
+            PlaybackErrorPolicy.isRecentRouteOrFocusChange(
+                changedAt,
+                changedAt + PlaybackErrorPolicy.ROUTE_OR_FOCUS_CHANGE_WINDOW_MS,
+            )
+        )
+        assertTrue(
+            !PlaybackErrorPolicy.isRecentRouteOrFocusChange(
+                changedAt,
+                changedAt + PlaybackErrorPolicy.ROUTE_OR_FOCUS_CHANGE_WINDOW_MS + 1,
+            )
+        )
+        assertTrue(!PlaybackErrorPolicy.isRecentRouteOrFocusChange(0L, changedAt))
+        assertTrue(!PlaybackErrorPolicy.isRecentRouteOrFocusChange(changedAt + 1, changedAt))
+    }
+
+    @Test
     fun `a track must play steadily before the failure run resets`() {
         assertTrue(!PlaybackErrorPolicy.shouldResetFailureCount(0L))
         assertTrue(!PlaybackErrorPolicy.shouldResetFailureCount(PlaybackErrorPolicy.STABLE_PLAYBACK_MS - 1))
@@ -123,6 +196,8 @@ class PlaybackErrorPolicyTest {
     fun `the service never resets the failure run on READY or play start`() {
         val service = source("app/src/main/java/com/music/myusiq/service/PlaybackService.kt")
         assertTrue(service.contains("PlaybackErrorPolicy.shouldRetryWithoutEffects("))
+        assertTrue(service.contains("PlaybackErrorPolicy.shouldRetryAtSavedPosition("))
+        assertTrue(service.contains("retryCurrentTrackAt(player, savedPositionMs)"))
         assertTrue(service.contains("PlaybackAudioChain.bypass()"))
         assertTrue(service.contains("PlaybackAudioChain.restore()"))
         assertTrue(service.contains("PlaybackErrorPolicy.STABLE_PLAYBACK_MS.milliseconds"))
