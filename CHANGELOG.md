@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.8] - 2026-12-20
+
+### Added
+- **Offline only switch**: Settings -> Backup & Maintenance has an "Offline only" switch and a separate "Automatic mood genre lookup" switch. With Offline only on, the app makes no optional network call.
+- **Sleep timer in more places**: the media notification, both home widgets and the mini player show the time left while a timer runs.
+- **Selective backup and last backup time**: tick what to include before export (playlists, favourites and ratings, history and moods, tag edits, lyric overrides, settings/folders/equaliser). Settings shows the time of the last manual backup.
+- **Equalizer on the player**: the player top bar has an EQ button that shows the active preset, switches the equalizer on or off, and picks another preset for the current output.
+- **Theme preview cards**: Look & Feel shows Light, Dark and System as preview cards with real sample colours. System follows the phone theme and repaints at once.
+- **Janitor dry run and folder progress**: the scan shows the current folder and track count. "Apply selected" opens a dry-run summary and writes nothing until you confirm.
+- **Janitor offline badge and Retry**: with Offline only on, the Janitor shows "Offline - local tags only" and hides the online search. Retry repeats only the tracks that were not found.
+- **Android Auto fix**: exiting Android Auto no longer leaves playback paused with a lost resume state, and audio sink errors retry at the saved position.
+
+### Fixed
+- **Removed the dead "Autoplay song radio" setting**: the unused preference key, accessors and backup allowlist entry are gone.
+- **TalkBack and large text on main screens**: the player utility row and the alphabet bubble grow with the font size, and the player title keeps clear space for its buttons.
+- **Privacy page and README match the new switches**: they describe Offline only, the mood lookup switch, the Janitor offline badge and Retry.
+- **Release docs match the release**: README download links point at 2.0.7; CI fails a tag when the changelog or README is out of date.
+- **Legacy release script marked deprecated**: scripts/release.sh now says the GitHub workflow owns releases.
+
 ## [Unreleased]
 
 ### Added
