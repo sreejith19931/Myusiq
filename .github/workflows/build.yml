@@ -77,6 +77,31 @@ jobs:
           exit 1
         fi
 
+    # The release notes come from the CHANGELOG section named after the tag,
+    # and the README download buttons must point at the same tag. A section
+    # left under [Unreleased] shipped once without notes; this step stops that.
+    - name: Check changelog and README match the tag
+      if: startsWith(github.ref, 'refs/tags/v')
+      run: |
+        set -euo pipefail
+        if grep -q '^## \[Unreleased\]' CHANGELOG.md; then
+          echo "::error::CHANGELOG.md still has an [Unreleased] section at tag ${GITHUB_REF_NAME}. Move the items under the release section before tagging."
+          exit 1
+        fi
+        if ! grep -q "^## \[${GITHUB_REF_NAME#v}\] - " CHANGELOG.md; then
+          echo "::error::CHANGELOG.md has no dated section for ${GITHUB_REF_NAME#v}."
+          exit 1
+        fi
+        if ! grep -q "releases/download/${GITHUB_REF_NAME}/Myusiq-${GITHUB_REF_NAME}.apk" README.md; then
+          echo "::error::README.md does not link the phone APK for ${GITHUB_REF_NAME}."
+          exit 1
+        fi
+        if grep -o 'releases/download/v[0-9.]*/Myusiq-' README.md | grep -vq "releases/download/${GITHUB_REF_NAME}/Myusiq-"; then
+          echo "::error::README.md has old download links that do not match ${GITHUB_REF_NAME}."
+          exit 1
+        fi
+        echo "Changelog and README match ${GITHUB_REF_NAME}."
+
     # A release must move the version code forward: Play rejects a reused code,
     # and the in-app updater never offers the new APK.
     - name: Check the version code is higher than the last release

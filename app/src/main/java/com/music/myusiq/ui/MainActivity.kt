@@ -828,6 +828,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                 launch { viewModel.pendingDeleteIntent.collectLatest { it?.let { deleteResultLauncher.launch(it) } } }
                 launch { viewModel.pendingWriteIntent.collectLatest { it?.let { editActionLauncher.launch(it) } } }
                 
+                launch {
+                    com.music.myusiq.service.SleepTimerState.secondsLeft.collectLatest { seconds ->
+                        val badge = findViewById<TextView?>(R.id.tvMiniSleepTimer) ?: return@collectLatest
+                        if (seconds == null) {
+                            badge.visibility = View.GONE
+                        } else {
+                            badge.text = getString(
+                                R.string.sleep_timer_badge,
+                                com.music.myusiq.service.SleepTimerState.display(seconds),
+                            )
+                            badge.visibility = View.VISIBLE
+                        }
+                    }
+                }
                 launch { viewModel.currentBgColor.collectLatest { applyThemeChrome() } }
                 launch { viewModel.currentPlayerSurfaceColor.collectLatest { color ->
                     playerSurfaceColor = color

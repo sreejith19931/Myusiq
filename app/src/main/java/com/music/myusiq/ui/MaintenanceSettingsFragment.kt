@@ -41,6 +41,8 @@ import com.music.myusiq.service.BackupService
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.BackupManager
 import com.music.myusiq.utils.BackupMessages
+import com.music.myusiq.utils.MyusiqPrefs
+import com.music.myusiq.utils.backup.BackupSections
 import com.music.myusiq.utils.ScheduledBackupPolicy
 import com.music.myusiq.utils.ScheduledBackupScheduler
 import com.music.myusiq.utils.RestoreDialogText
@@ -61,6 +63,9 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
 
     /** The password typed for the export, kept until the picker returns. */
     private var pendingExportPassword: String? = null
+
+    /** What the user ticked for the next export. All sections by default. */
+    private var pendingExportSections: BackupSections = BackupSections.ALL
 
     /** The file, mode and password a prompt or the preview will use. */
     private var pendingRestoreUri: Uri? = null
@@ -226,7 +231,14 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
 
     private fun updateScheduledSummary() {
         val value = view?.findViewById<TextView>(R.id.tvScheduledBackupValue) ?: return
-        value.text = scheduledSummaryText(requireContext().applicationContext)
+        val appCtx = requireContext().applicationContext
+        val text = scheduledSummaryText(appCtx)
+        val lastManual = MyusiqPrefs.lastBackupAt(appCtx)
+        value.text = if (lastManual > 0L) {
+            val whenText = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                .format(Date(lastManual))
+            text + "\n" + appCtx.getString(R.string.backup_last_manual, whenText)
+        } else text
     }
 
     // ----------------------------------------------------------------- export
@@ -243,21 +255,65 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
      * without one can be read by anyone who opens it.
      */
     private fun askPasswordThenExport() {
-        showPasswordDialog(
-            titleRes = R.string.backup_password_title,
-            messageRes = R.string.backup_password_message,
-            positiveRes = R.string.backup_password_export,
-            optionalLine = true,
-        ) { password ->
-            pendingExportPassword = password
-            createBackupLauncher.launch("myusiq_backup.json")
+        // Step one: pick what goes into the file. Step two: optional password.
+        val ctx = requireContext()
+        val checks = listOf(
+            R.string.backup_section_playlists to true,
+            R.string.backup_section_favorites to true,
+            R.string.backup_section_history to true,
+            R.string.backup_section_edits to true,
+            R.string.backup_section_lyrics to true,
+            R.string.backup_section_settings to true,
+        ).map { (labelRes, checked) ->
+            android.widget.CheckBox(ctx).apply {
+                text = ctx.getString(labelRes)
+                isChecked = checked
+                setPadding(0, 8, 0, 8)
+            }
         }
+        val density = resources.displayMetrics.density
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((20 * density).toInt(), (8 * density).toInt(), (20 * density).toInt(), 0)
+            checks.forEach { addView(it) }
+        }
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.backup_pick_title)
+            .setView(container)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.backup_pick_next) { _, _ ->
+                val sections = BackupSections(
+                    playlists = checks[0].isChecked,
+                    favorites = checks[1].isChecked,
+                    history = checks[2].isChecked,
+                    edits = checks[3].isChecked,
+                    lyrics = checks[4].isChecked,
+                    settings = checks[5].isChecked,
+                )
+                if (sections.isEmpty) {
+                    Toast.makeText(ctx, R.string.backup_pick_empty, Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                pendingExportSections = sections
+                showPasswordDialog(
+                    titleRes = R.string.backup_password_title,
+                    messageRes = R.string.backup_password_message,
+                    positiveRes = R.string.backup_password_export,
+                    optionalLine = true,
+                ) { password ->
+                    pendingExportPassword = password
+                    createBackupLauncher.launch("myusiq_backup.json")
+                }
+            }
+            .show()
     }
 
     private fun startExport(uri: Uri, password: String?) {
         showBackupPanel(R.string.backup_in_progress, percent = 0)
         val dialog = showTransferDialog(getString(R.string.backup_in_progress))
-        if (!BackupService.startExport(requireContext().applicationContext, uri, password)) {
+        val sections = pendingExportSections
+        pendingExportSections = BackupSections.ALL
+        if (!BackupService.startExport(requireContext().applicationContext, uri, password, sections)) {
             dialog.dismiss()
             transferDialog = null
             showBackupPanel(R.string.backup_failed, percent = null)
@@ -796,6 +852,30 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         view.findViewById<View>(R.id.rowClearLyrics)?.setOnClickListener {
             showClearLyricsOptionsDialog()
         }
+
+        // Offline only and the automatic mood genre lookup. Turning Offline
+        // only on greys out the mood switch but keeps its saved value.
+        val switchOfflineOnly = view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.switchOfflineOnly)
+        val switchMoodOnline = view.findViewById<com.google.android.material.materialswitch.MaterialSwitch>(R.id.switchMoodOnlineLookup)
+        val appCtx = requireContext().applicationContext
+        switchOfflineOnly.isChecked = MyusiqPrefs.isOfflineOnly(appCtx)
+        switchMoodOnline.isChecked = MyusiqPrefs.isMoodOnlineLookupEnabled(appCtx)
+        switchMoodOnline.isEnabled = !switchOfflineOnly.isChecked
+        switchOfflineOnly.setOnCheckedChangeListener { _, isChecked ->
+            MyusiqPrefs.setOfflineOnly(appCtx, isChecked)
+            switchMoodOnline.isEnabled = !isChecked
+            switchMoodOnline.isChecked = MyusiqPrefs.isMoodOnlineLookupEnabled(appCtx)
+        }
+        switchMoodOnline.setOnCheckedChangeListener { _, isChecked ->
+            MyusiqPrefs.setMoodOnlineLookupEnabled(appCtx, isChecked)
+        }
+        view.findViewById<View>(R.id.rowOfflineOnly)?.let { row ->
+            row.setOnClickListener { switchOfflineOnly.toggle() }
+        }
+        view.findViewById<View>(R.id.rowMoodOnlineLookup)?.let { row ->
+            row.setOnClickListener { if (switchMoodOnline.isEnabled) switchMoodOnline.toggle() }
+        }
+        view.bindSwitchRows()
 
         // The job runs in BackupService, so this collector only draws its
         // state. Rotating or leaving the screen does not stop the job.

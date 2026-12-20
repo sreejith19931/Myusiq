@@ -47,7 +47,7 @@ class PlayerLandscapeContractTest {
             "mediaRouteButton", "btnPlayerHelp", "btnLyricsTransliterate", "btnLyricsEdit",
             "btnLyricsResetSearch", "btnLyricsPoster", "btnLyricsMinus", "btnLyricsPlus",
             "tvLyricsOffset", "layoutSuggestionBanner", "btnSleepTimer", "tvSleepTimerStatus",
-            "btnDrivingMode", "btnPlaybackSpeed", "btnFavorite",
+            "btnDrivingMode", "btnPlaybackSpeed", "btnFavorite", "btnEqToggle",
         )
         for (tool in tools) {
             assertTrue("portrait layout lost $tool", tool in portrait)

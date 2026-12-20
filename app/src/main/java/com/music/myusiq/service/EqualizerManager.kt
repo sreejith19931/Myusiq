@@ -49,6 +49,8 @@ object EqualizerManager {
     val isEqualizerEnabled: StateFlow<Boolean> = _isEqualizerEnabled.asStateFlow()
     private val _activeHardwareRoute = MutableStateFlow(PROFILE_SPEAKER)
     val activeHardwareRoute: StateFlow<Int> = _activeHardwareRoute.asStateFlow()
+    private val _activePreset = MutableStateFlow("Flat")
+    val activePreset: StateFlow<String> = _activePreset.asStateFlow()
 
     private val _bassBoostStrength = MutableStateFlow<Short>(0)
     val bassBoostStrength: StateFlow<Short> = _bassBoostStrength.asStateFlow()
@@ -578,6 +580,7 @@ object EqualizerManager {
         val isEnabled = prefs.getBoolean("eq_enabled_prof_$profileIndex", false)
         val activePresetName = prefs.getString("eq_prof_${profileIndex}_active_preset", "Flat") ?: "Flat"
 
+        _activePreset.value = activePresetName
         _isEqualizerEnabled.value = isEnabled
         applyToInstance(
             equalizer, bassBoost, virtualizer, presetReverb, loudnessEnhancer,
@@ -592,6 +595,7 @@ object EqualizerManager {
     fun applyPresetToHardware(context: Context, presetName: String, saveState: Boolean = true): Boolean {
         val allPresets = getAllPresets(context)
         if (!allPresets.containsKey(presetName)) return false
+        _activePreset.value = presetName
 
         val isEnabled = _isEqualizerEnabled.value
         applyToInstance(
@@ -687,6 +691,7 @@ object EqualizerManager {
         val profile = currentActiveProfile
 
         currentLoaded10BandGains[bIndex] = level
+        _activePreset.value = "Custom"
 
         if (!_isEqualizerEnabled.value) {
             _isEqualizerEnabled.value = true
@@ -709,6 +714,7 @@ object EqualizerManager {
     }
 
     fun saveCustomPresetSelection(context: Context, profileIndex: Int) {
+        _activePreset.value = "Custom"
         persist(context) {
             putString("eq_prof_${profileIndex}_active_preset", "Custom")
         }

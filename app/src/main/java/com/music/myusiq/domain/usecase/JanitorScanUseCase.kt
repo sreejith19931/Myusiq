@@ -33,7 +33,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.Collections
 
 sealed class ScanState {
-    data class Progress(val percentage: Int, val message: String) : ScanState()
+    data class Progress(
+        val percentage: Int,
+        val message: String,
+        val folder: String = "",
+        val done: Int = 0,
+        val total: Int = 0,
+    ) : ScanState()
     data class ScanCompleted(val results: List<JanitorUpdateItem>) : ScanState()
 }
 
@@ -319,8 +325,17 @@ class JanitorScanUseCase(
                         } finally {
                             val count = completedCount.incrementAndGet()
                             val progressPct = (count * 100 / totalTracks).coerceAtMost(99)
+                            val folderName = File(song.path).parentFile?.name.orEmpty()
                             try {
-                                send(ScanState.Progress(progressPct, "Scanning $count of $totalTracks: ${song.title.take(30)}..."))
+                                send(
+                                    ScanState.Progress(
+                                        percentage = progressPct,
+                                        message = "Scanning $count of $totalTracks: ${song.title.take(30)}...",
+                                        folder = folderName,
+                                        done = count,
+                                        total = totalTracks,
+                                    ),
+                                )
                             } catch (_: Exception) {}
                         }
                     }

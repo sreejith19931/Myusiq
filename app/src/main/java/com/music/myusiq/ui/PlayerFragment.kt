@@ -128,6 +128,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private lateinit var tvSleepTimerStatus: TextView
     private lateinit var btnFavorite: MaterialButton
     private lateinit var btnPlaybackSpeed: MaterialButton
+    private lateinit var btnEqToggle: MaterialButton
 
     private lateinit var btnLyricsPlus: MaterialButton
     private lateinit var btnLyricsMinus: MaterialButton
@@ -425,6 +426,9 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         btnDrivingMode = view.findViewById(R.id.btnDrivingMode)
         tvSleepTimerStatus = view.findViewById(R.id.tvSleepTimerStatus)
         btnPlaybackSpeed = view.findViewById(R.id.btnPlaybackSpeed)
+        btnEqToggle = view.findViewById(R.id.btnEqToggle)
+        btnEqToggle.setOnClickListener { showQuickEqDialog() }
+        updateEqButton()
         btnRewind = view.findViewById(R.id.btnFullRewind)
         btnForward = view.findViewById(R.id.btnFullForward)
         btnFavorite = view.findViewById(R.id.btnFavorite)
@@ -826,6 +830,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     tvSleepTimerStatus.text = timeLeft
                     tvSleepTimerStatus.isVisible = timeLeft.isNotEmpty()
                 } }
+                launch { com.music.myusiq.service.EqualizerManager.isEqualizerEnabled.collectLatest { updateEqButton() } }
+                launch { com.music.myusiq.service.EqualizerManager.activePreset.collectLatest { updateEqButton() } }
                 launch { themeManager.useLyricOverlayFlow.collectLatest {
                     useLyricOverlayCached = it
                     updateLyricsVisibility()
@@ -863,6 +869,68 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 } }
             }
         }
+    }
+
+    /** Label and spoken name of the equalizer button, without resetting bands. */
+    private fun updateEqButton() {
+        if (!::btnEqToggle.isInitialized) return
+        val enabled = com.music.myusiq.service.EqualizerManager.isEqualizerEnabled.value
+        val preset = com.music.myusiq.service.EqualizerManager.activePreset.value
+        val label = EqPlayerLabel.text(enabled, preset, getString(R.string.eq_player_off))
+        btnEqToggle.text = label
+        btnEqToggle.contentDescription = getString(R.string.eq_player_desc, label)
+    }
+
+    /**
+     * Quick equalizer panel: one switch mutes the effect at once (the preset
+     * and the bands stay saved), and one tap picks a preset for the current
+     * output. Both changes go through EqualizerManager, the same state as the
+     * full equalizer screen.
+     */
+    private fun showQuickEqDialog() {
+        val ctx = context ?: return
+        val eq = com.music.myusiq.service.EqualizerManager
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val container = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(8))
+        }
+        val switch = com.google.android.material.materialswitch.MaterialSwitch(ctx).apply {
+            text = getString(R.string.eq_quick_switch)
+            isChecked = eq.isEqualizerEnabled.value
+            setOnCheckedChangeListener { _, isChecked ->
+                eq.toggleEqualizer(ctx.applicationContext, isChecked)
+                updateEqButton()
+                syncControlTints()
+            }
+        }
+        container.addView(switch)
+        val chips = com.google.android.material.chip.ChipGroup(ctx).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        val active = eq.activePreset.value
+        eq.getAllPresets(ctx).keys.forEach { name ->
+            val chip = com.google.android.material.chip.Chip(ctx).apply {
+                text = name
+                isCheckable = true
+                isChecked = name == active
+                setOnClickListener {
+                    if (eq.applyPresetToHardware(ctx.applicationContext, name)) {
+                        updateEqButton()
+                        syncControlTints()
+                    }
+                }
+            }
+            chips.addView(chip)
+        }
+        container.addView(chips)
+        MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.audio_equalizer)
+            .setView(android.widget.ScrollView(ctx).apply { addView(container) })
+            .setPositiveButton(R.string.done, null)
+            .show()
     }
 
     private fun showPlayerGuideDialog() {
@@ -1491,6 +1559,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             val speed = viewModel.playbackSpeed.value ?: 1.0f
             buttons.toggle(btnPlaybackSpeed, speed != 1.0f)
             btnPlaybackSpeed.alpha = 1.0f
+            buttons.toggle(btnEqToggle, com.music.myusiq.service.EqualizerManager.isEqualizerEnabled.value)
+            btnEqToggle.alpha = 1.0f
 
             // Top bar, cast and the quality badge icon.
             view?.findViewById<MaterialButton>(R.id.btnPlayerHelp)?.let { buttons.plain(it) }

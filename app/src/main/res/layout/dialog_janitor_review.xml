@@ -24,6 +24,20 @@
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
+    <TextView
+        android:id="@+id/tvJanitorOfflineBadge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="4dp"
+        android:background="@drawable/bg_sleep_badge"
+        android:text="@string/janitor_offline_badge"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="?attr/colorOnSurface"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
     <!-- Material 3 Expressive Progress & Shape Loading Animation Container -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/layoutJanitorProgress"
@@ -200,6 +214,16 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="@string/janitor_search_all_online" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnRetryOnlineFailed"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="end"
+        android:text="@string/retry"
+        android:visibility="gone"
+        tools:visibility="visible" />
 
     <LinearLayout
         android:id="@+id/layoutDialogButtons"

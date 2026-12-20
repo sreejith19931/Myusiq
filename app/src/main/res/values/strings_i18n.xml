@@ -78,4 +78,30 @@
     <string name="i18n_scheduled_export_failed">Export failed</string>
     <string name="i18n_scheduled_saved">Saved %1$s</string>
     <string name="i18n_scheduled_saved_with_removed">Saved %1$s (removed %2$d old)</string>
+    <string name="settings_section_privacy_offline">Privacy and offline</string>
+    <string name="offline_only_title">Offline only</string>
+    <string name="offline_only_desc">Make no optional network calls: no mood genre lookup, Janitor online match, lyrics search, update check or scrobbling.</string>
+    <string name="mood_online_title">Automatic mood genre lookup</string>
+    <string name="mood_online_desc">Look up a missing genre from iTunes, Deezer and MusicBrainz after a scan, on Wi-Fi only. Turn off to make no automatic lookup.</string>
+    <string name="sleep_timer_badge">Sleep %1$s</string>
+    <string name="backup_pick_title">What to back up</string>
+    <string name="backup_pick_next">Next</string>
+    <string name="backup_pick_empty">Pick at least one item to back up</string>
+    <string name="backup_section_playlists">Playlists and smart playlists</string>
+    <string name="backup_section_favorites">Favourites and ratings</string>
+    <string name="backup_section_history">Listening history, moods and bookmarks</string>
+    <string name="backup_section_edits">Tag edits</string>
+    <string name="backup_section_lyrics">Lyric overrides</string>
+    <string name="backup_section_settings">Settings, folders and equalizer</string>
+    <string name="backup_last_manual">Last backup: %1$s</string>
+
+    <string name="eq_player_off">EQ off</string>
+    <string name="eq_quick_switch">Use equalizer</string>
+    <string name="eq_player_desc">Equalizer: %1$s</string>
+    <string name="janitor_progress_folder">%1$s %2$d/%3$d</string>
+    <string name="janitor_dry_run_title">Dry run: what will change</string>
+    <string name="janitor_dry_run_summary">%1$d tracks · %2$d titles · %3$d artists · %4$d albums · %5$d years · %6$d genres · %7$d covers</string>
+    <string name="janitor_dry_run_apply">Apply changes</string>
+    <string name="janitor_offline_badge">Offline — local tags only</string>
+    <string name="theme_preview_content_desc">Theme preview: %1$s</string>
 </resources>

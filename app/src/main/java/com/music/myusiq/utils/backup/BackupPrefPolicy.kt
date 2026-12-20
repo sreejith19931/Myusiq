@@ -34,7 +34,6 @@ object BackupPrefPolicy {
         "audio_ducking",
         "shake_to_shuffle",
         "show_audio_quality_badge",
-        "autoplay_song_radio",
         // Sorting
         "track_sort_order",
         "track_sort_direction",
@@ -49,6 +48,8 @@ object BackupPrefPolicy {
         "last_tab",
         "restore_offer_shown",
         "skip_tips",
+        "offline_only",
+        "mood_online_lookup",
         "restored_folders_checked",
         // Parametric EQ and visualiser
         "peq_enabled",

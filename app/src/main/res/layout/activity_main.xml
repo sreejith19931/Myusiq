@@ -78,7 +78,22 @@
                     android:focusable="true"
                     android:elevation="4dp"
                     android:background="@drawable/bg_mini_player"
-                    android:foreground="?attr/selectableItemBackground" />
+                    android:foreground="?attr/selectableItemBackground">
+
+                    <TextView
+                        android:id="@+id/tvMiniSleepTimer"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end|center_vertical"
+                        android:layout_marginEnd="12dp"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="2dp"
+                        android:background="@drawable/bg_sleep_badge"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorOnSurface"
+                        android:visibility="gone"
+                        tools:ignore="HardcodedText" />
+                </LinearLayout>
 
                 <FrameLayout
                     android:id="@+id/fullPlayerFragmentContainer"

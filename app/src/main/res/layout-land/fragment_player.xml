@@ -101,6 +101,24 @@
                     android:visibility="gone" />
 
                 <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnEqToggle"
+                    style="@style/Widget.Material3.Button.TextButton.Icon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="4dp"
+                    android:minHeight="48dp"
+                    android:minWidth="48dp"
+                    android:paddingHorizontal="8dp"
+                    android:text=""
+                    android:contentDescription="@string/audio_equalizer"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:singleLine="true"
+                    app:icon="@drawable/ic_equalizer"
+                    app:iconSize="22dp"
+                    app:iconTint="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPlayerHelp"
                     style="@style/Widget.Material3.Button.IconButton"
                     android:layout_width="48dp"

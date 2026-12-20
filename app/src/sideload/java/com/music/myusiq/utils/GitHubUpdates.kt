@@ -176,6 +176,7 @@ object GitHubUpdates {
 
     /** Fetches the latest non-prerelease GitHub release, or null on any failure. */
     suspend fun fetchLatestRelease(): LatestRelease? = withContext(Dispatchers.IO) {
+        if (!com.music.myusiq.utils.OfflineGate.networkAllowed()) return@withContext null
         var connection: HttpURLConnection? = null
         try {
             connection = (URL(LATEST_URL).openConnection() as HttpURLConnection).apply {

@@ -30,6 +30,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.music.myusiq.R
 import com.music.myusiq.domain.models.JanitorUpdateItem
+import com.music.myusiq.domain.usecase.JanitorDryRun
 import com.music.myusiq.domain.usecase.MetadataEditMerger
 import com.music.myusiq.domain.usecase.MetadataFixPlanner
 import com.music.myusiq.domain.usecase.MetadataSource
@@ -38,6 +39,7 @@ import com.music.myusiq.utils.ArtworkUtils
 import com.music.myusiq.utils.GenreNormalizer
 import com.music.myusiq.utils.YearParser
 import com.music.myusiq.utils.CloudMetadata
+import com.music.myusiq.utils.OfflineGate
 import com.music.myusiq.utils.applyAppTypographyToChildren
 import com.music.myusiq.utils.CloudMetadataResolver
 import java.io.File
@@ -70,6 +72,8 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
         val rvReview = view.findViewById<RecyclerView>(R.id.rvJanitorReview)
         val btnCancel = view.findViewById<MaterialButton>(R.id.btnCancelReview)
         val btnApply = view.findViewById<MaterialButton>(R.id.btnApplySelected)
+        val tvOfflineBadge = view.findViewById<TextView>(R.id.tvJanitorOfflineBadge)
+        val btnRetryFailed = view.findViewById<MaterialButton>(R.id.btnRetryOnlineFailed)
 
         fun showShapeLoading(type: JanitorLoadingType, message: String) {
             layoutProgress.isVisible = true
@@ -103,6 +107,9 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
         btnApply.isVisible = false
         btnCancel.isVisible = true
         btnCancel.text = getString(R.string.cancel)
+
+        tvOfflineBadge.isVisible = !OfflineGate.networkAllowed()
+        btnRetryFailed.isVisible = false
 
         var candidateItems: List<JanitorUpdateItem> = emptyList()
         var reviewAdapter: JanitorReviewAdapter? = null
@@ -163,95 +170,174 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
             dismiss()
         }
 
-        btnApply.setOnClickListener {
+        fun startApply() {
             val selectedEdits = candidateItems.filter { it.isSelected }.map { it.proposedEdit }
-            if (selectedEdits.isNotEmpty()) {
-                tvTitle.text = getString(R.string.janitor_sheet_applying_title)
-                tvSub.text = getString(R.string.janitor_sheet_applying_sub)
-                showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_preparing_updates))
+            if (selectedEdits.isEmpty()) {
+                dismiss()
+                return
+            }
+            tvTitle.text = getString(R.string.janitor_sheet_applying_title)
+            tvSub.text = getString(R.string.janitor_sheet_applying_sub)
+            showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_preparing_updates))
 
-                layoutSelectAll.isVisible = false
-                frameContainer.isVisible = false
-                btnBulkSearch.isVisible = false
-                btnApply.isVisible = false
-                btnCancel.isEnabled = true
-                btnCancel.text = getString(R.string.stop)
+            layoutSelectAll.isVisible = false
+            frameContainer.isVisible = false
+            btnBulkSearch.isVisible = false
+            btnApply.isVisible = false
+            btnCancel.isEnabled = true
+            btnCancel.text = getString(R.string.stop)
 
-                var isCancelledByUser = false
+            var isCancelledByUser = false
 
-                btnCancel.setOnClickListener {
-                    isCancelledByUser = true
-                    viewModel.cancelBulkUpdate()
-                    Toast.makeText(requireContext(), R.string.i18n_janitor_stopped_partial, Toast.LENGTH_LONG).show()
-                    viewModel.clearJanitorScanState()
-                    dismiss()
-                }
+            btnCancel.setOnClickListener {
+                isCancelledByUser = true
+                viewModel.cancelBulkUpdate()
+                Toast.makeText(requireContext(), R.string.i18n_janitor_stopped_partial, Toast.LENGTH_LONG).show()
+                viewModel.clearJanitorScanState()
+                dismiss()
+            }
 
-                viewModel.requestBulkMetadataUpdate(requireContext(), selectedEdits)
+            viewModel.requestBulkMetadataUpdate(requireContext(), selectedEdits)
 
-                val progressJob = viewLifecycleOwner.lifecycleScope.launch {
-                    viewModel.bulkUpdateProgress.collectLatest { (current, total) ->
-                        if (total > 0 && current <= total && !isCancelledByUser) {
-                            val title = viewModel.bulkUpdateCurrentTitle.value
-                            if (current == 0) {
-                                showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_requesting_write_permissions))
-                            } else {
-                                showLinearLoading(current, total, getString(R.string.i18n_janitor_updating_progress, current, total, title))
-                            }
-                        }
-                    }
-                }
-
-                val permissionJob = viewLifecycleOwner.lifecycleScope.launch {
-                    viewModel.pendingWriteIntent.collectLatest { intent ->
-                        if (intent != null && !isCancelledByUser) {
-                            tvTitle.text = getString(R.string.janitor_sheet_permission_title)
-                            tvSub.text = getString(R.string.janitor_sheet_permission_sub)
-                            showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_awaiting_write_permission))
-                        } else if (!isCancelledByUser && viewModel.isBulkUpdating.value) {
-                            tvTitle.text = getString(R.string.janitor_sheet_applying_title)
-                            tvSub.text = getString(R.string.janitor_sheet_applying_sub)
-                        }
-                    }
-                }
-
-                viewLifecycleOwner.lifecycleScope.launch {
-                    while (!viewModel.isBulkUpdating.value && viewModel.pendingWriteIntent.value == null && !isCancelledByUser) {
-                        kotlinx.coroutines.delay(50.milliseconds)
-                    }
-                    while ((viewModel.isBulkUpdating.value || viewModel.pendingWriteIntent.value != null) && !isCancelledByUser) {
-                        kotlinx.coroutines.delay(100.milliseconds)
-                    }
-                    progressJob.cancel()
-                    permissionJob.cancel()
-
-                    if (!isCancelledByUser) {
-                        markAllReviewed()
-                        val report = viewModel.bulkFixReport.value
-                        tvTitle.text = getString(R.string.janitor_sheet_applied_title)
-                        tvSub.text = if (report != null) {
-                            getString(
-                                if (report.stopped) R.string.janitor_fix_stopped else R.string.janitor_fix_report,
-                                report.fixed,
-                                report.skipped,
-                                report.failed,
-                            )
+            val progressJob = viewLifecycleOwner.lifecycleScope.launch {
+                viewModel.bulkUpdateProgress.collectLatest { (current, total) ->
+                    if (total > 0 && current <= total && !isCancelledByUser) {
+                        val title = viewModel.bulkUpdateCurrentTitle.value
+                        if (current == 0) {
+                            showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_requesting_write_permissions))
                         } else {
-                            getString(R.string.janitor_sheet_applied_sub, selectedEdits.size)
+                            showLinearLoading(current, total, getString(R.string.i18n_janitor_updating_progress, current, total, title))
                         }
-                        layoutProgress.isVisible = false
-                        btnCancel.text = getString(R.string.done)
-                        btnCancel.setOnClickListener {
-                            viewModel.clearJanitorScanState()
-                            dismiss()
-                        }
+                    }
+                }
+            }
+
+            val permissionJob = viewLifecycleOwner.lifecycleScope.launch {
+                viewModel.pendingWriteIntent.collectLatest { intent ->
+                    if (intent != null && !isCancelledByUser) {
+                        tvTitle.text = getString(R.string.janitor_sheet_permission_title)
+                        tvSub.text = getString(R.string.janitor_sheet_permission_sub)
+                        showShapeLoading(JanitorLoadingType.WRITING, getString(R.string.i18n_janitor_awaiting_write_permission))
+                    } else if (!isCancelledByUser && viewModel.isBulkUpdating.value) {
+                        tvTitle.text = getString(R.string.janitor_sheet_applying_title)
+                        tvSub.text = getString(R.string.janitor_sheet_applying_sub)
+                    }
+                }
+            }
+
+            viewLifecycleOwner.lifecycleScope.launch {
+                while (!viewModel.isBulkUpdating.value && viewModel.pendingWriteIntent.value == null && !isCancelledByUser) {
+                    kotlinx.coroutines.delay(50.milliseconds)
+                }
+                while ((viewModel.isBulkUpdating.value || viewModel.pendingWriteIntent.value != null) && !isCancelledByUser) {
+                    kotlinx.coroutines.delay(100.milliseconds)
+                }
+                progressJob.cancel()
+                permissionJob.cancel()
+
+                if (!isCancelledByUser) {
+                    markAllReviewed()
+                    val report = viewModel.bulkFixReport.value
+                    tvTitle.text = getString(R.string.janitor_sheet_applied_title)
+                    tvSub.text = if (report != null) {
+                        getString(
+                            if (report.stopped) R.string.janitor_fix_stopped else R.string.janitor_fix_report,
+                            report.fixed,
+                            report.skipped,
+                            report.failed,
+                        )
                     } else {
+                        getString(R.string.janitor_sheet_applied_sub, selectedEdits.size)
+                    }
+                    layoutProgress.isVisible = false
+                    btnCancel.text = getString(R.string.done)
+                    btnCancel.setOnClickListener {
                         viewModel.clearJanitorScanState()
                         dismiss()
                     }
+                } else {
+                    viewModel.clearJanitorScanState()
+                    dismiss()
                 }
-            } else {
-                dismiss()
+            }
+        }
+
+        btnApply.setOnClickListener {
+            val selectedCount = candidateItems.count { it.isSelected }
+            if (selectedCount == 0) return@setOnClickListener
+            // Dry run: list what the fix will change and write nothing until
+            // the user confirms.
+            val plan = JanitorDryRun.summarize(candidateItems)
+            val shownTracks = if (plan.tracks == 0) selectedCount else plan.tracks
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.janitor_dry_run_title)
+                .setMessage(
+                    getString(
+                        R.string.janitor_dry_run_summary,
+                        shownTracks, plan.titles, plan.artists, plan.albums,
+                        plan.years, plan.genres, plan.covers,
+                    ),
+                )
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.janitor_dry_run_apply) { _, _ -> startApply() }
+                .show()
+        }
+
+        var failedOnlineItems: List<JanitorUpdateItem> = emptyList()
+        fun updateRetryButton() {
+            btnRetryFailed.isVisible = failedOnlineItems.isNotEmpty() && OfflineGate.networkAllowed()
+        }
+
+        fun runOnlineSearch(itemsToSearch: List<JanitorUpdateItem>) {
+            if (itemsToSearch.isEmpty()) return
+            if (!OfflineGate.networkAllowed()) {
+                failedOnlineItems = itemsToSearch
+                updateRetryButton()
+                Toast.makeText(requireContext(), R.string.janitor_offline_badge, Toast.LENGTH_SHORT).show()
+                return
+            }
+            btnBulkSearch.isEnabled = false
+            btnRetryFailed.isEnabled = false
+            btnBulkSearch.text = getString(R.string.janitor_sheet_searching)
+            showShapeLoading(JanitorLoadingType.BARS, getString(R.string.i18n_janitor_searching_online))
+            lifecycleScope.launch(Dispatchers.IO) {
+                var foundCount = 0
+                val failed = mutableListOf<JanitorUpdateItem>()
+                val ctx = requireContext().applicationContext
+                for (item in itemsToSearch) {
+                    try {
+                        val query = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim().ifBlank { File(item.song.path).nameWithoutExtension }
+                        val results = CloudMetadataResolver.searchMultiple(query, item.song.title, item.song.artist)
+                        if (results.isNotEmpty()) {
+                            val top = CloudMetadataResolver.enrich(results.first(), item.song.title, item.song.artist)
+                            val uri = top.artworkUrl?.let { viewModel.downloadImageToCache(ctx, it) }
+                            val updated = MetadataEditMerger.applyOnline(item.proposedEdit, top, uri)
+                            item.proposedEdit = updated
+                            item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
+                            item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
+                            item.isSelected = true
+                            foundCount++
+                        } else {
+                            failed.add(item)
+                        }
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        failed.add(item)
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (isAdded) {
+                        failedOnlineItems = failed
+                        layoutProgress.isVisible = false
+                        btnBulkSearch.isEnabled = true
+                        btnBulkSearch.text = getString(R.string.janitor_search_all_online)
+                        reviewAdapter?.notifyItemRangeChanged(0, reviewAdapter?.itemCount ?: 0)
+                        updateApplyButtonText()
+                        updateRetryButton()
+                        btnRetryFailed.isEnabled = true
+                        Toast.makeText(requireContext(), getString(R.string.i18n_janitor_found_online_matches, foundCount), Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
 
@@ -261,41 +347,10 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
                 Toast.makeText(requireContext(), R.string.i18n_janitor_all_assigned, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-
-            btnBulkSearch.isEnabled = false
-            btnBulkSearch.text = getString(R.string.janitor_sheet_searching)
-            showShapeLoading(JanitorLoadingType.BARS, getString(R.string.i18n_janitor_searching_online))
-
-            lifecycleScope.launch(Dispatchers.IO) {
-                var foundCount = 0
-                val ctx = requireContext().applicationContext
-                for (item in unmatched) {
-                    val query = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim().ifBlank { File(item.song.path).nameWithoutExtension }
-                    val results = CloudMetadataResolver.searchMultiple(query, item.song.title, item.song.artist)
-                    if (results.isNotEmpty()) {
-                        val top = CloudMetadataResolver.enrich(results.first(), item.song.title, item.song.artist)
-                        val uri = top.artworkUrl?.let { viewModel.downloadImageToCache(ctx, it) }
-                        val updated = MetadataEditMerger.applyOnline(item.proposedEdit, top, uri)
-                        item.proposedEdit = updated
-                        item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
-                        item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
-                        item.isSelected = true
-                        foundCount++
-                    }
-                }
-
-                withContext(Dispatchers.Main) {
-                    if (isAdded) {
-                        layoutProgress.isVisible = false
-                        btnBulkSearch.isEnabled = true
-                        btnBulkSearch.text = getString(R.string.janitor_search_all_online)
-                        reviewAdapter?.notifyItemRangeChanged(0, reviewAdapter?.itemCount ?: 0)
-                        updateApplyButtonText()
-                        Toast.makeText(requireContext(), getString(R.string.i18n_janitor_found_online_matches, foundCount), Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
+            runOnlineSearch(unmatched)
         }
+
+        btnRetryFailed.setOnClickListener { runOnlineSearch(failedOnlineItems) }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -321,8 +376,10 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
                                 view.findViewById<View>(R.id.scrollFilterChips).isVisible = true
                                 layoutSelectAll.isVisible = true
                                 frameContainer.isVisible = true
-                                btnBulkSearch.isVisible = true
+                                btnBulkSearch.isVisible = OfflineGate.networkAllowed()
                                 btnApply.isVisible = true
+                                failedOnlineItems = emptyList()
+                                updateRetryButton()
 
                                 val chipGroupFilter = view.findViewById<com.google.android.material.chip.ChipGroup>(R.id.chipGroupJanitorFilter)
                                 chipGroupFilter.applyAppTypographyToChildren()

@@ -55,7 +55,8 @@ class MoodClassificationWorker(
             )
             engine.organize(
                 songs = songs,
-                enrichOnline = inputData.getBoolean(KEY_ENRICH_ONLINE, true),
+                enrichOnline = inputData.getBoolean(KEY_ENRICH_ONLINE, true) &&
+                    com.music.myusiq.utils.MyusiqPrefs.isMoodOnlineLookupEnabled(applicationContext),
                 onlineLimit = inputData.getInt(KEY_ONLINE_LIMIT, 25),
                 maxClassify = MAX_TRACKS_PER_RUN,
             )

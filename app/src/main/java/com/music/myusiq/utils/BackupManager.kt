@@ -18,6 +18,7 @@ import com.music.myusiq.utils.backup.BackupMapper
 import com.music.myusiq.utils.backup.BackupPayload
 import com.music.myusiq.utils.backup.BackupPrefPolicy
 import com.music.myusiq.utils.backup.BackupRestorePlanner
+import com.music.myusiq.utils.backup.BackupSections
 import com.music.myusiq.utils.backup.BackupPlaylist
 import com.music.myusiq.utils.backup.BackupPlaylistTrack
 import com.music.myusiq.utils.backup.BackupPref
@@ -148,8 +149,9 @@ object BackupManager {
         password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
+        sections: BackupSections = BackupSections.ALL,
     ): Boolean = withContext(Dispatchers.IO) {
-        writeVerified(context, outputStream, password, onProgress, shouldContinue) is ExportResult.Success
+        writeVerified(context, outputStream, password, onProgress, shouldContinue, sections) is ExportResult.Success
     }
 
     /**
@@ -165,13 +167,15 @@ object BackupManager {
         password: String? = null,
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
+        sections: BackupSections = BackupSections.ALL,
     ): ExportResult = withContext(Dispatchers.IO) {
+        if (sections.isEmpty) return@withContext ExportResult.Failed("No backup section is selected")
         val result = try {
             val stream = context.contentResolver.openOutputStream(uri, "wt")
             if (stream == null) {
                 ExportResult.Failed("Cannot open the chosen file for writing")
             } else {
-                stream.use { writeVerified(context, it, password, onProgress, shouldContinue) }
+                stream.use { writeVerified(context, it, password, onProgress, shouldContinue, sections) }
             }
         } catch (e: SecurityException) {
             Log.e(TAG, "No permission to write the backup to $uri", e)
@@ -216,13 +220,14 @@ object BackupManager {
         password: String?,
         onProgress: ((Float) -> Unit)?,
         shouldContinue: () -> Boolean,
+        sections: BackupSections = BackupSections.ALL,
     ): ExportResult {
         val cacheFile = File(context.cacheDir, EXPORT_CACHE_NAME)
         return try {
             onProgress?.invoke(0f)
             // The bar starts at the first playlist instead of sitting at zero
             // until the whole payload has been read.
-            val payload = collect(context.applicationContext) { fraction ->
+            val payload = collect(context.applicationContext, sections) { fraction ->
                 onProgress?.invoke(ExportProgress.collect(fraction))
             }
             val json = BackupCodec.encode(payload)
@@ -261,6 +266,10 @@ object BackupManager {
                 return ExportResult.Failed("The backup file is incomplete")
             }
             onProgress?.invoke(1f)
+            // The manual export time is kept for the Settings summary.
+            runCatching {
+                MyusiqPrefs.setLastBackupAt(context.applicationContext, System.currentTimeMillis())
+            }
             ExportResult.Success
         } catch (e: BackupLimits.CancelledException) {
             ExportResult.Cancelled
@@ -274,6 +283,7 @@ object BackupManager {
 
     private suspend fun collect(
         context: Context,
+        sections: BackupSections = BackupSections.ALL,
         onProgress: (Float) -> Unit = {},
     ): BackupPayload {
         val db = DatabaseProvider.getDatabase(context)
@@ -340,24 +350,24 @@ object BackupManager {
             formatVersion = BackupPayload.FORMAT_VERSION,
             appVersion = appVersion(context),
             createdAt = System.currentTimeMillis(),
-            playlists = playlists,
-            tracks = favoriteRows.map { BackupMapper.track(it, pathById[it.id]) },
-            history = historyRows.map { BackupMapper.history(it, pathById[it.songId]) },
-            overrides = db.songDao().getAllOverrides().map(BackupMapper::override),
-            lyrics = db.songDao().getAllLyricsOverridesSync().map(BackupMapper::lyrics),
-            smartPlaylists = db.customSmartPlaylistDao().getAllSync().map(BackupMapper::smartPlaylist),
-            moodProfiles = moodRows.map { BackupMapper.moodProfile(it, pathById[it.trackId]) },
-            playlistProfiles = db.moodDao().getAllPlaylistProfiles().map(BackupMapper::playlistProfile),
+            playlists = if (sections.playlists) playlists else emptyList(),
+            tracks = if (sections.favorites) favoriteRows.map { BackupMapper.track(it, pathById[it.id]) } else emptyList(),
+            history = if (sections.history) historyRows.map { BackupMapper.history(it, pathById[it.songId]) } else emptyList(),
+            overrides = if (sections.edits) db.songDao().getAllOverrides().map(BackupMapper::override) else emptyList(),
+            lyrics = if (sections.lyrics) db.songDao().getAllLyricsOverridesSync().map(BackupMapper::lyrics) else emptyList(),
+            smartPlaylists = if (sections.playlists) db.customSmartPlaylistDao().getAllSync().map(BackupMapper::smartPlaylist) else emptyList(),
+            moodProfiles = if (sections.history) moodRows.map { BackupMapper.moodProfile(it, pathById[it.trackId]) } else emptyList(),
+            playlistProfiles = if (sections.playlists) db.moodDao().getAllPlaylistProfiles().map(BackupMapper::playlistProfile) else emptyList(),
             // An explicit allowlist: legacy scrobble keys still sitting in
             // app_prefs can never reach the plain JSON file (R4).
-            prefs = BackupPrefPolicy.exportable(readPrefs(context, PREFS_APP)),
-            folders = readPrefs(context, PREFS_FOLDERS),
-            eqPrefs = readPrefs(context, PREFS_EQ),
-            ratings = db.trackRatingDao().getAllSync().map(BackupMapper::rating),
-            bookmarks = db.trackBookmarkDao().getAllSync().map(BackupMapper::bookmark),
-            resumePositions = resumePositions.map { (path, ms) ->
+            prefs = if (sections.settings) BackupPrefPolicy.exportable(readPrefs(context, PREFS_APP)) else emptyList(),
+            folders = if (sections.settings) readPrefs(context, PREFS_FOLDERS) else emptyList(),
+            eqPrefs = readPrefs(context, PREFS_EQ).let { if (sections.settings) it else emptyList() },
+            ratings = if (sections.favorites) db.trackRatingDao().getAllSync().map(BackupMapper::rating) else emptyList(),
+            bookmarks = if (sections.history) db.trackBookmarkDao().getAllSync().map(BackupMapper::bookmark) else emptyList(),
+            resumePositions = if (sections.history) resumePositions.map { (path, ms) ->
                 BackupResumePosition(path = path, positionMs = ms)
-            },
+            } else emptyList(),
         )
     }
 

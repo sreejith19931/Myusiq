@@ -62,11 +62,20 @@ class MediaCardNotificationProvider(
         val isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
         val title = metadata.title ?: context.getString(R.string.app_name)
         val artist = metadata.artist ?: ""
+        val sleepLeft = SleepTimerState.secondsLeft.value
+        val sleepLabel = sleepLeft?.let {
+            context.getString(R.string.sleep_timer_badge, SleepTimerState.display(it))
+        }
+        val contentText = when {
+            sleepLabel == null -> artist
+            artist.isBlank() -> sleepLabel
+            else -> "$artist · $sleepLabel"
+        }
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_music_note_2)
             .setContentTitle(title)
-            .setContentText(artist)
+            .setContentText(contentText)
             .setContentIntent(openAppIntent())
             .setDeleteIntent(notificationDismissedIntent())
             .setOnlyAlertOnce(true)

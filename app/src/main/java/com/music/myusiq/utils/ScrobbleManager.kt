@@ -125,12 +125,14 @@ object ScrobbleManager {
     // ---- public API (called from PlaybackService on background scope) ----
 
     fun submitNowPlaying(context: Context, meta: ScrobbleMeta) {
+        if (!OfflineGate.networkAllowed()) return
         if (isListenBrainzEnabled(context) && listenBrainzToken(context).isNotBlank()) {
             sendListenBrainz(context, meta, listenType = "playing_now", timestampSec = null)
         }
     }
 
     fun submitScrobble(context: Context, meta: ScrobbleMeta) {
+        if (!OfflineGate.networkAllowed()) return
         flushPending(context)
         val nowSec = System.currentTimeMillis() / 1000L
         if (isListenBrainzEnabled(context) && listenBrainzToken(context).isNotBlank()) {
@@ -145,6 +147,7 @@ object ScrobbleManager {
 
     /** Retries saved scrobbles with their original timestamp. */
     fun flushPending(context: Context) {
+        if (!OfflineGate.networkAllowed()) return
         synchronized(pendingLock) {
             val pending = readPending(context)
             if (pending.isEmpty()) return

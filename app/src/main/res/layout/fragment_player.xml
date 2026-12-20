@@ -84,6 +84,7 @@
         android:textStyle="bold"
         android:textColor="?attr/colorOnSurface"
         android:gravity="center"
+        android:paddingHorizontal="96dp"
         android:layout_marginTop="12dp"
         app:layout_constraintTop_toBottomOf="@id/playerDragHandle"
         app:layout_constraintStart_toStartOf="parent"
@@ -99,6 +100,27 @@
         app:layout_constraintTop_toTopOf="@id/tvPlayerTitle"
         app:layout_constraintBottom_toBottomOf="@id/tvPlayerTitle"
         app:layout_constraintEnd_toStartOf="@id/btnPlayerHelp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnEqToggle"
+        style="@style/Widget.Material3.Button.TextButton.Icon"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:minHeight="48dp"
+        android:minWidth="48dp"
+        android:paddingHorizontal="8dp"
+        android:text=""
+        android:contentDescription="@string/audio_equalizer"
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:singleLine="true"
+        app:icon="@drawable/ic_equalizer"
+        app:iconSize="22dp"
+        app:iconTint="?attr/colorOnSurfaceVariant"
+        app:layout_constraintTop_toTopOf="@id/tvPlayerTitle"
+        app:layout_constraintBottom_toBottomOf="@id/tvPlayerTitle"
+        app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnPlayerHelp"
@@ -808,7 +830,8 @@
     <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/layoutUtilityControls"
         android:layout_width="0dp"
-        android:layout_height="64dp"
+        android:layout_height="wrap_content"
+        android:minHeight="64dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginTop="12dp"
         android:layout_marginBottom="28dp"

@@ -36,6 +36,8 @@ object CloudMetadataResolver {
 
     /** GET returning the body on 2xx, null otherwise (callers log their own context). */
     private fun httpGet(url: String, headers: Map<String, String> = emptyMap()): String? {
+        // Offline only: every Janitor/lyrics/art lookup goes through this call.
+        if (!OfflineGate.networkAllowed()) return null
         return try {
             val request = Request.Builder().url(url).apply {
                 headers.forEach { (k, v) -> header(k, v) }

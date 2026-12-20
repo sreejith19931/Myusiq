@@ -68,6 +68,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
@@ -919,6 +920,12 @@ class PlaybackService : MediaLibraryService() {
         Log.d("PlaybackService", "onCreate started")
         // A fresh service session tries the custom effects again.
         PlaybackAudioChain.restore()
+
+        // One countdown shared by the notification, both widgets and the mini
+        // player. The timer itself lives in this service.
+        serviceScope.launch {
+            SleepTimerState.secondsLeft.collect { seconds -> refreshSleepTimerSurfaces(seconds) }
+        }
 
         val filter = IntentFilter().apply {
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
@@ -2753,8 +2760,10 @@ class PlaybackService : MediaLibraryService() {
      */
     private fun startServiceSleepTimer(minutes: Int) {
         serviceSleepJob?.cancel()
+        val total = minutes.coerceIn(1, 600) * 60
+        SleepTimerState.set(total)
         serviceSleepJob = serviceScope.launch {
-            var seconds = minutes.coerceIn(1, 600) * 60
+            var seconds = total
             var faded = false
             while (seconds > 0) {
                 if (seconds == 60 && !faded) {
@@ -2763,7 +2772,9 @@ class PlaybackService : MediaLibraryService() {
                 }
                 delay(1000)
                 seconds--
+                SleepTimerState.set(seconds.coerceAtLeast(0))
             }
+            SleepTimerState.set(null)
             cancelSleepFade()
             if (exoPlayer.isPlaying) exoPlayer.pause()
         }
@@ -2772,7 +2783,29 @@ class PlaybackService : MediaLibraryService() {
     private fun cancelServiceSleepTimer() {
         serviceSleepJob?.cancel()
         serviceSleepJob = null
+        SleepTimerState.set(null)
         cancelSleepFade()
+    }
+
+    /** Last countdown value drawn on the notification and widgets. */
+    private var lastSleepShown: Int? = null
+
+    /**
+     * Redraws the notification and widgets from [SleepTimerState]. Every tick
+     * in the last minute, every 15 s before that, and always on start, restart
+     * and stop, so the surfaces stay light on the battery.
+     */
+    private fun refreshSleepTimerSurfaces(seconds: Int?) {
+        val prev = lastSleepShown
+        val due = prev == null || seconds == null ||
+            seconds > prev || seconds % 15 == 0 ||
+            (seconds <= 60 && seconds % 5 == 0)
+        if (!due) return
+        lastSleepShown = seconds
+        runCatching { updateWidgets() }
+        // Media3 redraws the media card when the session custom layout is
+        // set again, so the timer text follows the countdown there too.
+        runCatching { mediaSession?.let { it.setCustomLayout(it.customLayout) } }
     }
 
     private fun refreshCurrentMediaItemMetadata() {

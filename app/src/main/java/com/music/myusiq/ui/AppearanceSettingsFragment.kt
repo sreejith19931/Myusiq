@@ -15,7 +15,6 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.button.MaterialButtonToggleGroup
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.DynamicColors
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -29,6 +28,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
     private lateinit var themeManager: ThemeSettingsManager
     private val viewModel: PlaybackViewModel by activityViewModels()
     private var isInitialSetup = true
+    private var selectedThemeMode = "system"
 
     private val requestAudioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -55,7 +55,12 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
         }
 
-        val toggleThemeMode = view.findViewById<MaterialButtonToggleGroup>(R.id.toggleThemeMode)
+        val themeCards = mapOf(
+            "light" to view.findViewById<MaterialCardView>(R.id.cardThemeLight),
+            "dark" to view.findViewById<MaterialCardView>(R.id.cardThemeDark),
+            "system" to view.findViewById<MaterialCardView>(R.id.cardThemeSystem),
+        )
+        paintThemePreviews(view)
         val switchColorPalette = view.findViewById<MaterialSwitch>(R.id.switchColorPalette)
         val layoutColorSwatches = view.findViewById<View>(R.id.layoutColorSwatches)
         val switchAlbumArtTheming = view.findViewById<MaterialSwitch>(R.id.switchAlbumArtTheming)
@@ -66,7 +71,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
 
         // Wait for the saved values before accepting taps, so a fast tap cannot
         // write a default over the stored theme or palette.
-        toggleThemeMode.isEnabled = false
+        themeCards.values.forEach { it.isEnabled = false }
         switchColorPalette.isEnabled = false
         switchAlbumArtTheming.isEnabled = false
         switchBlurredBackground.isEnabled = false
@@ -106,12 +111,13 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
 
             isInitialSetup = true
 
-            // Theme Mode
-            when (currentMode) {
-                "light" -> toggleThemeMode.check(R.id.btnLightTheme)
-                "dark" -> toggleThemeMode.check(R.id.btnDarkTheme)
-                else -> toggleThemeMode.check(R.id.btnSystemTheme)
+            // Theme Mode preview cards
+            selectedThemeMode = when (currentMode) {
+                "light" -> "light"
+                "dark" -> "dark"
+                else -> "system"
             }
+            updateThemeCards(themeCards, selectedThemeMode)
 
             // Custom Palette Toggle
             val isCustomActive = currentStyle != "system_colors"
@@ -139,7 +145,7 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
                 com.music.myusiq.utils.MyusiqPrefs.bool(com.music.myusiq.utils.MyusiqPrefs.get(requireContext()), com.music.myusiq.utils.MyusiqPrefs.KEY_FFT_VISUALIZER, false)
             switchSkipTips.isChecked = com.music.myusiq.utils.MyusiqPrefs.skipTips(requireContext())
 
-            toggleThemeMode.isEnabled = true
+            themeCards.values.forEach { it.isEnabled = true }
             switchColorPalette.isEnabled = true
             switchAlbumArtTheming.isEnabled = true
             switchBlurredBackground.isEnabled = true
@@ -150,12 +156,12 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
             view.bindSwitchRows()
         }
 
-        setupListeners(toggleThemeMode, switchColorPalette, swatches, switchAlbumArtTheming, switchBlurredBackground, switchFftVisualizer, switchAppTypography, switchSkipTips)
+        setupListeners(themeCards, switchColorPalette, swatches, switchAlbumArtTheming, switchBlurredBackground, switchFftVisualizer, switchAppTypography, switchSkipTips)
         view.bindSwitchRows()
     }
 
     private fun setupListeners(
-        toggleThemeMode: MaterialButtonToggleGroup,
+        themeCards: Map<String, MaterialCardView>,
         switchColorPalette: MaterialSwitch,
         swatches: Map<String, View>,
         switchAlbumArtTheming: MaterialSwitch,
@@ -164,24 +170,19 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
         switchAppTypography: MaterialSwitch,
         switchSkipTips: MaterialSwitch
     ) {
-        toggleThemeMode.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            // Picking the saved mode above checks a button here. Without this
-            // guard that check looks like a choice and rebuilds the screen,
-            // and the next screen does the same: the page then never stops
-            // rebuilding, and it cannot be scrolled.
-            if (isInitialSetup) return@addOnButtonCheckedListener
-            if (isChecked) {
-                val selection = when (checkedId) {
-                    R.id.btnLightTheme -> "light"
-                    R.id.btnDarkTheme -> "dark"
-                    else -> "system"
-                }
+        themeCards.forEach { (selection, card) ->
+            card.setOnClickListener {
+                // The saved card is drawn after the load; that is not a tap.
+                if (isInitialSetup || selection == selectedThemeMode) return@setOnClickListener
+                selectedThemeMode = selection
+                updateThemeCards(themeCards, selection)
                 viewLifecycleOwner.lifecycleScope.launch {
                     themeManager.saveThemeMode(selection)
                     themeManager.applyThemeMode(selection)
                     com.music.myusiq.service.WidgetThemeSync.syncIfThemeChanged(requireContext())
                     // The Activity handles the uiMode change itself and repaints
-                    // the page, the player and the chrome in place.
+                    // the page, the player and the chrome in place. System mode
+                    // follows the phone theme again at once.
                 }
             }
         }
@@ -271,6 +272,41 @@ class AppearanceSettingsFragment : Fragment(R.layout.fragment_settings_appearanc
 
     private fun updateFftVisualizerPref(enabled: Boolean) {
         com.music.myusiq.utils.MyusiqPrefs.setFftVisualizerEnabled(requireContext(), enabled)
+    }
+
+    /** Paints the Light, Dark and System preview cards with real sample colours. */
+    private fun paintThemePreviews(view: View) {
+        val light = com.music.myusiq.utils.ThemePreviews.LIGHT
+        val dark = com.music.myusiq.utils.ThemePreviews.DARK
+        fun paint(bgId: Int, accentId: Int, textId: Int, bg: Int, accent: Int, text: Int) {
+            view.findViewById<View>(bgId)?.setBackgroundColor(bg)
+            view.findViewById<View>(accentId)?.setBackgroundColor(accent)
+            view.findViewById<View>(textId)?.setBackgroundColor(text)
+        }
+        paint(R.id.previewLightBg, R.id.previewLightAccent, R.id.previewLightText, light.background, light.accent, light.text)
+        paint(R.id.previewDarkBg, R.id.previewDarkAccent, R.id.previewDarkText, dark.background, dark.accent, dark.text)
+        paint(R.id.previewSystemLightBg, R.id.previewSystemLightAccent, R.id.previewSystemLightText, light.background, light.accent, light.text)
+        paint(R.id.previewSystemDarkBg, R.id.previewSystemDarkAccent, R.id.previewSystemDarkText, dark.background, dark.accent, dark.text)
+    }
+
+    /** Shows which card is chosen and gives each card its spoken label. */
+    private fun updateThemeCards(themeCards: Map<String, MaterialCardView>, selected: String) {
+        themeCards.forEach { (mode, card) ->
+            val isSelected = mode == selected
+            card.strokeWidth = if (isSelected) 4 else 2
+            card.strokeColor = if (isSelected) {
+                themeColor(androidx.appcompat.R.attr.colorPrimary)
+            } else {
+                themeColor(com.google.android.material.R.attr.colorOutline)
+            }
+            val label = when (mode) {
+                "light" -> getString(R.string.light)
+                "dark" -> getString(R.string.dark)
+                else -> getString(R.string.system_default)
+            }
+            card.contentDescription = getString(R.string.theme_preview_content_desc, label)
+            card.isSelected = isSelected
+        }
     }
 
     /** One colour of the theme that is applied now, so a palette keeps its own border. */

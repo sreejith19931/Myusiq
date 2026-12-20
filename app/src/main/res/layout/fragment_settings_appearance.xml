@@ -62,37 +62,187 @@
                         android:textStyle="bold"
                         android:layout_marginBottom="12dp" />
 
-                    <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/toggleThemeMode"
+                    <LinearLayout
+                        android:id="@+id/layoutThemeCards"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:singleSelection="true"
-                        app:selectionRequired="true">
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnLightTheme"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:orientation="horizontal"
+                        android:baselineAligned="false">
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardThemeLight"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/light"
-                            app:icon="@drawable/ic_light_mode" />
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnDarkTheme"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_marginEnd="8dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            app:cardCornerRadius="12dp"
+                            app:cardElevation="0dp"
+                            app:strokeWidth="2dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="8dp">
+                                <FrameLayout
+                                    android:id="@+id/previewLight"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="56dp">
+                                    <View
+                                        android:id="@+id/previewLightBg"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent" />
+                                    <View
+                                        android:id="@+id/previewLightAccent"
+                                        android:layout_width="28dp"
+                                        android:layout_height="8dp"
+                                        android:layout_gravity="top|start"
+                                        android:layout_margin="8dp" />
+                                    <View
+                                        android:id="@+id/previewLightText"
+                                        android:layout_width="40dp"
+                                        android:layout_height="6dp"
+                                        android:layout_gravity="bottom|start"
+                                        android:layout_margin="8dp" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="@string/light"
+                                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                                    android:textColor="?attr/colorOnSurface" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardThemeDark"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/dark"
-                            app:icon="@drawable/ic_dark_mode" />
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnSystemTheme"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_marginEnd="8dp"
+                            android:clickable="true"
+                            android:focusable="true"
+                            app:cardCornerRadius="12dp"
+                            app:cardElevation="0dp"
+                            app:strokeWidth="2dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="8dp">
+                                <FrameLayout
+                                    android:id="@+id/previewDark"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="56dp">
+                                    <View
+                                        android:id="@+id/previewDarkBg"
+                                        android:layout_width="match_parent"
+                                        android:layout_height="match_parent" />
+                                    <View
+                                        android:id="@+id/previewDarkAccent"
+                                        android:layout_width="28dp"
+                                        android:layout_height="8dp"
+                                        android:layout_gravity="top|start"
+                                        android:layout_margin="8dp" />
+                                    <View
+                                        android:id="@+id/previewDarkText"
+                                        android:layout_width="40dp"
+                                        android:layout_height="6dp"
+                                        android:layout_gravity="bottom|start"
+                                        android:layout_margin="8dp" />
+                                </FrameLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="@string/dark"
+                                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                                    android:textColor="?attr/colorOnSurface" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardThemeSystem"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:text="@string/system_default"
-                            app:icon="@drawable/ic_settings" />
-                    </com.google.android.material.button.MaterialButtonToggleGroup>
+                            android:clickable="true"
+                            android:focusable="true"
+                            app:cardCornerRadius="12dp"
+                            app:cardElevation="0dp"
+                            app:strokeWidth="2dp"
+                            app:strokeColor="?attr/colorOutlineVariant"
+                            app:cardBackgroundColor="?attr/colorSurfaceContainerLow">
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:orientation="vertical"
+                                android:padding="8dp">
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="56dp"
+                                    android:orientation="horizontal">
+                                    <FrameLayout
+                                        android:id="@+id/previewSystemLight"
+                                        android:layout_width="0dp"
+                                        android:layout_height="match_parent"
+                                        android:layout_weight="1">
+                                        <View
+                                            android:id="@+id/previewSystemLightBg"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="match_parent" />
+                                        <View
+                                            android:id="@+id/previewSystemLightAccent"
+                                            android:layout_width="20dp"
+                                            android:layout_height="8dp"
+                                            android:layout_gravity="top|start"
+                                            android:layout_margin="8dp" />
+                                        <View
+                                            android:id="@+id/previewSystemLightText"
+                                            android:layout_width="28dp"
+                                            android:layout_height="6dp"
+                                            android:layout_gravity="bottom|start"
+                                            android:layout_margin="8dp" />
+                                    </FrameLayout>
+                                    <FrameLayout
+                                        android:id="@+id/previewSystemDark"
+                                        android:layout_width="0dp"
+                                        android:layout_height="match_parent"
+                                        android:layout_weight="1">
+                                        <View
+                                            android:id="@+id/previewSystemDarkBg"
+                                            android:layout_width="match_parent"
+                                            android:layout_height="match_parent" />
+                                        <View
+                                            android:id="@+id/previewSystemDarkAccent"
+                                            android:layout_width="20dp"
+                                            android:layout_height="8dp"
+                                            android:layout_gravity="top|start"
+                                            android:layout_margin="8dp" />
+                                        <View
+                                            android:id="@+id/previewSystemDarkText"
+                                            android:layout_width="28dp"
+                                            android:layout_height="6dp"
+                                            android:layout_gravity="bottom|start"
+                                            android:layout_margin="8dp" />
+                                    </FrameLayout>
+                                </LinearLayout>
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="6dp"
+                                    android:text="@string/system_default"
+                                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                                    android:textColor="?attr/colorOnSurface" />
+                            </LinearLayout>
+                        </com.google.android.material.card.MaterialCardView>
+                    </LinearLayout>
                 </LinearLayout>
 
                 <View android:layout_width="match_parent" android:layout_height="1dp" android:background="?attr/colorOutlineVariant" android:layout_marginHorizontal="16dp"/>

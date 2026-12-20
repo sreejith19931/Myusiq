@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk"><strong>⬇️ Download Myusiq v1.9.1 for Android (12.8 MB)</strong></a>
+  <a href="https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-v2.0.7.apk"><strong>⬇️ Download Myusiq v2.0.7 for Android (13.3 MB)</strong></a>
 </p>
 
 <p align="center">
@@ -23,8 +23,8 @@
 
 | | |
 | :--- | :--- |
-| **Phone app** | [Myusiq v1.9.1 APK, 12.8 MB](https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk) |
-| **Watch app** | [Myusiq-Wear v1.9.1 APK, 7.1 MB](https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk) |
+| **Phone app** | [Myusiq v2.0.7 APK, 13.3 MB](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-v2.0.7.apk) |
+| **Watch app** | [Myusiq-Wear v2.0.7 APK, 7.7 MB](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-Wear-v2.0.7.apk) |
 | **Requires** | Android 8.0 (API 26) or newer · Wear OS 2.0 or newer for the watch |
 | **Price and licence** | Free. MIT licence, full source in this repository |
 | **Help** | [Issues](https://github.com/sreejith19931/Myusiq/issues) · [Telegram support chat](https://t.me/+j2pPQYhxkz1mN2Yy) · punartham1993@gmail.com |
@@ -114,9 +114,10 @@ the background. The Play build does not do that check.
 * **Lyrics that follow the song**: synced lyrics on screen, and a tap-to-sync editor to stamp lines during playback and save them into the file's tags.
 * **Tags and artwork fixed for you**: Library Janitor finds missing art, unknown artists and messy titles, shows what it will change, and keeps an undo.
 * **A trimmer for ringtones**: drag the waveform, trim the clip, then set it as ringtone, notification sound or share it.
-* **Plays the way you drive or run**: Driving Mode with large touch controls, a Wear OS app, home-screen widgets and app shortcuts.
+* **Plays the way you drive or run**: Driving Mode with large touch controls, Android Auto browsing and search, a Wear OS app with tile and complication, home-screen widgets and app shortcuts.
 * **Same volume for every track**: ReplayGain normalization, plus speed and pitch control.
 * **Backup in one file**: playlists, favourites, history, tag edits, lyrics, EQ and settings. Restore can replace or merge.
+* **Offline only when you want it**: one switch in Settings stops every optional network call — mood genre lookups, Janitor online matches, lyrics search, update checks in the GitHub build and scrobbling. A separate switch controls the automatic mood genre lookup.
 * **Optional accounts, never required**: scrobble to ListenBrainz or Last.fm when you choose to connect one.
 * **English, हिन्दी, தமிழ் and മലയാളം** in the interface.
 * **It updates itself**: the GitHub APK checks for a newer release once a day, verifies the file size and SHA-256 (when GitHub publishes a digest), and hands it to the Android installer, which checks the signature first.
@@ -135,11 +136,11 @@ the background. The Play build does not do that check.
 
 ## 📦 Install
 
-1. Tap **[Myusiq v1.9.1 APK (12.8 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk)** on your phone.
+1. Tap **[Myusiq v2.0.7 APK (13.3 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-v2.0.7.apk)** on your phone.
 2. Open the downloaded file. Android asks you to allow installs from this app — that warning shows for every app that does not come from a store. The APK is signed and built from this public source by GitHub Actions.
 3. Follow the setup wizard: allow audio access, pick your music folders, done.
 
-For a watch, install [`Myusiq-Wear-v1.9.1.apk` (7.1 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk) through the watch's developer options or `adb install`.
+For a watch, install [`Myusiq-Wear-v2.0.7.apk` (7.7 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-Wear-v2.0.7.apk) through the watch's developer options or `adb install`.
 
 All versions stay on the [releases page](https://github.com/sreejith19931/Myusiq/releases).
 
@@ -154,7 +155,7 @@ Yes. Free to use, MIT licensed, no paid tier.
 Android 8.0 (API 26) or newer. The watch app needs Wear OS 2.0 or newer.
 
 **Does it need an internet connection?**
-No. Playback, the library, lyrics you already have and the visualizer work offline. The app goes online only when you use an online feature: the Janitor's "search online", lyrics search, scrobbling, and the daily update check in the GitHub APK.
+No. Playback, the library, lyrics you already have and the visualizer work offline. The app goes online only when you use an online feature: the Janitor's "search online", lyrics search, scrobbling, and the daily update check in the GitHub APK. Turn on "Offline only" in Settings → Backup & Maintenance to stop every optional network call at once.
 
 **Where does my listening data go?**
 Nowhere, unless you connect a scrobble account. There is no analytics and no account. The full list of network requests is on the [privacy page](https://myusiq.vercel.app/privacy.html).
@@ -169,7 +170,7 @@ Open an [issue](https://github.com/sreejith19931/Myusiq/issues), ask in the [Tel
 
 ## 🔒 Privacy
 
-No ads, no analytics, no account. Your library, playlists, history and settings stay on your device. The network is used only for features you start: optional metadata and artwork lookups, lyrics search, update checks in the GitHub build, and scrobbling when you connect ListenBrainz or Last.fm. Read the [privacy page](https://myusiq.vercel.app/privacy.html).
+No ads, no analytics, no account. Your library, playlists, history and settings stay on your device. The network is used only for optional features: mood genre lookups, metadata and artwork lookups, lyrics search, update checks in the GitHub build, and scrobbling when you connect ListenBrainz or Last.fm. Each has its own switch, and "Offline only" in Settings → Backup & Maintenance stops them all at once. Read the [privacy page](https://myusiq.vercel.app/privacy.html).
 
 ---
 

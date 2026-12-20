@@ -1079,4 +1079,30 @@
     <string name="skip_tips_title">നുറുങ്ങുകളും ഗൈഡുകളും ഒഴിവാക്കുക</string>
     <string name="skip_tips_desc">പുതിയത് കാർഡുകളും പേജ് ഗൈഡുകളും കാണിക്കില്ല. ക്രമീകരണങ്ങളിൽ നിന്ന് പുതിയത് ഇപ്പോഴും തുറക്കാം.</string>
     <string name="skip_all_tips">എല്ലാ നുറുങ്ങുകളും ഒഴിവാക്കുക</string>
+    <string name="settings_section_privacy_offline">സ്വകാര്യതയും ഓഫ്‌ലൈനും</string>
+    <string name="offline_only_title">ഓഫ്‌ലൈൻ മാത്രം</string>
+    <string name="offline_only_desc">നിർബന്ധമല്ലാത്ത നെറ്റ്‌വർക്ക് കോളുകൾ ഒന്നുമില്ല: മൂഡ് വിഭാഗ തിരയൽ, ജനിറ്റർ ഓൺലൈൻ പൊരുത്തം, വരികൾ തിരയൽ, അപ്‌ഡേറ്റ് പരിശോധന, സ്ക്രോബിൾ എന്നിവ ഇല്ല.</string>
+    <string name="mood_online_title">സ്വയംചാലിത മൂഡ് വിഭാഗ തിരയൽ</string>
+    <string name="mood_online_desc">സ്കാനിന് ശേഷം iTunes, Deezer, MusicBrainz എന്നിവയിൽ നിന്ന് കാണാത്ത വിഭാഗം തിരയും, വൈഫൈയിൽ മാത്രം. ഓഫ് ചെയ്താൽ സ്വയംചാലിത തിരയൽ ഇല്ല.</string>
+    <string name="sleep_timer_badge">ഉറക്കം %1$s</string>
+    <string name="backup_pick_title">എന്താണ് ബാക്കപ്പ് ചെയ്യേണ്ടത്</string>
+    <string name="backup_pick_next">അടുത്തത്</string>
+    <string name="backup_pick_empty">ബാക്കപ്പിനായി കുറഞ്ഞത് ഒരു കാര്യം തിരഞ്ഞെടുക്കുക</string>
+    <string name="backup_section_playlists">പ്ലേലിസ്റ്റുകളും സ്മാർട്ട് പ്ലേലിസ്റ്റുകളും</string>
+    <string name="backup_section_favorites">പ്രിയപ്പെട്ടവയും റേറ്റിംഗുകളും</string>
+    <string name="backup_section_history">കേട്ട ചരിത്രം, മൂഡുകൾ, ബുക്ക്മാർക്കുകൾ</string>
+    <string name="backup_section_edits">ടാഗ് മാറ്റങ്ങൾ</string>
+    <string name="backup_section_lyrics">വരികളുടെ മാറ്റങ്ങൾ</string>
+    <string name="backup_section_settings">സെറ്റിംഗ്സ്, ഫോൾഡറുകൾ, ഇക്വലൈസർ</string>
+    <string name="backup_last_manual">അവസാന ബാക്കപ്പ്: %1$s</string>
+
+    <string name="eq_player_off">EQ ഓഫ്</string>
+    <string name="eq_quick_switch">ഇക്വലൈസർ ഉപയോഗിക്കുക</string>
+    <string name="eq_player_desc">ഇക്വലൈസർ: %1$s</string>
+    <string name="janitor_progress_folder">%1$s %2$d/%3$d</string>
+    <string name="janitor_dry_run_title">ഡ്രൈ റൺ: എന്ത് മാറും</string>
+    <string name="janitor_dry_run_summary">%1$d ട്രാക്കുകൾ · %2$d ശീർഷകങ്ങൾ · %3$d കലാകാരന്മാർ · %4$d ആൽബങ്ങൾ · %5$d വർഷങ്ങൾ · %6$d വിഭാഗങ്ങൾ · %7$d കവറുകൾ</string>
+    <string name="janitor_dry_run_apply">മാറ്റങ്ങൾ പ്രയോഗിക്കുക</string>
+    <string name="janitor_offline_badge">ഓഫ്ലൈൻ — പ്രാദേശിക ടാഗുകൾ മാത്രം</string>
+    <string name="theme_preview_content_desc">തീം പ്രിവ്യൂ: %1$s</string>
 </resources>

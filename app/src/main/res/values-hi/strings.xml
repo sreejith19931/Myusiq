@@ -1078,4 +1078,30 @@
     <string name="skip_tips_title">सुझाव और गाइड छोड़ें</string>
     <string name="skip_tips_desc">नया क्या है कार्ड और पेज गाइड न दिखाएँ। आप सेटिंग्स से नया क्या है फिर भी खोल सकते हैं।</string>
     <string name="skip_all_tips">सभी सुझाव छोड़ें</string>
+    <string name="settings_section_privacy_offline">निजता और ऑफ़लाइन</string>
+    <string name="offline_only_title">केवल ऑफ़लाइन</string>
+    <string name="offline_only_desc">कोई भी वैकल्पिक नेटवर्क कॉल न करें: मूड शैली लुकअप, जैनिटर ऑनलाइन मिलान, बोल खोज, अपडेट जाँच या स्क्रॉबल नहीं।</string>
+    <string name="mood_online_title">स्वचालित मूड शैली लुकअप</string>
+    <string name="mood_online_desc">स्कैन के बाद iTunes, Deezer और MusicBrainz से गुम शैली खोजें, केवल वाई-फ़ाई पर। बंद करने पर कोई स्वचालित लुकअप नहीं होगा।</string>
+    <string name="sleep_timer_badge">नींद %1$s</string>
+    <string name="backup_pick_title">क्या बैकअप करें</string>
+    <string name="backup_pick_next">आगे</string>
+    <string name="backup_pick_empty">बैकअप के लिए कम से कम एक चीज़ चुनें</string>
+    <string name="backup_section_playlists">प्लेलिस्ट और स्मार्ट प्लेलिस्ट</string>
+    <string name="backup_section_favorites">पसंदीदा और रेटिंग</string>
+    <string name="backup_section_history">सुनने का इतिहास, मूड और बुकमार्क</string>
+    <string name="backup_section_edits">टैग बदलाव</string>
+    <string name="backup_section_lyrics">बोल बदलाव</string>
+    <string name="backup_section_settings">सेटिंग्स, फ़ोल्डर और इक्वलाइज़र</string>
+    <string name="backup_last_manual">अंतिम बैकअप: %1$s</string>
+
+    <string name="eq_player_off">EQ बंद</string>
+    <string name="eq_quick_switch">इक्वालाइज़र चालू करें</string>
+    <string name="eq_player_desc">इक्वालाइज़र: %1$s</string>
+    <string name="janitor_progress_folder">%1$s %2$d/%3$d</string>
+    <string name="janitor_dry_run_title">ड्राई रन: क्या बदलेगा</string>
+    <string name="janitor_dry_run_summary">%1$d ट्रैक · %2$d शीर्षक · %3$d कलाकार · %4$d एल्बम · %5$d वर्ष · %6$d शैली · %7$d कवर</string>
+    <string name="janitor_dry_run_apply">बदलाव लागू करें</string>
+    <string name="janitor_offline_badge">ऑफ़लाइन — केवल स्थानीय टैग</string>
+    <string name="theme_preview_content_desc">थीम पूर्वावलोकन: %1$s</string>
 </resources>

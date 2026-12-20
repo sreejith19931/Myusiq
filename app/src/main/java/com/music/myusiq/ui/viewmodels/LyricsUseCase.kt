@@ -549,6 +549,7 @@ class LyricsUseCase(
     }
 
     suspend fun searchLyricsOnline(title: String, artist: String): List<LyricsResponse> {
+        if (!com.music.myusiq.utils.OfflineGate.networkAllowed()) return emptyList()
         return coroutineScope {
             val results = mutableListOf<LyricsResponse>()
             
@@ -641,6 +642,7 @@ class LyricsUseCase(
     }
 
     suspend fun fetchLyricsOnline(title: String, artist: String): LyricsResponse? {
+        if (!com.music.myusiq.utils.OfflineGate.networkAllowed()) return null
         val fetchedSynced = lrcFetcher.fetchSyncedLyrics(artist, title)
         if (!fetchedSynced.isNullOrBlank()) {
             return LyricsResponse(

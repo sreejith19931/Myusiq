@@ -159,7 +159,12 @@ open class MyusiqWidgetProvider : AppWidgetProvider() {
             shuffleOn: Boolean = false,
         ) {
             views.setTextViewText(R.id.widgetTitle, song.title)
-            views.setTextViewText(R.id.widgetArtist, song.artist)
+            val sleepLeft = SleepTimerState.secondsLeft.value
+            val artistLine = if (sleepLeft != null) {
+                val label = context.getString(R.string.sleep_timer_badge, SleepTimerState.display(sleepLeft))
+                if (song.artist.isBlank()) label else "${song.artist} · $label"
+            } else song.artist
+            views.setTextViewText(R.id.widgetArtist, artistLine)
             views.setImageViewResource(R.id.widgetBtnPlayPause, if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
             views.setProgressBar(R.id.widgetProgressBar, song.duration.coerceAtLeast(1), currentPos.toInt(), false)
             // Theme colours last: the icon tint and the shuffle highlight win.

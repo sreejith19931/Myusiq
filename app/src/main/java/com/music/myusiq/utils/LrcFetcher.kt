@@ -24,6 +24,7 @@ class LrcFetcher(private val client: OkHttpClient = OkHttpClient()) {
         album: String? = null,
         durationSeconds: Int? = null
     ): String? = withContext(Dispatchers.IO) {
+        if (!OfflineGate.networkAllowed()) return@withContext null
         val urlBuilder = HttpUrl.Builder()
             .scheme("https")
             .host("lrclib.net")

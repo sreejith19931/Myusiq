@@ -1079,4 +1079,30 @@
     <string name="skip_tips_title">குறிப்புகள் மற்றும் வழிகாட்டிகளைத் தவிர்</string>
     <string name="skip_tips_desc">புதியவை அட்டைகளும் பக்க வழிகாட்டிகளும் காட்டப்படாது. அமைப்புகளில் இருந்து புதியவை எப்போதும் திறக்கலாம்.</string>
     <string name="skip_all_tips">அனைத்து குறிப்புகளையும் தவிர்</string>
+    <string name="settings_section_privacy_offline">தனியுரிமை மற்றும் ஆஃப்லைன்</string>
+    <string name="offline_only_title">ஆஃப்லைனில் மட்டும்</string>
+    <string name="offline_only_desc">விருப்பமான நெட்வொர்க் அழைப்புகள் எதுவும் இல்லை: மூட் வகை தேடல், ஜேனிட்டர் ஆன்லைன் பொருத்தம், பாடல் வரிகள் தேடல், புதுப்பிப்பு சரிபார்ப்பு அல்லது ஸ்க்ரோபிள் இல்லை.</string>
+    <string name="mood_online_title">தானியங்கி மூட் வகை தேடல்</string>
+    <string name="mood_online_desc">ஸ்கேனுக்குப் பிறகு iTunes, Deezer, MusicBrainz இல் இல்லாத வகையைத் தேடும், வைஃபையில் மட்டும். அணைத்தால் தானியங்கி தேடல் இல்லை.</string>
+    <string name="sleep_timer_badge">தூக்கம் %1$s</string>
+    <string name="backup_pick_title">எதை காப்புப்பிரதி எடுக்க வேண்டும்</string>
+    <string name="backup_pick_next">அடுத்து</string>
+    <string name="backup_pick_empty">காப்புப்பிரதிக்கு குறைந்தது ஒன்றைத் தேர்ந்தெடுக்கவும்</string>
+    <string name="backup_section_playlists">பிளேலிஸ்ட்கள் மற்றும் ஸ்மார்ட் பிளேலிஸ்ட்கள்</string>
+    <string name="backup_section_favorites">பிடித்தவை மற்றும் மதிப்பீடுகள்</string>
+    <string name="backup_section_history">கேட்ட வரலாறு, மூட் மற்றும் புக்மார்க்குகள்</string>
+    <string name="backup_section_edits">டேக் மாற்றங்கள்</string>
+    <string name="backup_section_lyrics">பாடல் வரி மாற்றங்கள்</string>
+    <string name="backup_section_settings">அமைப்புகள், கோப்புறைகள் மற்றும் ஈக்வலைசர்</string>
+    <string name="backup_last_manual">கடைசி காப்புப்பிரதி: %1$s</string>
+
+    <string name="eq_player_off">EQ அணை</string>
+    <string name="eq_quick_switch">ஈக்வலைசரைப் பயன்படுத்து</string>
+    <string name="eq_player_desc">ஈக்வலைசர்: %1$s</string>
+    <string name="janitor_progress_folder">%1$s %2$d/%3$d</string>
+    <string name="janitor_dry_run_title">உலர்ந்த ஓட்டம்: என்ன மாறும்</string>
+    <string name="janitor_dry_run_summary">%1$d பாடல்கள் · %2$d தலைப்புகள் · %3$d கலைஞர்கள் · %4$d ஆல்பங்கள் · %5$d ஆண்டுகள் · %6$d வகைகள் · %7$d அட்டைகள்</string>
+    <string name="janitor_dry_run_apply">மாற்றங்களைப் பயன்படுத்து</string>
+    <string name="janitor_offline_badge">ஆஃப்லைன் — உள்ளூர் டேக்குகள் மட்டும்</string>
+    <string name="theme_preview_content_desc">தீம் முன்னோட்டம்: %1$s</string>
 </resources>

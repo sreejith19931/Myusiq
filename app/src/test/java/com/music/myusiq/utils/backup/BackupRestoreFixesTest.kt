@@ -81,7 +81,6 @@ class BackupRestoreFixesTest {
             "audio_ducking",
             "shake_to_shuffle",
             "show_audio_quality_badge",
-            "autoplay_song_radio",
         )
         audioKeys.forEach { key ->
             assertTrue("$key must be allowed", BackupPrefPolicy.allowsAppPref(key))

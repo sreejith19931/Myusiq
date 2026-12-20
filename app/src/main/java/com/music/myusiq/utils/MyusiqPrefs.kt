@@ -37,7 +37,6 @@ object MyusiqPrefs {
     const val KEY_DUCKING = "audio_ducking"
     const val KEY_SHAKE_TO_SHUFFLE = "shake_to_shuffle"
     const val KEY_AUDIO_QUALITY_BADGE = "show_audio_quality_badge"
-    const val KEY_AUTOPLAY_SONG_RADIO = "autoplay_song_radio"
     const val KEY_TRACK_SORT_ORDER = "track_sort_order"
     const val KEY_TRACK_SORT_DIRECTION = "track_sort_direction"
     const val KEY_ALBUM_SORT_ORDER = "album_sort_order"
@@ -55,6 +54,9 @@ object MyusiqPrefs {
     const val KEY_LAST_TAB = "last_tab"
     const val KEY_RESTORE_OFFER_SHOWN = "restore_offer_shown"
     const val KEY_SKIP_TIPS = "skip_tips"
+    const val KEY_OFFLINE_ONLY = "offline_only"
+    const val KEY_MOOD_ONLINE_LOOKUP = "mood_online_lookup"
+    const val KEY_LAST_BACKUP_AT = "last_backup_at"
 
     /** Every key this facade owns, for contract tests and allowlists. */
     val ALL_KEYS: List<String> = listOf(
@@ -76,7 +78,6 @@ object MyusiqPrefs {
         KEY_DUCKING,
         KEY_SHAKE_TO_SHUFFLE,
         KEY_AUDIO_QUALITY_BADGE,
-        KEY_AUTOPLAY_SONG_RADIO,
         KEY_TRACK_SORT_ORDER,
         KEY_TRACK_SORT_DIRECTION,
         KEY_ALBUM_SORT_ORDER,
@@ -93,6 +94,9 @@ object MyusiqPrefs {
         KEY_LAST_TAB,
         KEY_RESTORE_OFFER_SHOWN,
         KEY_SKIP_TIPS,
+        KEY_OFFLINE_ONLY,
+        KEY_MOOD_ONLINE_LOOKUP,
+        KEY_LAST_BACKUP_AT,
     )
 
     fun get(context: Context): SharedPreferences =
@@ -310,12 +314,6 @@ object MyusiqPrefs {
     fun setAlbumSortDirection(context: Context, direction: String) =
         putString(context, KEY_ALBUM_SORT_DIRECTION, direction)
 
-    fun isAutoplaySongRadioEnabled(context: Context, def: Boolean = false): Boolean =
-        bool(get(context), KEY_AUTOPLAY_SONG_RADIO, def)
-
-    fun setAutoplaySongRadioEnabled(context: Context, enabled: Boolean) =
-        putBool(context, KEY_AUTOPLAY_SONG_RADIO, enabled)
-
     fun cachedThemeMode(context: Context, def: String = "system"): String {
         val fallback = def.ifBlank { "system" }
         return string(get(context), KEY_CACHED_THEME_MODE, fallback).ifBlank { fallback }
@@ -337,6 +335,36 @@ object MyusiqPrefs {
 
     fun setCachedUseCustomFont(context: Context, enabled: Boolean) =
         putBool(context, KEY_CACHED_USE_CUSTOM_FONT, enabled)
+
+    /**
+     * True when the user turned on "Offline only": no mood genre lookup, no
+     * Janitor online match, no lyrics search, no update check, no scrobbling.
+     */
+    fun isOfflineOnly(context: Context): Boolean =
+        bool(get(context), KEY_OFFLINE_ONLY, false)
+
+    fun setOfflineOnly(context: Context, enabled: Boolean) {
+        putBool(context, KEY_OFFLINE_ONLY, enabled)
+        OfflineGate.setOfflineOnlyForTest(enabled)
+    }
+
+    /**
+     * Automatic mood genre lookup (iTunes, Deezer, MusicBrainz). Off when the
+     * user turned it off, and always off while "Offline only" is on.
+     */
+    fun isMoodOnlineLookupEnabled(context: Context): Boolean =
+        !isOfflineOnly(context) &&
+            bool(get(context), KEY_MOOD_ONLINE_LOOKUP, true)
+
+    fun setMoodOnlineLookupEnabled(context: Context, enabled: Boolean) =
+        putBool(context, KEY_MOOD_ONLINE_LOOKUP, enabled)
+
+    /** Time of the last finished manual backup export, or 0 when none ran. */
+    fun lastBackupAt(context: Context): Long =
+        long(get(context), KEY_LAST_BACKUP_AT, 0L)
+
+    fun setLastBackupAt(context: Context, at: Long) =
+        putLong(context, KEY_LAST_BACKUP_AT, at)
 
     fun globalLyricOffsetMs(context: Context): Long =
         long(get(context), KEY_GLOBAL_LYRIC_OFFSET_MS, 0L)

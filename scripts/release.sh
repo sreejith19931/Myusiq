@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 # =============================================================================
-# Myusiq release pipeline
+# DEPRECATED — do not use for a release.
+# The GitHub workflow (.github/workflows/build.yml) owns the release now: a
+# pushed v* tag builds, tests, creates the release, verifies the assets and
+# syncs docs/release.json with scripts/update_website.py. This script still
+# edits docs/main.js, calls Windows-only aapt.exe/apksigner.bat paths and does
+# not update docs/release.json, so a run from the laptop can skip the CI checks
+# and the site sync. Kept only as a reference for the version-code scheme.
+# =============================================================================
+# Myusiq release pipeline (legacy)
 #
 # One command does the whole release:
 #   ./scripts/release.sh 1.8.2

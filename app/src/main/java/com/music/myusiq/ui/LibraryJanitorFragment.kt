@@ -46,6 +46,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     private lateinit var btnUndoLastFix: MaterialButton
     private lateinit var tvScopeStatus: TextView
     private lateinit var btnChooseScope: MaterialButton
+    private lateinit var tvJanitorOffline: TextView
 
     /** The folders the next pass is limited to. Empty means every folder. */
     private var scopeFolders: Set<String> = emptySet()
@@ -73,6 +74,8 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         btnUndoLastFix = view.findViewById(R.id.btnUndoLastFix)
         tvScopeStatus = view.findViewById(R.id.tvScopeStatus)
         btnChooseScope = view.findViewById(R.id.btnChooseScope)
+        tvJanitorOffline = view.findViewById(R.id.tvJanitorOffline)
+        updateOfflineBadge()
 
         scopeFolders = JanitorScope.load(requireContext())
         updateScopeStatus()
@@ -121,6 +124,16 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::tvJanitorOffline.isInitialized) updateOfflineBadge()
+    }
+
+    /** The Janitor online steps are off while the Offline only switch is on. */
+    private fun updateOfflineBadge() {
+        tvJanitorOffline.isVisible = !OfflineGate.networkAllowed()
+    }
+
     @OptIn(kotlinx.coroutines.FlowPreview::class)
     private fun setupObservers() {
         viewLifecycleOwner.lifecycleScope.launch {
@@ -137,7 +150,11 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                     viewModel.janitorScanState.collectLatest { state ->
                         when (state) {
                             is com.music.myusiq.domain.usecase.ScanState.Progress -> {
-                                tvAutoFixStatus.text = state.message
+                                tvAutoFixStatus.text = if (state.total > 0 && state.folder.isNotBlank()) {
+                                    getString(R.string.janitor_progress_folder, state.folder, state.done, state.total)
+                                } else {
+                                    state.message
+                                }
                                 // UI 9: switch from the spinner to a real bar as
                                 // soon as the scan reports a percentage.
                                 if (state.percentage > 0) {

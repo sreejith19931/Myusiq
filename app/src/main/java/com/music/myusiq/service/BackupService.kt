@@ -146,6 +146,9 @@ class BackupService : Service() {
                     BackupJobKind.RESTORE
                 }
                 val password = intent.getStringExtra(EXTRA_PASSWORD)
+                val sections = com.music.myusiq.utils.backup.BackupSections.decode(
+                    intent.getStringExtra(EXTRA_SECTIONS)
+                )
                 val mode = intent.getStringExtra(EXTRA_MODE)
                     ?.let { name -> runCatching { BackupManager.RestoreMode.valueOf(name) }.getOrNull() }
                     ?: BackupManager.RestoreMode.REPLACE
@@ -157,7 +160,7 @@ class BackupService : Service() {
                     ?: uri.lastPathSegment ?: if (kind == BackupJobKind.EXPORT) "myusiq_backup.json" else "backup.json"
                 BackupJobState.start(jobId, kind, fileName)
                 startInForeground(0)
-                scope.launch { runJob(uri, password, mode) }
+                scope.launch { runJob(uri, password, mode, sections) }
                 return START_NOT_STICKY
             }
         }
@@ -165,7 +168,7 @@ class BackupService : Service() {
         return START_NOT_STICKY
     }
 
-    private suspend fun runJob(uri: Uri, password: String?, mode: BackupManager.RestoreMode) {
+    private suspend fun runJob(uri: Uri, password: String?, mode: BackupManager.RestoreMode, sections: com.music.myusiq.utils.backup.BackupSections = com.music.myusiq.utils.backup.BackupSections.ALL) {
         var exportResult: BackupManager.ExportResult? = null
         var restoreResult: BackupManager.RestoreResult? = null
         try {
@@ -176,6 +179,7 @@ class BackupService : Service() {
                     password = password,
                     onProgress = { fraction -> publish((fraction * 100).toInt()) },
                     shouldContinue = { !cancelRequested },
+                    sections = sections,
                 )
             } else {
                 restoreResult = BackupManager.restoreFromUri(
@@ -331,9 +335,15 @@ class BackupService : Service() {
         private const val EXTRA_PASSWORD = "backup_password"
         private const val EXTRA_MODE = "backup_mode"
         private const val EXTRA_FILE_NAME = "backup_file_name"
+        private const val EXTRA_SECTIONS = "backup_sections"
 
-        fun startExport(context: Context, uri: Uri, password: String?): Boolean =
-            start(context, ACTION_EXPORT, uri, password, null)
+        fun startExport(
+            context: Context,
+            uri: Uri,
+            password: String?,
+            sections: com.music.myusiq.utils.backup.BackupSections =
+                com.music.myusiq.utils.backup.BackupSections.ALL,
+        ): Boolean = start(context, ACTION_EXPORT, uri, password, null, sections)
 
         fun startRestore(
             context: Context,
@@ -357,6 +367,8 @@ class BackupService : Service() {
             uri: Uri,
             password: String?,
             mode: BackupManager.RestoreMode?,
+            sections: com.music.myusiq.utils.backup.BackupSections =
+                com.music.myusiq.utils.backup.BackupSections.ALL,
         ): Boolean {
             val fileName = if (action == ACTION_EXPORT) "myusiq_backup.json" else (uri.lastPathSegment ?: "backup.json")
             val intent = Intent(context, BackupService::class.java).apply {
@@ -365,6 +377,7 @@ class BackupService : Service() {
                 putExtra(EXTRA_PASSWORD, password)
                 putExtra(EXTRA_FILE_NAME, fileName)
                 mode?.let { putExtra(EXTRA_MODE, it.name) }
+                putExtra(EXTRA_SECTIONS, sections.encode())
             }
             return try {
                 ContextCompat.startForegroundService(context, intent)

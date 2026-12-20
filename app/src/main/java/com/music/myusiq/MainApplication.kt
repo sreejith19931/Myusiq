@@ -33,6 +33,8 @@ class MainApplication : Application() {
         // export the file (R4). Cheap: only touches prefs when a legacy key is
         // still there.
         com.music.myusiq.utils.ScrobbleManager.migrateLegacySecretsNow(this)
+        // Cache the "Offline only" switch before any background lookup can run.
+        com.music.myusiq.utils.OfflineGate.refresh(this)
         // Only a reference is stored here: the band JSON is read on the first
         // read of the equaliser, not before the first row is drawn.
         com.music.myusiq.audio.ParametricEqStore.attach(this)
