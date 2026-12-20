@@ -525,6 +525,8 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             BackupManager.ExportResult.Cancelled -> R.string.backup_cancelled
             else -> R.string.backup_failed
         }
+        // The export just saved the new time, so show it without a screen reopen.
+        if (result == BackupManager.ExportResult.Success) updateScheduledSummary()
         showBackupPanel(message, percent = null)
         hideBackupPanelLater()
         Toast.makeText(requireContext(), getString(message), Toast.LENGTH_LONG).show()

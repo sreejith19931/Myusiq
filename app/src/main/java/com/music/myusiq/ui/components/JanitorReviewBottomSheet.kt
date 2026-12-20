@@ -572,6 +572,10 @@ class JanitorReviewAdapter(
         }
 
         fun triggerOnlineSearch() {
+            if (!OfflineGate.networkAllowed()) {
+                Toast.makeText(context, R.string.janitor_offline_badge, Toast.LENGTH_SHORT).show()
+                return
+            }
             showManualSearchDialog(context, item, position) { candidate ->
                 val activity = context as? FragmentActivity
                 if (activity != null) {
@@ -591,8 +595,19 @@ class JanitorReviewAdapter(
             }
         }
 
-        holder.btnSearchOnlineTrack?.setOnClickListener { triggerOnlineSearch() }
-        holder.layoutFoundSection?.setOnClickListener { triggerOnlineSearch() }
+        // Offline only: hide the per-track online search icon and stop the
+        // found section from opening the online search dialog.
+        val onlineAllowed = OfflineGate.networkAllowed()
+        holder.btnSearchOnlineTrack?.isVisible = onlineAllowed
+        holder.layoutFoundSection?.isClickable = onlineAllowed
+        holder.layoutFoundSection?.isEnabled = onlineAllowed
+        if (onlineAllowed) {
+            holder.btnSearchOnlineTrack?.setOnClickListener { triggerOnlineSearch() }
+            holder.layoutFoundSection?.setOnClickListener { triggerOnlineSearch() }
+        } else {
+            holder.btnSearchOnlineTrack?.setOnClickListener(null)
+            holder.layoutFoundSection?.setOnClickListener(null)
+        }
         holder.btnEditProposed.setOnClickListener {
             showInlineEditDialog(context, item, position)
         }
@@ -628,7 +643,9 @@ class JanitorReviewAdapter(
         val btnSearchOnline = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = context.getString(R.string.search_online)
             setIconResource(R.drawable.ic_search)
+            isVisible = OfflineGate.networkAllowed()
             setOnClickListener {
+                if (!OfflineGate.networkAllowed()) return@setOnClickListener
                 showManualSearchDialog(context, item, position) { candidate ->
                     etTitle.setText(candidate.foundTitle?.takeIf { it.isNotBlank() } ?: item.proposedEdit.title)
                     etArtist.setText(candidate.foundArtist?.takeIf { it.isNotBlank() } ?: item.proposedEdit.artist)
@@ -682,6 +699,10 @@ class JanitorReviewAdapter(
         position: Int,
         onSelected: (CloudMetadata) -> Unit
     ) {
+        if (!OfflineGate.networkAllowed()) {
+            Toast.makeText(context, R.string.janitor_offline_badge, Toast.LENGTH_SHORT).show()
+            return
+        }
         val dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_manual_cloud_search, null)
         val etQuery = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etManualSearchQuery)
         val btnSearch = dialogView.findViewById<MaterialButton>(R.id.btnRunManualSearch)
