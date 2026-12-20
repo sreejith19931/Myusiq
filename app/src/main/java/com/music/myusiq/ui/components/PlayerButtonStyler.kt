@@ -93,14 +93,29 @@ class PlayerButtonStyler(
     /**
      * The quality badge.
      *
-     * It is never tinted: on a red cover the badge measured 1.64 to 1 and its
-     * icon 1.12, because both were painted with the cover colour over a cover
-     * coloured pill. The theme surface and the theme inks are used instead.
+     * The pill keeps its theme surface, because a cover tinted pill sat on the
+     * same cover colour and measured 1.64 to 1. The format and bitrate text
+     * takes the same cover colour as the other controls, moved until it reads
+     * on the badge surface; the theme text colour is the fail-safe.
      */
     fun badge(card: MaterialCardView?, text: TextView?) {
         card?.setCardBackgroundColor(page.badgeBackground)
         card?.strokeColor = ColorUtils.setAlphaComponent(page.badgeIcon, 80)
-        text?.setTextColor(page.badgeText)
+        text?.setTextColor(badgeInk())
+    }
+
+    /** Cover colour for the badge text, checked against the badge surface. */
+    private fun badgeInk(): Int {
+        val art = swatch
+        if (useAdaptive && PlayerButtonColors.isUsable(art)) {
+            return PlayerPageColors.readable(
+                art!!,
+                page.badgeBackground,
+                PlayerPageColors.MIN_TEXT_CONTRAST * PlayerButtonColors.SAFETY_MARGIN,
+                page.badgeText,
+            )
+        }
+        return page.badgeText
     }
 
     private fun apply(button: MaterialButton, colors: ButtonColors) {

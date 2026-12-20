@@ -1504,7 +1504,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             // Every colour on the page comes from one shared function. The tint
             // is the cover's hue, moved until it reads; the theme colour is the
-            // fail-safe, and the quality badge is never tinted.
+            // fail-safe. The quality badge keeps its theme pill and its text
+            // takes the cover tint only when it reads on that pill.
             val buttons = PlayerButtonStyler(
                 useAdaptive = useAdaptive,
                 swatch = artButtonColor,
