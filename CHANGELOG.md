@@ -25,8 +25,7 @@ All notable changes to this project will be documented in this file.
 - **Privacy page and README match the new switches**: they describe Offline only, the mood lookup switch, the Janitor offline badge and Retry.
 - **Release docs match the release**: README download links point at 2.0.7; CI fails a tag when the changelog or README is out of date.
 - **Legacy release script marked deprecated**: scripts/release.sh now says the GitHub workflow owns releases.
-
-## [Unreleased]
+## [2.0.7] - 2026-12-18
 
 ### Added
 - **The Janitor scans the folders you choose**: a "Choose folders" step lists every music folder with its track count, keeps the choice for the next pass and shows how many tracks the pass will look at before it starts. Both the rescan and the metadata fix stay inside the chosen folders, and leaving every folder unticked keeps the whole library.
@@ -37,6 +36,10 @@ All notable changes to this project will be documented in this file.
 - **One button fixes every field**: the Janitor's separate year and genre fixes are now one "Fix metadata" action. It fills title, artist, album, year, genre and cover art in one pass per track, from the file's own tags first, then the file and folder names, then the online match. A field stays empty when no source has a value, and "Unknown" or "0" is never written. Each review row says what changed and what is still missing, and the run reports how many tracks were fixed, skipped and failed and can be stopped.
 
 ### Fixed
+- **Status bar icons on light sheets**: the icons stay readable when a light sheet opens over the dark player.
+- **Sleep Timer sheet in landscape**: the sheet now scrolls and opens fully in landscape, so every option is reachable.
+- **Tests on Windows**: unit tests now handle Windows CRLF line endings and drive letters.
+- **Settings switch rows**: tap anywhere on a switch row to toggle its switch. TalkBack reads one control per row and announces its state and toggle action.
 - **A tag edit can no longer damage a song**: the tags are written into a temp copy beside the file, read back from disk, and only then swapped in. A failed write or a failed swap leaves the original untouched, and the app says which file did not save instead of reporting success.
 - **Clearing lyrics keeps your files**: "Clear all lyrics" deletes only the `.lrc` files this app wrote, never a `.txt` file and never a lyric file from another source. It shows the count and the folders before it deletes anything, and the count afterwards.
 - **A file move must prove itself**: a rename counts only when the new path holds the bytes and the old path is gone, and a cross-volume move copies and verifies. A failed move keeps the old name and says so, and a rename that came before a failed tag write is undone.
@@ -44,6 +47,13 @@ All notable changes to this project will be documented in this file.
 - **The light theme is neutral**: the page, the cards, the bottom bar, the mini player and the player no longer take a pink or purple cast. The app stopped taking its colours from the wallpaper, the light surfaces are white or a near-white grey, raised surfaces no longer tint themselves with the accent, and the player no longer washes its page with the album art. The accent stays on buttons, the selected chip and highlights. The dark theme is unchanged.
 - **A grouped track list no longer scrolls over its own header**: the chip row and the current section label are one short bar above the list, with a solid background, so a track row passes under it instead of over it. A chip tap lands with that section's header fully visible, and the chip of the current section is marked.
 
+### Improved
+- **Lyric line contrast**: the active lyric line now sits on a solid dark pill with stronger text contrast.
+- **Equalizer off state**: chips and sliders stay readable when the equalizer is off, and the active preset name is shown.
+- **Sleep Timer feedback**: the sheet shows the selected end mode and countdown for a moment before it closes.
+- **Restore preview and feedback**: the restore preview now lists lyric overrides, and Replace gives touch feedback while it restores.
+- **Backup progress panel**: Settings now shows a small panel with backup progress and the result.
+- **Skip tips and guides**: a new switch in Look & Feel stops tips, page guides and the What's New dialog from showing.
 ## [1.9.1] - 2026-12-12
 
 ### Added

@@ -3089,11 +3089,6 @@ button {
     border-radius: 16px;
   }
 
-  .shot-card:nth-child(7) {
-    flex-basis: 100%;
-    text-align: center;
-  }
-
   .shot-stage {
     padding: 8px 0 10px;
     border-radius: 12px;

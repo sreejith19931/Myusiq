@@ -1,23 +1,23 @@
 {
-  "version": "1.9.1",
-  "tag": "v1.9.1",
-  "date": "2026-12-12",
-  "published_at": "2026-12-12T08:58:43Z",
-  "releases_count": 28,
-  "site_updated": "2026-12-17",
+  "version": "2.0.7",
+  "tag": "v2.0.7",
+  "date": "2026-12-18",
+  "published_at": "2026-12-18T15:52:24Z",
+  "releases_count": 29,
+  "site_updated": "2026-12-18",
   "phone": {
-    "name": "Myusiq-v1.9.1.apk",
-    "url": "https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk",
-    "size_bytes": 12819442,
-    "size": "12.8 MB",
-    "sha256": "94032b846a849603609461f499732dc3756af3c215b43dfceb12fa0e3b35fd8c"
+    "name": "Myusiq-v2.0.7.apk",
+    "url": "https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-v2.0.7.apk",
+    "size_bytes": 13262457,
+    "size": "13.3 MB",
+    "sha256": "5de762a8fbb8dae003847c5cecb86494a8052a12297eca8b1a4b57055e6cc7a1"
   },
   "wear": {
-    "name": "Myusiq-Wear-v1.9.1.apk",
-    "url": "https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-Wear-v1.9.1.apk",
-    "size_bytes": 7120147,
-    "size": "7.1 MB",
-    "sha256": "36ff79e01133fbc3bab1c6eb54bea987af2ab07bcc59c634373c2df1b21a5150"
+    "name": "Myusiq-Wear-v2.0.7.apk",
+    "url": "https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-Wear-v2.0.7.apk",
+    "size_bytes": 7666686,
+    "size": "7.7 MB",
+    "sha256": "73d5b2a88f808e99631fd963767ce2f78679dfac33f1b4cb9bddb54e88151aaf"
   },
   "signing_cert_sha256": "a48db6c04f405eb2f087c6df1ce7ef08047a225c5b8cb03813ef56488128a98e",
   "signing_cert_dn": "CN=Sreejith Rajagopalan",
@@ -43,15 +43,17 @@
       "native": "മലയാളം"
     }
   ],
-  "summary": "The GitHub APK can now update itself, and the interface is available in English, Hindi, Tamil and Malayalam.",
+  "summary": "Myusiq 2.0.7 brings colours from your album art, your own text style and stronger audio effects, plus fixes for everyday use.",
   "highlights": [
-    "The GitHub APK updates itself in place: it downloads the new release in the background and hands it to Android's installer, which checks the signature first.",
-    "The interface is available in English, Hindi, Tamil and Malayalam, including the What's New list.",
-    "The Play build keeps Google Play updates and does not ask for the install-packages permission. It is in closed testing only; there is no public Play listing yet."
+    "Colours from your album art: the app takes its look from the cover, and you can pick your own text style.",
+    "Audio effects: 10-band and parametric EQ, bass boost, 3D virtualizer and reverb, with the active preset shown even when the equalizer is off.",
+    "Status bar icons stay readable on light sheets, and the Sleep Timer sheet scrolls in landscape.",
+    "Tap anywhere on a settings switch row to toggle it. TalkBack reads one control per row.",
+    "Skip tips and guides when you want, see lyric overrides in the restore preview, and watch a backup progress panel."
   ],
   "repo_url": "https://github.com/sreejith19931/Myusiq",
   "releases_url": "https://github.com/sreejith19931/Myusiq/releases",
-  "notes_url": "https://github.com/sreejith19931/Myusiq/releases/tag/v1.9.1",
+  "notes_url": "https://github.com/sreejith19931/Myusiq/releases/tag/v2.0.7",
   "issues_url": "https://github.com/sreejith19931/Myusiq/issues",
   "actions_url": "https://github.com/sreejith19931/Myusiq/actions/workflows/build.yml",
   "license_url": "https://github.com/sreejith19931/Myusiq/blob/main/LICENSE",

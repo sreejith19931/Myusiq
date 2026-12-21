@@ -58,7 +58,7 @@
         <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
       </button>
       <a class="ghost hdr-ghost" href="https://github.com/sreejith19931/Myusiq" target="_blank" rel="noopener">GitHub</a>
-      <a class="fill hdr-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download <span data-release="version-plain">1.9.1</span></a>
+      <a class="fill hdr-download" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-v2.0.7.apk">Download <span data-release="version-plain">2.0.7</span></a>
     </div>
   </header>
 
@@ -70,10 +70,11 @@
         <p>Every release, newest first. Each version has a signed APK on <a href="https://github.com/sreejith19931/Myusiq/releases" target="_blank" rel="noopener">GitHub Releases</a>. The three newest releases are open; older ones are collapsed.</p>
       </div>
 
-      <p><a class="btn btn-primary" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v1.9.1/Myusiq-v1.9.1.apk">Download Myusiq <span data-release="version-plain">1.9.1</span> APK (<span data-release="apk-size">12.8 MB</span>)</a></p>
+      <p><a class="btn btn-primary" data-release-href="apk-url" href="https://github.com/sreejith19931/Myusiq/releases/download/v2.0.7/Myusiq-v2.0.7.apk">Download Myusiq <span data-release="version-plain">2.0.7</span> APK (<span data-release="apk-size">13.3 MB</span>)</a></p>
 
       <!-- changelog-nav:start -->
 <nav class="version-nav" aria-label="Versions">
+<a href="#v2-0-7">v2.0.7</a>
 <a href="#v1-9-1">v1.9.1</a>
 <a href="#v1-9-0">v1.9.0</a>
 <a href="#v1-8-2">v1.8.2</a>
@@ -98,11 +99,34 @@
 <!-- changelog-nav:end -->
 
       <!-- changelog:start -->
+<details class="release" id="v2-0-7" open>
+<summary><span class="release-version">v2.0.7</span><span class="release-date">Dec 18, 2026</span> <span class="release-latest">Latest</span></summary>
+<div class="release-body">
+<h2 class="release-title">Myusiq v2.0.7</h2>
+<p class="release-summary">Myusiq 2.0.7 brings colours from your album art, your own text style and stronger audio effects, plus fixes for everyday use.</p>
+<h3 class="release-group">Fixed</h3>
+<ul class="release-list">
+<li><strong>Status bar icons on light sheets</strong>: the icons stay readable when a light sheet opens over the dark player.</li>
+<li><strong>Sleep Timer sheet in landscape</strong>: the sheet now scrolls and opens fully in landscape, so every option is reachable.</li>
+<li><strong>Tests on Windows</strong>: unit tests now handle Windows CRLF line endings and drive letters.</li>
+<li><strong>Settings switch rows</strong>: tap anywhere on a switch row to toggle its switch. TalkBack reads one control per row and announces its state and toggle action.</li>
+</ul>
+<h3 class="release-group">Improved</h3>
+<ul class="release-list">
+<li><strong>Lyric line contrast</strong>: the active lyric line now sits on a solid dark pill with stronger text contrast.</li>
+<li><strong>Equalizer off state</strong>: chips and sliders stay readable when the equalizer is off, and the active preset name is shown.</li>
+<li><strong>Sleep Timer feedback</strong>: the sheet shows the selected end mode and countdown for a moment before it closes.</li>
+<li><strong>Restore preview and feedback</strong>: the restore preview now lists lyric overrides, and Replace gives touch feedback while it restores.</li>
+<li><strong>Backup progress panel</strong>: Settings now shows a small panel with backup progress and the result.</li>
+<li><strong>Skip tips and guides</strong>: a new switch in Look &amp; Feel stops tips, page guides and the What's New dialog from showing.</li>
+</ul>
+</div>
+</details>
 <details class="release" id="v1-9-1" open>
-<summary><span class="release-version">v1.9.1</span><span class="release-date">Dec 12, 2026</span> <span class="release-latest">Latest</span></summary>
+<summary><span class="release-version">v1.9.1</span><span class="release-date">Dec 12, 2026</span></summary>
 <div class="release-body">
 <h2 class="release-title">Myusiq v1.9.1</h2>
-<p class="release-summary">The GitHub APK can now update itself, and the interface is available in English, Hindi, Tamil and Malayalam.</p>
+<p class="release-summary">Sideload builds update in place: the GitHub APK now offers the newest release, downloads it in the background with WorkManager and hands it to the Android installer, which checks t.</p>
 <h3 class="release-group">Added</h3>
 <ul class="release-list">
 <li><strong>Sideload builds update in place</strong>: the GitHub APK now offers the newest release, downloads it in the background with WorkManager and hands it to the Android installer, which checks the signature before installing. Nothing is written to shared storage, and the download keeps going when you leave the app.</li>
@@ -148,7 +172,7 @@
 </ul>
 </div>
 </details>
-<details class="release" id="v1-8-2" open>
+<details class="release" id="v1-8-2">
 <summary><span class="release-version">v1.8.2</span><span class="release-date">Dec 8, 2026</span></summary>
 <div class="release-body">
 <h2 class="release-title">Myusiq v1.8.2</h2>
