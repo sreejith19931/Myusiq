@@ -7,8 +7,9 @@ package com.music.myusiq.utils
  * The page keeps taking its colour from the album art, but a tint is only used
  * when it reaches the ratio it needs against the colour that is really behind
  * it. The cover's hue is kept and its lightness is moved until the ratio is
- * met. When no tint can pass, the theme colour is used; the badge is never
- * tinted, because it draws its own surface.
+ * met. When no tint can pass, the theme colour is used. The badge keeps its
+ * theme pill and takes the cover tint on its text and icon, checked against
+ * that pill.
  */
 data class PageColors(
     /** Normal text (title, artist, time), at least 4.5 to 1 on the page. */
@@ -62,8 +63,9 @@ object PlayerPageColors {
      * - Adaptive on: the ink is the cover colour moved until it passes. A grey,
      *   black or white cover gives no usable tint, so the theme colours are
      *   used and [PageColors.usedFallback] is true.
-     * - The badge always keeps the theme colours: it paints its own surface,
-     *   and a tint on it read as 1.1 to 1 on a red cover.
+     * - The badge keeps its theme surface; its text and icon take the cover
+     *   colour moved until they read on that surface, with the theme colours as
+     *   the fail-safe. With adaptive off the badge uses the theme colours.
      */
     fun colorsFor(
         useAdaptive: Boolean,
@@ -125,6 +127,11 @@ object PlayerPageColors {
 
         val text = choose(art, surface, textTarget, themeText)
         val icon = choose(art, surface, iconTarget, themeIcon)
+        // The format and bitrate badge sits on its own pill, so its ink is
+        // checked against that pill with the same readable-colour helper as
+        // the rest of the page.
+        val badgeText = choose(art, themeBadgeBackground, textTarget, themeBadgeText)
+        val badgeIcon = choose(art, themeBadgeBackground, iconTarget, themeBadgeIcon)
 
         return PageColors(
             text = text.colour,
@@ -132,10 +139,11 @@ object PlayerPageColors {
             icon = icon.colour,
             accent = icon.colour,
             badgeBackground = themeBadgeBackground,
-            badgeText = themeBadgeText,
-            badgeIcon = themeBadgeIcon,
+            badgeText = badgeText.colour,
+            badgeIcon = badgeIcon.colour,
             tinted = true,
-            usedFallback = text.fallback || icon.fallback,
+            usedFallback = text.fallback || icon.fallback ||
+                badgeText.fallback || badgeIcon.fallback,
         )
     }
 

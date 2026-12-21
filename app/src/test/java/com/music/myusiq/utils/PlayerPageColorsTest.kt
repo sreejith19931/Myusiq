@@ -231,12 +231,36 @@ class PlayerPageColorsTest {
     }
 
     @Test
-    fun `the quality badge is never tinted`() {
-        covers.forEach { cover ->
-            val page = colors(cover, darkSurface)
-            assertEquals(themeBadgeBackground, page.badgeBackground)
-            assertEquals(themeBadgeText, page.badgeText)
-            assertEquals(themeIcon, page.badgeIcon)
+    fun `the quality badge keeps its theme pill and tints its text and icon`() {
+        surfaces.forEach { surface ->
+            listOf(0xFFFF0000.toInt(), 0xFF1E88E5.toInt(), 0xFF00A651.toInt()).forEach { cover ->
+                val page = colors(cover, surface)
+                assertEquals(themeBadgeBackground, page.badgeBackground)
+                assertTrue("badge text must take the cover colour", page.badgeText != themeBadgeText)
+                assertTrue("badge icon must take the cover colour", page.badgeIcon != themeIcon)
+                val textRatio =
+                    PlayerButtonColors.contrastRatio(page.badgeText, page.badgeBackground)
+                assertTrue(
+                    "badge text ${hex(page.badgeText)} on ${hex(page.badgeBackground)} gave $textRatio",
+                    textRatio >= PlayerButtonColors.MIN_TEXT_CONTRAST *
+                        PlayerButtonColors.SAFETY_MARGIN - 0.01,
+                )
+                val iconRatio =
+                    PlayerButtonColors.contrastRatio(page.badgeIcon, page.badgeBackground)
+                assertTrue(
+                    "badge icon ${hex(page.badgeIcon)} on ${hex(page.badgeBackground)} gave $iconRatio",
+                    iconRatio >= PlayerButtonColors.MIN_ICON_CONTRAST *
+                        PlayerButtonColors.SAFETY_MARGIN - 0.01,
+                )
+                assertTrue(
+                    "badge text lost the cover hue",
+                    hueGap(cover, page.badgeText) <= 20f,
+                )
+                assertTrue(
+                    "badge icon lost the cover hue",
+                    hueGap(cover, page.badgeIcon) <= 20f,
+                )
+            }
         }
     }
 
@@ -258,6 +282,9 @@ class PlayerPageColorsTest {
             assertEquals(themeText, page.secondary)
             assertEquals(themeIcon, page.icon)
             assertEquals(themeAccent, page.accent)
+            assertEquals(themeBadgeBackground, page.badgeBackground)
+            assertEquals(themeBadgeText, page.badgeText)
+            assertEquals(themeIcon, page.badgeIcon)
             assertFalse(page.tinted)
             assertTrue(PlayerButtonColors.contrastRatio(page.text, darkSurface) >= 4.5)
             assertTrue(PlayerButtonColors.contrastRatio(page.icon, darkSurface) >= 3.0)

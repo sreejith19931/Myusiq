@@ -101,21 +101,12 @@ class PlayerButtonStyler(
     fun badge(card: MaterialCardView?, text: TextView?) {
         card?.setCardBackgroundColor(page.badgeBackground)
         card?.strokeColor = ColorUtils.setAlphaComponent(page.badgeIcon, 80)
-        text?.setTextColor(badgeInk())
+        text?.setTextColor(page.badgeText)
     }
 
-    /** Cover colour for the badge text, checked against the badge surface. */
-    private fun badgeInk(): Int {
-        val art = swatch
-        if (useAdaptive && PlayerButtonColors.isUsable(art)) {
-            return PlayerPageColors.readable(
-                art!!,
-                page.badgeBackground,
-                PlayerPageColors.MIN_TEXT_CONTRAST * PlayerButtonColors.SAFETY_MARGIN,
-                page.badgeText,
-            )
-        }
-        return page.badgeText
+    /** The icon inside the quality badge, painted with the badge ink. */
+    fun badgeIcon(view: ImageView) {
+        view.imageTintList = ColorStateList.valueOf(page.badgeIcon)
     }
 
     private fun apply(button: MaterialButton, colors: ButtonColors) {

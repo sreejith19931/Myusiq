@@ -1504,8 +1504,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             // Every colour on the page comes from one shared function. The tint
             // is the cover's hue, moved until it reads; the theme colour is the
-            // fail-safe. The quality badge keeps its theme pill and its text
-            // takes the cover tint only when it reads on that pill.
+            // fail-safe. The quality badge keeps its theme pill and both its
+            // text and its icon take the cover tint checked against that pill.
             val buttons = PlayerButtonStyler(
                 useAdaptive = useAdaptive,
                 swatch = artButtonColor,
@@ -1580,6 +1580,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
 
             waveformSeekBar.setColors(accent, ColorUtils.setAlphaComponent(accent, 60))
             buttons.badge(cardQualityBadge, tvQualityText)
+            view?.findViewById<ImageView>(R.id.ivAudioQualityIcon)?.let { buttons.badgeIcon(it) }
 
             // Static views take their colours from XML at inflation time. The
             // player view is kept across a theme change, so repaint them here.
@@ -1601,8 +1602,6 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
             (view?.findViewById<View>(R.id.layoutSliderExpandable) as? MaterialCardView)
                 ?.setCardBackgroundColor(themeBadgeBackground)
-            view?.findViewById<ImageView>(R.id.ivAudioQualityIcon)?.imageTintList =
-                ColorStateList.valueOf(colorPrimary)
             view?.findViewById<TextView>(R.id.tvSleepTimerStatus)?.setTextColor(colorPrimary)
             view?.findViewById<TextView>(R.id.tvLyricsError)?.setTextColor(themeIcon)
             view?.findViewById<TextView>(R.id.tvLyricsLoading)?.setTextColor(themeIcon)

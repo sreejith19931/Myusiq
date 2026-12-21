@@ -416,6 +416,10 @@ class AnimationHelper(
         }
 
         val scaffoldAlpha = (offset - 0.2f).coerceIn(0f, 1f)
+        // The badge carries its own theme pill, so the faded scaffold washed
+        // its text down and cost the contrast the tint was chosen for. It still
+        // fades with the fold, and reaches full strength when the player is open.
+        val badgeAlpha = ((offset - 0.2f) / 0.8f).coerceIn(0f, 1f)
         val bgView = root.findViewById<View>(R.id.playerPageBackground)
         val blurredBg = root.findViewById<View>(R.id.ivBlurredBackground)
         val scrimView = root.findViewById<View>(R.id.playerScrim)
@@ -462,7 +466,8 @@ class AnimationHelper(
             R.id.btnFullRepeat, R.id.layoutUtilityControls,
             R.id.tvAudioQualityBadge
         ).forEach { id ->
-            root.findViewById<View>(id)?.alpha = scaffoldAlpha
+            val view = root.findViewById<View>(id) ?: return@forEach
+            view.alpha = if (id == R.id.tvAudioQualityBadge) badgeAlpha else scaffoldAlpha
         }
     }
 

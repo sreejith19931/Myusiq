@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.9] - 2026-12-21
+
+### Fixed
+- **Player quality badge takes the album art colour**: the file type and bitrate text (for example "MPEG • 320 kbps") and its icon now take the same album art colour as the other player controls, checked for readability against the badge surface with the theme colour as the fail-safe. When adaptive colours are off, they return to the theme colour at once. The badge stays at full strength when the player is open, so the text keeps its contrast.
+
 ## [2.0.8] - 2026-12-20
 
 ### Added
