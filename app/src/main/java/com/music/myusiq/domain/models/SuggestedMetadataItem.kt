@@ -14,7 +14,9 @@ data class SuggestedMetadataItem(
     val suggestedYear: String?,
     val suggestedGenre: String?,
     val suggestedArtUri: String?,
-    val confidenceScore: Float
+    val confidenceScore: Float,
+    /** Provider-reported length of the matched recording, when known. */
+    val durationMs: Long? = null
 )
 
 /**

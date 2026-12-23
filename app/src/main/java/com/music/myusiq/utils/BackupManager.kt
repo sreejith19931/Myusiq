@@ -168,6 +168,7 @@ object BackupManager {
         onProgress: ((Float) -> Unit)? = null,
         shouldContinue: () -> Boolean = { true },
         sections: BackupSections = BackupSections.ALL,
+        updateManualTimestamp: Boolean = true,
     ): ExportResult = withContext(Dispatchers.IO) {
         if (sections.isEmpty) return@withContext ExportResult.Failed("No backup section is selected")
         val result = try {
@@ -175,7 +176,9 @@ object BackupManager {
             if (stream == null) {
                 ExportResult.Failed("Cannot open the chosen file for writing")
             } else {
-                stream.use { writeVerified(context, it, password, onProgress, shouldContinue, sections) }
+                stream.use {
+                    writeVerified(context, it, password, onProgress, shouldContinue, sections, updateManualTimestamp)
+                }
             }
         } catch (e: SecurityException) {
             Log.e(TAG, "No permission to write the backup to $uri", e)
@@ -221,6 +224,7 @@ object BackupManager {
         onProgress: ((Float) -> Unit)?,
         shouldContinue: () -> Boolean,
         sections: BackupSections = BackupSections.ALL,
+        updateManualTimestamp: Boolean = true,
     ): ExportResult {
         val cacheFile = File(context.cacheDir, EXPORT_CACHE_NAME)
         return try {
@@ -266,9 +270,12 @@ object BackupManager {
                 return ExportResult.Failed("The backup file is incomplete")
             }
             onProgress?.invoke(1f)
-            // The manual export time is kept for the Settings summary.
-            runCatching {
-                MyusiqPrefs.setLastBackupAt(context.applicationContext, System.currentTimeMillis())
+            // The manual export time is kept for the Settings summary. A
+            // scheduled run passes false so it is not shown as a manual backup.
+            if (updateManualTimestamp) {
+                runCatching {
+                    MyusiqPrefs.setLastBackupAt(context.applicationContext, System.currentTimeMillis())
+                }
             }
             ExportResult.Success
         } catch (e: BackupLimits.CancelledException) {
@@ -305,9 +312,10 @@ object BackupManager {
             historyRows.map { it.songId } +
             moodRows.map { it.trackId }).toSet()
         var pathById = PlaylistTrackResolver.mediaStorePathsById(context, referencedIds)
-        // Hash ids from folder-walk/SAF tracks have no MediaStore row. Scan the
-        // local library only for those ids so their paths still enter the backup.
-        val missingIds = referencedIds.filter { it.toLongOrNull() == null && pathById[it].isNullOrBlank() }.toSet()
+        // Hash ids from folder-walk/SAF tracks have no MediaStore row even
+        // though the hash is numeric. Scan the local library for every id that
+        // still has no path so their paths enter the backup too.
+        val missingIds = idsMissingPath(referencedIds, pathById)
         if (missingIds.isNotEmpty()) {
             try {
                 val scanned = com.music.myusiq.data.platform.AndroidMusicScanner(context.applicationContext)
@@ -368,8 +376,15 @@ object BackupManager {
             resumePositions = if (sections.history) resumePositions.map { (path, ms) ->
                 BackupResumePosition(path = path, positionMs = ms)
             } else emptyList(),
+            sections = sections.encode(),
         )
     }
+
+    /** Ids whose path still has to be looked up (blank or missing from MediaStore). */
+    internal fun idsMissingPath(
+        referencedIds: Collection<String>,
+        pathById: Map<String, String>,
+    ): Set<String> = referencedIds.filter { pathById[it].isNullOrBlank() }.toSet()
 
     // --------------------------------------------------------------- preview
 
@@ -389,7 +404,8 @@ object BackupManager {
             val text = readText(bytes, password)
             if (text == null) {
                 // Locked, not broken: the screen asks for the password next.
-                return@withContext if (BackupCrypto.isEncrypted(bytes)) lockedPreview() else null
+                val locked = BackupCrypto.isEncrypted(bytes) || BackupCrypto.looksLegacyEncrypted(bytes)
+                return@withContext if (locked) lockedPreview() else null
             }
             val payload = BackupCodec.decode(text)
             Preview(
@@ -446,7 +462,8 @@ object BackupManager {
             if (bytes.isEmpty()) return@withContext RestoreResult.NotABackup
 
             val text = readText(bytes, password) ?: return@withContext when {
-                BackupCrypto.isEncrypted(bytes) -> RestoreResult.PasswordRequired
+                BackupCrypto.isEncrypted(bytes) || BackupCrypto.looksLegacyEncrypted(bytes) ->
+                    RestoreResult.PasswordRequired
                 else -> RestoreResult.NotABackup
             }
 
@@ -466,18 +483,24 @@ object BackupManager {
         }
     }
 
-    /** True when the picked document carries the encrypted-backup header. */
+    /** True when the picked document looks encrypted (tagged or legacy binary). */
     suspend fun isEncryptedBackup(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
+            val size = querySize(context, uri)
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                val head = ByteArray(16)
-                var read = 0
-                while (read < head.size) {
-                    val n = stream.read(head, read, head.size - read)
-                    if (n < 0) break
-                    read += n
+                if (size != null && size <= BackupLimits.MAX_BYTES) {
+                    val bytes = BackupLimits.readAll(stream, total = size)
+                    BackupCrypto.isEncrypted(bytes) || BackupCrypto.looksLegacyEncrypted(bytes)
+                } else {
+                    val head = ByteArray(16)
+                    var read = 0
+                    while (read < head.size) {
+                        val n = stream.read(head, read, head.size - read)
+                        if (n < 0) break
+                        read += n
+                    }
+                    read >= head.size && BackupCrypto.isEncrypted(head)
                 }
-                read >= head.size && BackupCrypto.isEncrypted(head)
             } ?: false
         } catch (e: Exception) {
             Log.w(TAG, "Could not read the start of $uri", e)
@@ -534,17 +557,22 @@ object BackupManager {
             if (!hasPassword) return null
             return String(BackupCrypto.decrypt(bytes, password!!), Charsets.UTF_8)
         }
-        if (!hasPassword) return String(bytes, Charsets.UTF_8)
-
-        // A password was given but the file has no tag: either an encrypted
-        // file from 1.8.2 or older, or a plain file.
+        val text = String(bytes, Charsets.UTF_8)
+        val looksJson = text.trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith("{")
+        if (!hasPassword) {
+            // Legacy encrypted files have no tag: show the password prompt
+            // instead of reporting them as "not a backup".
+            if (!looksJson && BackupCrypto.looksLegacyEncrypted(bytes)) return null
+            return text
+        }
+        // A password was given but the file has no encryption tag. Plain JSON
+        // is refused: the password-protected flow must not silently restore an
+        // unencrypted file.
+        if (looksJson) throw WrongPasswordException()
         return try {
             String(BackupCrypto.decryptLegacy(bytes, password!!), Charsets.UTF_8)
         } catch (e: WrongPasswordException) {
-            // A plain file starts with '{'. Anything else was meant to be
-            // encrypted, so the password is wrong: say that, not "not a backup".
-            val text = String(bytes, Charsets.UTF_8)
-            if (text.trimStart().startsWith("{")) text else throw e
+            throw e
         }
     }
 
@@ -587,15 +615,42 @@ object BackupManager {
         val normalize: (String) -> String = { path ->
             runCatching { PlatformUtils.normalizePath(path) }.getOrDefault(path)
         }
+        fun normalizedKey(raw: String?): String? =
+            raw?.takeIf { it.isNotBlank() }?.let { normalize(it).lowercase() }
+
+        // Only the sections the file actually carries are cleared on REPLACE.
+        val present = BackupSections.presentIn(payload)
+
+        // A path hash is used only for files that exist in this phone's
+        // scanned library. Scan deep once when any row carries a path that
+        // MediaStore does not know, so folder-walk/SAF tracks still match.
+        val pathKeys = ArrayList<String>()
+        payload.tracks.orEmpty().filterNotNull().forEach { normalizedKey(it.path)?.let(pathKeys::add) }
+        payload.history.orEmpty().filterNotNull().forEach { normalizedKey(it.path)?.let(pathKeys::add) }
+        payload.moodProfiles.orEmpty().filterNotNull().forEach { normalizedKey(it.path)?.let(pathKeys::add) }
+        payload.playlists.orEmpty().filterNotNull().forEach { playlist ->
+            playlist.tracks.orEmpty().filterNotNull().forEach { normalizedKey(it.path)?.let(pathKeys::add) }
+        }
+        val existingPaths: Set<String> = if (pathKeys.all { it in idsByPath }) {
+            idsByPath.keys
+        } else {
+            val scanned = idsByPath.keys.toMutableSet()
+            runCatching {
+                com.music.myusiq.data.platform.AndroidMusicScanner(context.applicationContext)
+                    .scanAllSongs(deep = true)
+                    .forEach { song -> normalizedKey(song.path)?.let(scanned::add) }
+            }
+            scanned
+        }
 
         val (favorites, favoriteCounts) = BackupRestorePlanner.resolveFavorites(
-            payload.tracks.orEmpty().filterNotNull(), idsByPath, normalize,
+            payload.tracks.orEmpty().filterNotNull(), idsByPath, normalize, existingPaths,
         )
         val (history, historyCounts) = BackupRestorePlanner.resolveHistory(
-            payload.history.orEmpty().filterNotNull(), idsByPath, normalize,
+            payload.history.orEmpty().filterNotNull(), idsByPath, normalize, existingPaths,
         )
         val (moodProfiles, moodCounts) = BackupRestorePlanner.resolveMoodProfiles(
-            payload.moodProfiles.orEmpty().filterNotNull(), idsByPath, normalize,
+            payload.moodProfiles.orEmpty().filterNotNull(), idsByPath, normalize, existingPaths,
         )
 
         val ratings = payload.ratings.orEmpty().filterNotNull().mapNotNull(BackupMapper::rating)
@@ -605,20 +660,31 @@ object BackupManager {
         var historyAdded = 0
         var trackCounts = favoriteCounts + historyCounts + moodCounts
 
+        if (!shouldContinue()) return RestoreResult.Cancelled
+
         try {
             db.withTransaction {
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
                 if (mode == RestoreMode.REPLACE) {
-                    playlistDao.deleteAllCrossRefs()
-                    playlistDao.deleteAllPlaylists()
-                    playlistDao.clearAllFavorites()
-                    historyDao.deleteAllHistory()
-                    songDao.deleteAllOverrides()
-                    songDao.deleteAllLyricsOverrides()
-                    smartDao.deleteAll()
-                    moodDao.clearMoodProfiles()
-                    moodDao.clearPlaylistProfiles()
-                    ratingDao.deleteAll()
-                    bookmarkDao.deleteAll()
+                    // Clear only the categories the backup actually contains:
+                    // a playlists-only file must not wipe favourites or history.
+                    if (present.playlists) {
+                        playlistDao.deleteAllCrossRefs()
+                        playlistDao.deleteAllPlaylists()
+                        smartDao.deleteAll()
+                        moodDao.clearPlaylistProfiles()
+                    }
+                    if (present.favorites) {
+                        playlistDao.clearAllFavorites()
+                        ratingDao.deleteAll()
+                    }
+                    if (present.history) {
+                        historyDao.deleteAllHistory()
+                        bookmarkDao.deleteAll()
+                        moodDao.clearMoodProfiles()
+                    }
+                    if (present.edits) songDao.deleteAllOverrides()
+                    if (present.lyrics) songDao.deleteAllLyricsOverrides()
                 } else {
                     val existingNames = smartDao.getAllSync().map { it.name.lowercase() }.toMutableSet()
                     smart.forEach { entry ->
@@ -626,6 +692,7 @@ object BackupManager {
                         smartDao.insert(entry.copy(id = 0))
                     }
                 }
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
 
                 if (favorites.isNotEmpty()) playlistDao.insertLibraryTracks(favorites)
 
@@ -635,6 +702,7 @@ object BackupManager {
                 favorites.filter { it.isFavorite }.forEach { track ->
                     playlistDao.updateFavoriteStatus(track.id, true)
                 }
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
 
                 // Two merges used to double every play count, which then fed
                 // the mixes and the "top artist" ranking. Same song at the same
@@ -651,12 +719,14 @@ object BackupManager {
                     historyDao.insertHistory(toInsert.map { it.copy(id = 0) })
                     historyAdded = toInsert.size
                 }
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
                 if (overrides.isNotEmpty()) songDao.insertSongOverrides(overrides)
                 if (lyrics.isNotEmpty()) songDao.insertLyricsOverrides(lyrics)
 
                 if (mode == RestoreMode.REPLACE && smart.isNotEmpty()) {
                     smart.forEach { smartDao.insert(it.copy(id = 0)) }
                 }
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
 
                 if (ratings.isNotEmpty()) {
                     val toWrite = if (mode == RestoreMode.MERGE) {
@@ -675,6 +745,7 @@ object BackupManager {
                     }.map { it.copy(id = 0) }
                     if (toWrite.isNotEmpty()) bookmarkDao.insertAll(toWrite)
                 }
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
 
                 // Mood profiles belong to a track, so they merge safely. Writing
                 // them only on REPLACE left every merged track unclassified and
@@ -682,6 +753,7 @@ object BackupManager {
                 moodProfiles.forEach { moodDao.upsertMoodProfile(it) }
                 payload.playlistProfiles.orEmpty().filterNotNull().mapNotNull(BackupMapper::playlistProfile)
                     .forEach { moodDao.upsertPlaylistProfile(it) }
+                if (!shouldContinue()) throw BackupLimits.CancelledException()
 
                 val playlistEntries = payload.playlists.orEmpty().filterNotNull()
                 val playlistTotal = playlistEntries.size
@@ -705,7 +777,7 @@ object BackupManager {
                     )
                     val rawTracks = entry.tracks.orEmpty().filterNotNull()
                     val (targets, playlistCounts) = BackupRestorePlanner.resolvePlaylistTracks(
-                        rawTracks, idsByPath, normalize,
+                        rawTracks, idsByPath, normalize, existingPaths,
                     )
                     trackCounts += playlistCounts
 
@@ -743,12 +815,20 @@ object BackupManager {
             return RestoreResult.Failed(e.message ?: e.javaClass.simpleName)
         }
 
+        if (!shouldContinue()) return RestoreResult.Cancelled
+
         var missingFolders = 0
-        if (mode == RestoreMode.REPLACE) {
+        if (mode == RestoreMode.REPLACE && present.settings) {
             // Only allowlisted, non-secret app_prefs go back in: an old backup
             // can no longer re-inject legacy scrobble keys into app_prefs.
-            applyPrefs(context, PREFS_APP, BackupPrefPolicy.restoreable(payload.prefs.orEmpty()))
-            applyPrefs(context, PREFS_FOLDERS, BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()))
+            // All three stores are replaced so a clean restore drops old keys;
+            // a backup without the settings section leaves them untouched.
+            applyPrefs(
+                context, PREFS_APP, BackupPrefPolicy.restoreable(payload.prefs.orEmpty()), replace = true,
+            )
+            applyPrefs(
+                context, PREFS_FOLDERS, BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()), replace = true,
+            )
             applyPrefs(context, PREFS_EQ, payload.eqPrefs.orEmpty(), replace = true)
             // The theme and typography live in DataStore, but a backup carries
             // their synchronous app_prefs cache. Copy the restored values into
@@ -781,10 +861,15 @@ object BackupManager {
             ?.mapNotNull(BackupMapper::resumePosition)
             ?.toMap()
         if (resume != null && (mode == RestoreMode.REPLACE || resume.isNotEmpty())) {
+            if (!shouldContinue()) return RestoreResult.Cancelled
             runCatching {
                 val persistence = com.music.myusiq.service.PlaybackPersistence(context.applicationContext)
                 if (mode == RestoreMode.REPLACE) {
-                    persistence.replaceResumePositions(resume)
+                    if (present.history) {
+                        persistence.replaceResumePositions(resume)
+                    } else if (resume.isNotEmpty()) {
+                        persistence.mergeResumePositions(resume)
+                    }
                 } else {
                     persistence.mergeResumePositions(resume)
                 }
@@ -900,7 +985,7 @@ object BackupManager {
             val protected = setOf("scrobble", "lastfm", "listenbrainz", "secret", "token", "api_key")
             prefs.all.keys.forEach { existing ->
                 val lower = existing.lowercase()
-                val isProtected = protected.any { lower.contains(it) }
+                val isProtected = BackupPrefPolicy.isSecretKey(existing) || protected.any { lower.contains(it) }
                 if (!isProtected && existing !in payloadKeys) editor.remove(existing)
             }
         }

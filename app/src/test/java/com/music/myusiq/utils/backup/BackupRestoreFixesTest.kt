@@ -160,10 +160,23 @@ class BackupRestoreFixesTest {
     }
 
     @Test
-    fun `an unindexed path gets the scanner path hash`() {
+    fun `a path in the scanned library gets the scanner path hash`() {
         val path = "/storage/emulated/0/Other/a.mp3"
-        val resolved = BackupRestorePlanner.resolveId(path, "999", idsByPath, normalize)
+        val resolved = BackupRestorePlanner.resolveId(
+            path, "999", idsByPath, normalize, setOf(normalize(path).lowercase()),
+        )
         assertEquals(abs(normalize(path).hashCode().toLong()).toString(), resolved)
+    }
+
+    @Test
+    fun `a path missing from the library is not turned into a ghost row`() {
+        val path = "/storage/emulated/0/Gone/a.mp3"
+        assertNull(BackupRestorePlanner.resolveId(path, "999", idsByPath, normalize))
+        assertNull(
+            BackupRestorePlanner.resolveId(
+                path, "999", idsByPath, normalize, setOf("music/other/song.mp3"),
+            ),
+        )
     }
 
     @Test

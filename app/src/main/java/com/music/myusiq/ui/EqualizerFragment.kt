@@ -26,8 +26,10 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import com.music.myusiq.service.EqualizerManager
 import com.music.myusiq.service.FftEngineManager
@@ -60,26 +62,46 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri == null) return@registerForActivityResult
-        val ctx = context ?: return@registerForActivityResult
-        val bands = try {
-            val csv = requireContext().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            if (csv.isNullOrBlank()) null else com.music.myusiq.audio.ParametricEqStore.parseAutoEqCsv(csv)
-        } catch (_: Exception) {
-            null
+        val appContext = context?.applicationContext ?: return@registerForActivityResult
+        if (view == null) return@registerForActivityResult
+        viewLifecycleOwner.lifecycleScope.launch {
+            val bands = withContext(Dispatchers.IO) {
+                try {
+                    val csv = appContext.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()
+                        ?.use { it.readText() }
+                    if (csv.isNullOrBlank()) {
+                        null
+                    } else {
+                        com.music.myusiq.audio.ParametricEqStore.parseAutoEqCsv(csv)
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (bands == null || bands.first.isEmpty()) {
+                android.widget.Toast.makeText(
+                    appContext,
+                    R.string.peq_import_fail,
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            com.music.myusiq.audio.ParametricEqStore.setBands(appContext, bands.first, bands.second)
+            com.music.myusiq.audio.ParametricEqStore.setEnabled(appContext, true)
+            android.widget.Toast.makeText(
+                appContext,
+                appContext.getString(
+                    R.string.peq_import_ok,
+                    bands.first.size,
+                    formatDb(bands.second),
+                ),
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            if (view == null || !isAdded) return@launch
+            view?.findViewById<MaterialSwitch>(R.id.switchPeq)?.isChecked = true
+            refreshPeqUi()
         }
-        if (bands == null || bands.first.isEmpty()) {
-            android.widget.Toast.makeText(ctx, R.string.peq_import_fail, android.widget.Toast.LENGTH_SHORT).show()
-            return@registerForActivityResult
-        }
-        com.music.myusiq.audio.ParametricEqStore.setBands(ctx, bands.first, bands.second)
-        com.music.myusiq.audio.ParametricEqStore.setEnabled(ctx, true)
-        view?.findViewById<MaterialSwitch>(R.id.switchPeq)?.isChecked = true
-        refreshPeqUi()
-        android.widget.Toast.makeText(
-            ctx,
-            getString(R.string.peq_import_ok, bands.first.size, formatDb(bands.second)),
-            android.widget.Toast.LENGTH_SHORT
-        ).show()
     }
 
     private fun formatDb(value: Double): String =
@@ -463,7 +485,8 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                     bands[i] = EqualizerManager.getBandLevel(i.toShort())
                 }
                 val presetJson = com.music.myusiq.utils.EqualizerPresetJson.build(
-                    profileName = spinnerDeviceProfile?.text?.toString() ?: "Custom",
+                    profileName = spinnerDeviceProfile?.text?.toString()
+                        ?: getString(R.string.eq_preset_custom),
                     bands = bands,
                     bassBoost = EqualizerManager.bassBoostStrength.value.toInt(),
                     virtualizer = EqualizerManager.virtualizerStrength.value.toInt(),
@@ -610,6 +633,9 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         equalizerSpectrumView?.setBandLevels(gains)
     }
 
+    private fun presetDisplayName(presetKey: String): String =
+        if (presetKey == CUSTOM_PRESET_KEY) getString(R.string.eq_preset_custom) else presetKey
+
     @SuppressLint("UseKtx")
     private fun buildPresetInterfaceList() {
         val container = glPresetContainer ?: return
@@ -617,12 +643,17 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         val safeContext = context ?: return
         val safeAppContext = safeContext.applicationContext
         val currentlySavedPreset = EqualizerManager.getActivePresetForProfile(safeAppContext)
-        tvActiveEqPreset?.text = getString(R.string.eq_active_preset, currentlySavedPreset)
+        tvActiveEqPreset?.text = getString(
+            R.string.eq_active_preset,
+            presetDisplayName(currentlySavedPreset),
+        )
         val allPresets = EqualizerManager.getAllPresets(safeAppContext)
 
         for (presetName in allPresets.keys) {
+            // presetName stays the stable key; only the label is localised.
             val chip = Chip(safeContext).apply {
-                text = presetName
+                text = presetDisplayName(presetName)
+                tag = presetName
                 val typedValue = TypedValue()
                 safeContext.theme.resolveAttribute(com.google.android.material.R.attr.textAppearanceLabelLarge, typedValue, true)
                 if (typedValue.resourceId != 0) {
@@ -641,7 +672,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                     }
                     clickedChip.isChecked = true
 
-                    if (presetName == "Custom") {
+                    if (presetName == CUSTOM_PRESET_KEY) {
                         val activeSelection = profiles.indexOf(spinnerDeviceProfile?.text?.toString()).coerceAtLeast(0)
                         EqualizerManager.saveCustomPresetSelection(safeAppContext, activeSelection)
                         handleCustomSlidersVisibility(showSliders = true)
@@ -649,7 +680,10 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                         EqualizerManager.applyPresetToHardware(safeAppContext, presetName)
                         handleCustomSlidersVisibility(showSliders = false)
                     }
-                    tvActiveEqPreset?.text = getString(R.string.eq_active_preset, presetName)
+                    tvActiveEqPreset?.text = getString(
+                        R.string.eq_active_preset,
+                        presetDisplayName(presetName),
+                    )
                     updateSpectrumCurve()
                 }
             }
@@ -666,7 +700,7 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         }
 
         updateSpectrumCurve()
-        handleCustomSlidersVisibility(currentlySavedPreset == "Custom")
+        handleCustomSlidersVisibility(currentlySavedPreset == CUSTOM_PRESET_KEY)
         switchEqualizer?.let { togglePresetContainerState(it.isChecked) }
     }
 
@@ -752,9 +786,12 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
                         val container = glPresetContainer ?: return
                         for (i in 0 until container.childCount) {
                             val child = container.getChildAt(i) as? Chip
-                            child?.isChecked = child.text == "Custom"
+                            child?.isChecked = child?.tag == CUSTOM_PRESET_KEY
                         }
-                        tvActiveEqPreset?.text = getString(R.string.eq_active_preset, "Custom")
+                        tvActiveEqPreset?.text = getString(
+                            R.string.eq_active_preset,
+                            getString(R.string.eq_preset_custom),
+                        )
                     }
                 },
             )
@@ -853,5 +890,10 @@ class EqualizerFragment : Fragment(R.layout.fragment_equalizer) {
         spinnerDeviceProfile = null
         llCustomSlidersWrapper = null
         super.onDestroyView()
+    }
+
+    private companion object {
+        /** Stable key used by EqualizerManager storage and preset matching. */
+        const val CUSTOM_PRESET_KEY = "Custom"
     }
 }

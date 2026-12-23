@@ -338,18 +338,29 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
             inAppUpdates.onLaunch()
         }
 
-        if (intent?.getBooleanExtra("auto_start_janitor", false) == true) {
-            intent.removeExtra("auto_start_janitor")
-            val fragment = LibraryJanitorFragment().apply {
-                arguments = Bundle().apply {
-                    putBoolean("auto_start_scan", true)
+        if (intent?.getBooleanExtra(EXTRA_AUTO_START_JANITOR, false) == true) {
+            intent.removeExtra(EXTRA_AUTO_START_JANITOR)
+            // MainActivity is exported for the launcher, so any app can send
+            // this extra. Never start a library scan straight from the intent:
+            // the Janitor notification only opens a confirmation first.
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.library_janitor)
+                .setMessage(R.string.janitor_checking_health)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.janitor_auto_fix) { _, _ ->
+                    if (isFinishing || isDestroyed) return@setPositiveButton
+                    val fragment = LibraryJanitorFragment().apply {
+                        arguments = Bundle().apply {
+                            putBoolean("auto_start_scan", true)
+                        }
+                    }
+                    supportFragmentManager.beginTransaction()
+                        .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
+                        .add(R.id.navHostFragment, fragment)
+                        .addToBackStack(null)
+                        .commit()
                 }
-            }
-            supportFragmentManager.beginTransaction()
-                .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
-                .add(R.id.navHostFragment, fragment)
-                .addToBackStack(null)
-                .commit()
+                .show()
         }
     }
 
@@ -561,7 +572,14 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         handleShortcutIntent(intent)
     }
 
-    /** App shortcuts (long-press icon): myusiq://action/shuffle_all and myusiq://action/play */
+    /**
+     * App shortcuts (long-press icon): myusiq://action/shuffle_all and
+     * myusiq://action/play. Only the app's own explicit shortcuts reach here:
+     * the public BROWSABLE filter was removed from the manifest, so the
+     * activity never receives these URIs as an implicit deep link.
+     * On a cold start the controller is not connected yet; the ViewModel keeps
+     * the toggle request and runs it once the connection is up.
+     */
     private fun handleShortcutIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme != "myusiq" || data.host != "action") return
@@ -579,7 +597,7 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
                     }
                 }
             }
-            "play" -> viewModel.togglePlayPause()
+            "play" -> viewModel.togglePlayPauseWhenReady()
         }
     }
 
@@ -1236,5 +1254,11 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
         } else if (granted) {
             mediaPermissionWasGranted = true
         }
+    }
+
+    companion object {
+        /** Sent by the Janitor background worker's notification; asks for the
+         *  Janitor screen and, after confirmation, an automatic scan. */
+        const val EXTRA_AUTO_START_JANITOR = "auto_start_janitor"
     }
 }

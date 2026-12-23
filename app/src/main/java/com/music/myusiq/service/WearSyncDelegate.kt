@@ -71,41 +71,51 @@ class WearSyncDelegate(
 
     fun handleCommand(path: String, payload: ByteArray? = null) {
         scope.launch(Dispatchers.Main) {
-            when (path) {
-                "/myusiq/play_pause", "/play_pause" -> bridge.playOrPause()
-                "/myusiq/next", "/next" -> bridge.next()
-                "/myusiq/prev", "/prev" -> bridge.prev()
-                // No FLAG_SHOW_UI: a volume press on the watch must not pop a
-                // panel on the phone. The step is applied silently.
-                "/myusiq/vol_up", "/vol_up" -> context.getSystemService(AudioManager::class.java)?.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, VolumeFlags
-                )
-                "/myusiq/vol_down", "/vol_down" -> context.getSystemService(AudioManager::class.java)?.adjustStreamVolume(
-                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, VolumeFlags
-                )
-                "/myusiq/play_index", "/play_index" -> {
-                    payload?.let { bytes ->
-                        String(bytes).toIntOrNull()?.let { bridge.playIndex(it) }
-                    }
-                }
-                "/myusiq/sleep_timer", "/sleep_timer" -> {
-                    payload?.let { bytes ->
-                        String(bytes).trim().toIntOrNull()?.let { bridge.setSleepTimer(it) }
-                    }
-                }
-                "/myusiq/sleep_end", "/sleep_end" -> {
-                    bridge.setSleepEndMode(payload?.let { String(it).trim() } ?: "off")
-                }
-                "/myusiq/sleep_cancel", "/sleep_cancel" -> bridge.cancelSleep()
-                "/myusiq/request_sync", "/request_sync" -> {
-                    lastArtworkTrackKey = null
-                    lastArtworkSentTrackKey = null
-                    syncState(force = true, urgent = true)
+            handleCommandImmediate(path, payload)
+        }
+    }
+
+    /**
+     * H8: runs the command synchronously on the calling thread. The caller
+     * must be on Main (PlaybackService.onStartCommand is). Applying the
+     * command before the service decides whether to stop for being idle keeps
+     * a cold Wear command from being dropped.
+     */
+    fun handleCommandImmediate(path: String, payload: ByteArray? = null) {
+        when (path) {
+            "/myusiq/play_pause", "/play_pause" -> bridge.playOrPause()
+            "/myusiq/next", "/next" -> bridge.next()
+            "/myusiq/prev", "/prev" -> bridge.prev()
+            // No FLAG_SHOW_UI: a volume press on the watch must not pop a
+            // panel on the phone. The step is applied silently.
+            "/myusiq/vol_up", "/vol_up" -> context.getSystemService(AudioManager::class.java)?.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, VolumeFlags
+            )
+            "/myusiq/vol_down", "/vol_down" -> context.getSystemService(AudioManager::class.java)?.adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, VolumeFlags
+            )
+            "/myusiq/play_index", "/play_index" -> {
+                payload?.let { bytes ->
+                    String(bytes).toIntOrNull()?.let { bridge.playIndex(it) }
                 }
             }
-            // A command reply is a direct answer to the watch: send it now.
-            syncState(force = true, urgent = true)
+            "/myusiq/sleep_timer", "/sleep_timer" -> {
+                payload?.let { bytes ->
+                    String(bytes).trim().toIntOrNull()?.let { bridge.setSleepTimer(it) }
+                }
+            }
+            "/myusiq/sleep_end", "/sleep_end" -> {
+                bridge.setSleepEndMode(payload?.let { String(it).trim() } ?: "off")
+            }
+            "/myusiq/sleep_cancel", "/sleep_cancel" -> bridge.cancelSleep()
+            "/myusiq/request_sync", "/request_sync" -> {
+                lastArtworkTrackKey = null
+                lastArtworkSentTrackKey = null
+                syncState(force = true, urgent = true)
+            }
         }
+        // A command reply is a direct answer to the watch: send it now.
+        syncState(force = true, urgent = true)
     }
 
     /** Reads the current player fields on Main and returns a plain snapshot. */

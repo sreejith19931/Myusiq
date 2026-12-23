@@ -256,6 +256,7 @@ object EqualizerManager {
         }
     }
 
+    @Synchronized
     private fun applyToInstance(
         eq: Equalizer?,
         bb: BassBoost?,
@@ -349,6 +350,7 @@ object EqualizerManager {
         persist(context) { putBoolean("eq_enabled_prof_$profile", isEnabled) }
     }
 
+    @Synchronized
     fun setBassBoostStrength(context: Context, strength: Short) {
         val profile = currentActiveProfile
         _bassBoostStrength.value = strength
@@ -383,6 +385,7 @@ object EqualizerManager {
         }
     }
 
+    @Synchronized
     fun setVirtualizerStrength(context: Context, strength: Short) {
         val profile = currentActiveProfile
         _virtualizerStrength.value = strength
@@ -421,6 +424,7 @@ object EqualizerManager {
         }
     }
 
+    @Synchronized
     fun setPresetReverb(context: Context, preset: Short) {
         val profile = currentActiveProfile
         _presetReverbPreset.value = preset
@@ -449,6 +453,7 @@ object EqualizerManager {
         }
     }
 
+    @Synchronized
     fun setLoudnessGain(context: Context, gainmB: Int) {
         val profile = currentActiveProfile
         _loudnessGain.value = gainmB
@@ -479,10 +484,13 @@ object EqualizerManager {
 
     fun getUserCustomPresets(context: Context): Map<String, ShortArray> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val jsonStr = prefs.getString("user_custom_presets_json", "{}") ?: "{}"
+        return parseUserCustomPresets(prefs.getString("user_custom_presets_json", "{}"))
+    }
+
+    private fun parseUserCustomPresets(jsonStr: String?): MutableMap<String, ShortArray> {
         val map = mutableMapOf<String, ShortArray>()
         try {
-            val json = org.json.JSONObject(jsonStr)
+            val json = org.json.JSONObject(jsonStr ?: "{}")
             val keys = json.keys()
             while (keys.hasNext()) {
                 val key = keys.next()
@@ -497,30 +505,49 @@ object EqualizerManager {
         return map
     }
 
-    fun saveUserCustomPreset(context: Context, presetName: String, bandLevels: ShortArray) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val current = getUserCustomPresets(context).toMutableMap()
-        current[presetName] = bandLevels
+    private fun encodeUserCustomPresets(presets: Map<String, ShortArray>): String {
         val json = org.json.JSONObject()
-        current.forEach { (k, v) ->
+        presets.forEach { (k, v) ->
             val arr = org.json.JSONArray()
             v.forEach { arr.put(it.toInt()) }
             json.put(k, arr)
         }
-        prefs.edit { putString("user_custom_presets_json", json.toString()) }
+        return json.toString()
+    }
+
+    /**
+     * Read-modify-write of the custom preset map on the same ordered IO lane
+     * as [persist], with commit() inside the lock, so two quick saves/deletes
+     * cannot drop each other or race with other EQ preference writes.
+     */
+    private fun updateUserCustomPresets(
+        context: Context,
+        change: (MutableMap<String, ShortArray>) -> Unit,
+    ) {
+        val appContext = context.applicationContext
+        storageIoScope.launch {
+            synchronized(storageWriteLock) {
+                try {
+                    val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    val current = parseUserCustomPresets(prefs.getString("user_custom_presets_json", "{}"))
+                    change(current)
+                    if (!prefs.edit().putString("user_custom_presets_json", encodeUserCustomPresets(current)).commit()) {
+                        Log.w("EqualizerManager", "Custom preset commit failed")
+                    }
+                } catch (e: Exception) {
+                    Log.e("EqualizerManager", "Could not save custom presets", e)
+                }
+            }
+        }
+    }
+
+    fun saveUserCustomPreset(context: Context, presetName: String, bandLevels: ShortArray) {
+        val copy = bandLevels.copyOf()
+        updateUserCustomPresets(context) { current -> current[presetName] = copy }
     }
 
     fun deleteUserCustomPreset(context: Context, presetName: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val current = getUserCustomPresets(context).toMutableMap()
-        current.remove(presetName)
-        val json = org.json.JSONObject()
-        current.forEach { (k, v) ->
-            val arr = org.json.JSONArray()
-            v.forEach { arr.put(it.toInt()) }
-            json.put(k, arr)
-        }
-        prefs.edit { putString("user_custom_presets_json", json.toString()) }
+        updateUserCustomPresets(context) { current -> current.remove(presetName) }
     }
 
     fun getAllPresets(context: Context): Map<String, ShortArray> {
@@ -575,6 +602,7 @@ object EqualizerManager {
         loadProfileSettings(context.applicationContext, profileIndex)
     }
 
+    @Synchronized
     private fun loadProfileSettings(context: Context, profileIndex: Int) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val isEnabled = prefs.getBoolean("eq_enabled_prof_$profileIndex", false)
@@ -592,6 +620,7 @@ object EqualizerManager {
         )
     }
 
+    @Synchronized
     fun applyPresetToHardware(context: Context, presetName: String, saveState: Boolean = true): Boolean {
         val allPresets = getAllPresets(context)
         if (!allPresets.containsKey(presetName)) return false
@@ -621,6 +650,7 @@ object EqualizerManager {
         return prefs.getString("eq_prof_${currentActiveProfile}_active_preset", "Flat") ?: "Flat"
     }
 
+    @Synchronized
     fun toggleEqualizer(context: Context, isEnabled: Boolean) {
         val profile = currentActiveProfile
         _isEqualizerEnabled.value = isEnabled
@@ -677,6 +707,7 @@ object EqualizerManager {
 
     fun getBandLevelRange(): ShortArray = shortArrayOf(-1500, 1500)
 
+    @Synchronized
     fun getBandLevel(band: Short): Short {
         val index = band.toInt()
         if (index in 0 until 10) {
@@ -685,6 +716,7 @@ object EqualizerManager {
         return 0
     }
 
+    @Synchronized
     fun setBandLevel(context: Context, band: Short, level: Short) {
         val bIndex = band.toInt()
         if (bIndex !in 0 until 10) return

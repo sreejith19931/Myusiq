@@ -3,14 +3,17 @@ package com.music.myusiq.utils
 /**
  * The colour the player takes from one album cover.
  *
- * The average colour of a cover is often grey. The tint for the page is taken
- * from the most saturated usable swatch instead, so a dark or grey cover still
- * gives the page a real colour. When no swatch is usable the theme colour is
- * the fallback, and the page stays readable.
+ * The tint for the page follows the prominent (most populous) usable swatch
+ * of the cover, not the single loudest accent colour. A grey cover still falls
+ * back to the theme colour when no swatch is colourful enough, and the page
+ * keeps its readable contrast rules.
  *
  * No Android types here, so a plain JVM test covers every rule.
  */
 object AlbumPalette {
+
+    /** One Palette swatch reduced to the two values the picker needs. */
+    data class WeightedSwatch(val color: Int, val population: Int)
 
     /** A swatch below this saturation reads as grey and is skipped. */
     const val MIN_TINT_SATURATION = 0.20f
@@ -36,17 +39,38 @@ object AlbumPalette {
 
     private const val BLACK = 0xFF000000.toInt()
 
-    /** The most saturated usable swatch, else [fallback]. */
+    /**
+     * The first usable swatch in prominence order, else [fallback].
+     *
+     * Palette callers should pass swatches ordered from most to least
+     * populous, or use [pickProminent] so population decides the winner
+     * regardless of list order.
+     */
     fun pick(swatches: List<Int>, fallback: Int): Int {
-        var best: Int? = null
-        var bestSaturation = 0f
         swatches.forEach { colour ->
             if (!isOpaque(colour)) return@forEach
-            val saturation = saturation(colour)
-            if (saturation < MIN_TINT_SATURATION) return@forEach
-            if (saturation > bestSaturation) {
-                bestSaturation = saturation
-                best = colour
+            if (saturation(colour) < MIN_TINT_SATURATION) return@forEach
+            return colour
+        }
+        return fallback
+    }
+
+    /**
+     * The most prominent (highest population) opaque, colourful swatch.
+     *
+     * A low-population neon accent no longer wins over the colour that covers
+     * most of the artwork. Ties keep the first swatch, matching Palette's
+     * population-descending order.
+     */
+    fun pickProminent(swatches: List<WeightedSwatch>, fallback: Int): Int {
+        var best: Int? = null
+        var bestPopulation = -1
+        swatches.forEach { swatch ->
+            if (!isOpaque(swatch.color)) return@forEach
+            if (saturation(swatch.color) < MIN_TINT_SATURATION) return@forEach
+            if (swatch.population > bestPopulation) {
+                bestPopulation = swatch.population
+                best = swatch.color
             }
         }
         return best ?: fallback

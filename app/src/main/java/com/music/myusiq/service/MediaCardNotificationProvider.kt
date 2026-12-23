@@ -10,6 +10,9 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.LruCache
 import com.music.myusiq.utils.AppLog as Log
 import androidx.annotation.OptIn
 import androidx.core.app.NotificationCompat
@@ -26,6 +29,8 @@ import com.google.common.collect.ImmutableList
 import com.music.myusiq.R
 import com.music.myusiq.ui.MainActivity
 import java.io.InputStream
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Builds the media notification: a transport card with artwork and the three
@@ -39,6 +44,40 @@ import java.io.InputStream
 class MediaCardNotificationProvider(
     private val context: Context,
 ) : MediaNotification.Provider {
+
+    /**
+     * M12: owned by the service (not static), bounded, and only touched on
+     * Main. Artwork is decoded on a single daemon thread so a slider drag or
+     * notification refresh never decodes on the main thread.
+     */
+    private val artCache = object : LruCache<String, Bitmap>(MAX_ART_CACHE_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount / 1024
+    }
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val inFlight = HashSet<String>()
+    private val failedKeys = object : LinkedHashSet<String>() {
+        override fun add(element: String): Boolean {
+            if (size >= MAX_FAILED_KEYS) remove(first())
+            return super.add(element)
+        }
+    }
+    private var decodeExecutor: ExecutorService? =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "myusiq-notif-art").apply { isDaemon = true }
+        }
+    @Volatile
+    private var released = false
+
+    /** Called from PlaybackService.onDestroy: drops cached bitmaps and stops the decoder. */
+    fun release() {
+        released = true
+        mainHandler.removeCallbacksAndMessages(null)
+        decodeExecutor?.shutdownNow()
+        decodeExecutor = null
+        inFlight.clear()
+        failedKeys.clear()
+        artCache.evictAll()
+    }
 
     override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
         MediaNotification.Provider.NotificationChannelInfo(
@@ -56,7 +95,23 @@ class MediaCardNotificationProvider(
         onNotificationChangedCallback: MediaNotification.Provider.Callback,
     ): MediaNotification {
         ensureChannel(context)
+        if (released) {
+            return MediaNotification(DEFAULT_ID, buildNotification(session, actionFactory, null))
+        }
+        val metadata = session.player.mediaMetadata
+        val key = artworkKey(metadata)
+        val cached = key?.let { artCache.get(it) }
+        if (key != null && cached == null && !failedKeys.contains(key) && !inFlight.contains(key)) {
+            requestArtwork(session, customLayout, actionFactory, onNotificationChangedCallback, metadata, key)
+        }
+        return MediaNotification(DEFAULT_ID, buildNotification(session, actionFactory, cached))
+    }
 
+    private fun buildNotification(
+        session: MediaSession,
+        actionFactory: MediaNotification.ActionFactory,
+        largeIcon: Bitmap?,
+    ) = run {
         val player = session.player
         val metadata = player.mediaMetadata
         val isPlaying = player.playWhenReady && player.playbackState != Player.STATE_ENDED
@@ -113,9 +168,9 @@ class MediaCardNotificationProvider(
                     .setShowActionsInCompactView(0, 1, 2)
             )
 
-        artwork(metadata)?.let { builder.setLargeIcon(it) }
+        largeIcon?.let { builder.setLargeIcon(it) }
 
-        return MediaNotification(DEFAULT_ID, builder.build())
+        builder.build()
     }
 
     private fun icon(resId: Int) = IconCompat.createWithResource(context, resId)
@@ -151,21 +206,73 @@ class MediaCardNotificationProvider(
 
     private fun ensureChannel() = ensureChannel(context)
 
-    /** Artwork for the card; the last one is kept so a slider drag cannot flood the decoder. */
-    private fun artwork(metadata: MediaMetadata): Bitmap? {
+    /** Stable cache key for the current artwork (bytes keyed by size + content hash). */
+    private fun artworkKey(metadata: MediaMetadata): String? {
         val data = metadata.artworkData
+        if (data != null && data.isNotEmpty()) {
+            return "bytes:${data.size}:${data.contentHashCode()}"
+        }
+        val uri: Uri = metadata.artworkUri ?: return null
+        return "uri:$uri"
+    }
+
+    private fun requestArtwork(
+        session: MediaSession,
+        customLayout: ImmutableList<CommandButton>,
+        actionFactory: MediaNotification.ActionFactory,
+        onNotificationChangedCallback: MediaNotification.Provider.Callback,
+        metadata: MediaMetadata,
+        key: String,
+    ) {
+        val executor = decodeExecutor ?: return
+        inFlight.add(key)
+        val appContext = context.applicationContext
+        val data = metadata.artworkData
+        val uri = metadata.artworkUri
+        try {
+            executor.execute {
+                val bitmap = try {
+                    decodeArtwork(appContext, data, uri)
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Notification artwork could not be read", t)
+                    null
+                }
+                mainHandler.post {
+                    if (released) return@post
+                    inFlight.remove(key)
+                    if (bitmap != null) {
+                        artCache.put(key, bitmap)
+                    } else {
+                        failedKeys.add(key)
+                    }
+                    // Only update the card if the track still wants this art.
+                    val currentKey = artworkKey(session.player.mediaMetadata)
+                    if (currentKey == key) {
+                        try {
+                            val notification = buildNotification(session, actionFactory, bitmap)
+                            onNotificationChangedCallback.onNotificationChanged(
+                                MediaNotification(DEFAULT_ID, notification)
+                            )
+                        } catch (t: Throwable) {
+                            Log.w(TAG, "Could not refresh notification artwork", t)
+                        }
+                    }
+                }
+            }
+        } catch (t: Throwable) {
+            inFlight.remove(key)
+            Log.w(TAG, "Notification artwork decode was rejected", t)
+        }
+    }
+
+    private fun decodeArtwork(context: Context, data: ByteArray?, uri: Uri?): Bitmap? {
         if (data != null && data.isNotEmpty()) {
             return decode { BitmapFactory.decodeByteArray(data, 0, data.size, it) }
         }
-        val uri = metadata.artworkUri ?: return null
-        val key = uri.toString()
-        if (key == cachedKey) return cachedBitmap
-        val bitmap = decode { options ->
+        if (uri == null) return null
+        return decode { options ->
             context.contentResolver.openInputStream(uri)?.use { stream -> decodeStream(stream, options) }
         }
-        cachedKey = key
-        cachedBitmap = bitmap
-        return bitmap
     }
 
     private fun decode(reader: (BitmapFactory.Options) -> Bitmap?): Bitmap? = try {
@@ -199,6 +306,9 @@ class MediaCardNotificationProvider(
         const val TAG = "MediaCard"
         const val CHANNEL_ID = "myusiq_playback"
         private const val MAX_ART_PX = 512
+        /** Roughly three or four 512px covers. */
+        private const val MAX_ART_CACHE_KB = 4 * 512 * 1024
+        private const val MAX_FAILED_KEYS = 32
 
         /**
          * Creates the playback channel when it does not exist yet. Called
@@ -223,8 +333,5 @@ class MediaCardNotificationProvider(
 
         /** Same id Media3 uses, so the widget placeholder is replaced, not doubled. */
         val DEFAULT_ID = DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID
-
-        var cachedKey: String? = null
-        var cachedBitmap: Bitmap? = null
     }
 }

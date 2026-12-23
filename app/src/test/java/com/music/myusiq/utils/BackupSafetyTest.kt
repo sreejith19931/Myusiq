@@ -44,8 +44,20 @@ class BackupSafetyTest {
     }
 
     @Test
-    fun `a plain json file still opens when a password is typed`() {
+    fun `a plain json file is refused when a password is typed`() {
+        // The password-protected workflow must not silently accept plaintext.
         val json = """{"format":"myusiq-backup","formatVersion":2}"""
-        assertEquals(json, BackupManager.readText(json.toByteArray(), "typed-by-mistake"))
+        try {
+            BackupManager.readText(json.toByteArray(), "typed-by-mistake")
+            fail("expected WrongPasswordException")
+        } catch (expected: WrongPasswordException) {
+            // pass
+        }
+    }
+
+    @Test
+    fun `a plain json file with no password still opens`() {
+        val json = """{"format":"myusiq-backup","formatVersion":2}"""
+        assertEquals(json, BackupManager.readText(json.toByteArray(), null))
     }
 }

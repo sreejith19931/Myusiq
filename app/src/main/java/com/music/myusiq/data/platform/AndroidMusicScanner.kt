@@ -317,12 +317,13 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
             Log.w(TAG, "Error during targeted file system scan: ${e.message}")
         }
 
-        // Also scan any content URIs (SAF tree URIs) granted via OpenDocumentTree on custom AOSP/Axion ROMs
+        // Whitelisted SAF trees are scanned on every scan, not only deep ones:
+        // SAF-only tracks have no MediaStore path, so gating them behind
+        // deep=true made them vanish from normal refreshes and cache-expiry
+        // scans. `deep` stays reserved for the broad filesystem walk.
         val unreadableFolders = mutableSetOf<String>()
         try {
-            // A document tree is a folder walk too, so it is part of the deep
-            // scan only.
-            for (uriString in if (deep) folderPreferences.getAllowedFolderUris() else emptySet()) {
+            for (uriString in getAllowedTreeUris()) {
                 if (uriString.startsWith("content://")) {
                     try {
                         val treeUri = uriString.toUri()
@@ -631,63 +632,92 @@ class AndroidMusicScanner(private val context: Context) : MusicScanner {
         return paths
     }
 
-    override fun getAllowedFolderUris(): Set<String> {
-        val allowedFolderUris = folderPreferences.getAllowedFolderUris()
-        val result = mutableSetOf<String>()
-        for (uriString in allowedFolderUris) {
+    /**
+     * Filesystem paths from the whitelist, normalized and lowercased. Kept
+     * separate from SAF tree URIs so a provider's case-sensitive document id
+     * is never treated as a filesystem path.
+     */
+    fun getAllowedFolderPaths(): Set<String> {
+        val paths = mutableSetOf<String>()
+        for (entry in folderPreferences.getAllowedFolderUris()) {
             try {
-                if (uriString.startsWith("/") || uriString.startsWith("file:") || !uriString.contains(":")) {
-                    val allowedPath = if (uriString.startsWith("file:")) {
-                        uriString.toUri().path ?: ""
-                    } else {
-                        uriString
-                    }
-                    val normalized = PlatformUtils.normalizePath(allowedPath).lowercase()
-                    if (normalized.isNotEmpty()) result.add(normalized)
-                } else {
-                    val uri = uriString.toUri()
-                    // Keep the URI form too: SAF-only songs carry content://
-                    // document URIs, never a filesystem path, so a whitelist
-                    // of only /storage paths filtered them all out.
-                    val normalizedUri = PlatformUtils.normalizePath(uriString).lowercase()
-                    if (normalizedUri.isNotEmpty()) result.add(normalizedUri)
-                    if (DocumentsContract.isTreeUri(uri)) {
-                        val treeId = DocumentsContract.getTreeDocumentId(uri)
-                        val relativePath = if (treeId.contains(":")) treeId.substringAfter(":").trim() else treeId
-                        val basePrimary = Environment.getExternalStorageDirectory().absolutePath
-                        val resolvedPath = if (relativePath.isBlank()) basePrimary else "$basePrimary/$relativePath"
+                val isPath = entry.startsWith("/") || entry.startsWith("file:") || !entry.contains(":")
+                if (!isPath) continue
+                val allowedPath = if (entry.startsWith("file:")) entry.toUri().path ?: "" else entry
+                val normalized = PlatformUtils.normalizePath(allowedPath).lowercase()
+                if (normalized.isNotEmpty()) paths.add(normalized)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error pre-processing allowed folder: $entry", e)
+            }
+        }
+        return paths
+    }
 
-                        val f = java.io.File(resolvedPath)
-                        if (f.exists()) {
-                            result.add(PlatformUtils.normalizePath(f.absolutePath).lowercase())
-                        } else {
-                            var foundPath: String? = null
-                            val storageParent = java.io.File("/storage")
-                            if (storageParent.exists() && storageParent.isDirectory) {
-                                storageParent.listFiles()?.forEach { vol ->
-                                    if (vol.isDirectory && !vol.name.equals("self", true)) {
-                                        val candidate = java.io.File(vol, relativePath)
-                                        if (candidate.exists()) {
-                                            foundPath = PlatformUtils.normalizePath(candidate.absolutePath).lowercase()
-                                        }
-                                    }
-                                }
-                            }
-                            result.add(foundPath ?: PlatformUtils.normalizePath(resolvedPath).lowercase())
-                        }
-                    } else {
-                        val path = uri.path
-                        if (path != null) {
-                            val normalizedPath = PlatformUtils.normalizePath(path).lowercase()
-                            if (normalizedPath.isNotEmpty()) result.add(normalizedPath)
-                        }
+    /**
+     * SAF / content tree URIs from the whitelist. Provider-specific parts are
+     * kept in their original case; only the path is normalized.
+     */
+    fun getAllowedTreeUris(): Set<String> {
+        val trees = mutableSetOf<String>()
+        for (entry in folderPreferences.getAllowedFolderUris()) {
+            try {
+                val isPath = entry.startsWith("/") || entry.startsWith("file:") || !entry.contains(":")
+                if (isPath) continue
+                val normalizedUri = PlatformUtils.normalizePath(entry)
+                if (normalizedUri.isNotEmpty()) trees.add(normalizedUri)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error pre-processing allowed folder URI: $entry", e)
+            }
+        }
+        return trees
+    }
+
+    /**
+     * The union of filesystem paths and SAF tree URIs for repository folder
+     * matching. A tree id is only ever resolved to a real filesystem folder on
+     * its own volume (primary or `/storage/<volumeId>`) and only when that
+     * folder exists; a guessed primary-storage path is never added.
+     */
+    override fun getAllowedFolderUris(): Set<String> {
+        val result = getAllowedFolderPaths().toMutableSet()
+        result.addAll(getAllowedTreeUris())
+        for (uriString in getAllowedTreeUris()) {
+            try {
+                val uri = uriString.toUri()
+                if (DocumentsContract.isTreeUri(uri)) {
+                    resolveTreeFolder(uri)?.let { result.add(PlatformUtils.normalizePath(it.absolutePath).lowercase()) }
+                } else if (!uriString.startsWith("content://")) {
+                    val path = uri.path
+                    if (!path.isNullOrEmpty()) {
+                        val normalizedPath = PlatformUtils.normalizePath(path).lowercase()
+                        if (normalizedPath.isNotEmpty()) result.add(normalizedPath)
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error pre-processing allowed folder: $uriString", e)
+                Log.e(TAG, "Error resolving allowed tree: $uriString", e)
             }
         }
         return result
+    }
+
+    /**
+     * Maps `primary:Music` to the primary external storage folder and
+     * `<volumeId>:Music` to `/storage/<volumeId>/Music`. Other tree ids
+     * (Downloads providers, non-storage documents) have no filesystem path.
+     */
+    private fun resolveTreeFolder(uri: android.net.Uri): File? {
+        val treeId = DocumentsContract.getTreeDocumentId(uri)
+        if (!treeId.contains(":")) return null
+        val volumeId = treeId.substringBefore(":").trim()
+        val relativePath = treeId.substringAfter(":").trim()
+        if (volumeId.isEmpty()) return null
+        val base = if (volumeId.equals("primary", ignoreCase = true)) {
+            try { Environment.getExternalStorageDirectory() } catch (_: Exception) { null }
+        } else {
+            File("/storage", volumeId)
+        } ?: return null
+        val candidate = if (relativePath.isBlank()) base else File(base, relativePath)
+        return candidate.takeIf { it.exists() && it.isDirectory }
     }
 
     override fun toggleFolderBlacklist(path: String, isIncluded: Boolean) {

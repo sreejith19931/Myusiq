@@ -112,21 +112,31 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         val albumArtUri = if (song != null && song.albumId > 0L) {
             ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), song.albumId)
         } else null
-        val model: Any = when {
+        // No File.exists() check here: binding runs on the main thread, so let
+        // Glide try the file first and fall back through the MediaStore URIs.
+        val primary: Any = when {
             songPath.startsWith("content://") -> Uri.parse(songPath)
-            songPath.isNotBlank() && File(songPath).exists() -> File(songPath)
+            songPath.isNotBlank() -> File(songPath)
             albumArtUri != null -> albumArtUri
             else -> trackUri
         }
-        val fileError = Glide.with(context)
+        val fallback: Any = if (albumArtUri != null && primary != albumArtUri) albumArtUri else trackUri
+        val fallbackLoader = Glide.with(context)
             .asBitmap()
-            .load(File(song?.path ?: ""))
-            .error(R.drawable.ic_playlist)
+            .load(fallback)
+            .error(
+                Glide.with(context)
+                    .asBitmap()
+                    .load(trackUri)
+                    .error(R.drawable.ic_playlist)
+            )
         Glide.with(context)
             .asBitmap()
-            .load(model)
+            .load(primary)
             .placeholder(R.drawable.ic_playlist)
-            .error(fileError)
+            .error(fallbackLoader)
+            .diskCacheStrategy(DiskCacheStrategy.ALL)
+            .override(120, 120)
             .into(imageView)
     }
 
@@ -196,22 +206,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
             onPlaylistClick = { item, transitionView, position ->
                 when (item) {
                     is ReplayInfo -> {
-                        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                            val songHistoryDao = (requireContext().applicationContext as MainApplication).database.songHistoryDao()
-                            val topTracks = songHistoryDao.getTopTracksInRange(item.startTime, item.endTime, 15)
-                            withContext(Dispatchers.Main) {
-                                if (topTracks.isNotEmpty()) {
-                                    val mediaItems = topTracks.mapNotNull { track ->
-                                        viewModel.originalTrackList.find { it.id.toString() == track.songId }
-                                    }
-                                    if (mediaItems.isNotEmpty()) {
-                                        viewModel.playSong(mediaItems, 0, shouldExpand = true)
-                                        Toast.makeText(requireContext(), getString(R.string.playing_mix_toast, item.title), Toast.LENGTH_SHORT).show()
-                                        viewModel.navigateToTab(R.id.dest_queue)
-                                    }
-                                }
-                            }
-                        }
+                        playReplay(item)
                     }
                     else -> {
                         if (item is SmartPlaylist && item.recapKey != null) {
@@ -265,6 +260,22 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         rvPlaylists.layoutManager = layoutManager
         rvPlaylists.adapter = adapter
         rvPlaylists.layoutAnimation = AnimationUtils.loadLayoutAnimation(context, R.anim.layout_animation_fall_down)
+
+        // Cache the id -> Song map once per library emission instead of
+        // rebuilding it for every playlist row bind.
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.songsLibrary.collect { songs ->
+                    val map = withContext(Dispatchers.Default) {
+                        songs.associateBy { it.id.toString() }
+                    }
+                    songsById = map
+                    if (::adapter.isInitialized && adapter.itemCount > 0) {
+                        adapter.notifyItemRangeChanged(0, adapter.itemCount)
+                    }
+                }
+            }
+        }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -549,6 +560,37 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
     }
 
     private var pendingM3UExport: Pair<String, List<Song>>? = null
+    private var songsById: Map<String, Song> = emptyMap()
+
+    private fun playReplay(item: ReplayInfo) {
+        val appContext = context?.applicationContext ?: return
+        if (view == null || !isAdded) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val topTracks = withContext(Dispatchers.IO) {
+                val app = appContext as? MainApplication
+                if (app == null) {
+                    emptyList()
+                } else {
+                    app.database.songHistoryDao()
+                        .getTopTracksInRange(item.startTime, item.endTime, 15)
+                }
+            }
+            if (topTracks.isEmpty() || view == null || !isAdded) return@launch
+            val mediaItems = topTracks.mapNotNull { track ->
+                songsById[track.songId]
+                    ?: viewModel.originalTrackList.firstOrNull { it.id.toString() == track.songId }
+            }
+            if (mediaItems.isNotEmpty()) {
+                viewModel.playSong(mediaItems, 0, shouldExpand = true)
+                Toast.makeText(
+                    appContext,
+                    appContext.getString(R.string.playing_mix_toast, item.title),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                viewModel.navigateToTab(R.id.dest_queue)
+            }
+        }
+    }
 
     private val exportM3ULauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("audio/x-mpegurl")
@@ -556,16 +598,20 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         val pending = pendingM3UExport ?: return@registerForActivityResult
         pendingM3UExport = null
         uri ?: return@registerForActivityResult
-        lifecycleScope.launch(Dispatchers.IO) {
-            val ok = try {
-                requireContext().contentResolver.openOutputStream(uri)?.let {
-                    com.music.myusiq.utils.M3UUtils.write(pending.first, pending.second, it)
-                } ?: false
-            } catch (_: Exception) { false }
-            withContext(Dispatchers.Main) {
-                val resId = if (ok) R.string.m3u_exported else R.string.backup_failed
-                Toast.makeText(requireContext(), resId, Toast.LENGTH_SHORT).show()
+        val appContext = context?.applicationContext ?: return@registerForActivityResult
+        if (view == null) return@registerForActivityResult
+        viewLifecycleOwner.lifecycleScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    appContext.contentResolver.openOutputStream(uri)?.let {
+                        com.music.myusiq.utils.M3UUtils.write(pending.first, pending.second, it)
+                    } ?: false
+                } catch (_: Exception) {
+                    false
+                }
             }
+            val resId = if (ok) R.string.m3u_exported else R.string.backup_failed
+            Toast.makeText(appContext, resId, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -573,21 +619,25 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         uri ?: return@registerForActivityResult
-        lifecycleScope.launch(Dispatchers.IO) {
-            val parsed = try {
-                requireContext().contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                    com.music.myusiq.utils.M3UUtils.parse(it.readText())
+        val appContext = context?.applicationContext ?: return@registerForActivityResult
+        if (view == null) return@registerForActivityResult
+        viewLifecycleOwner.lifecycleScope.launch {
+            val parsed = withContext(Dispatchers.IO) {
+                try {
+                    appContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                        com.music.myusiq.utils.M3UUtils.parse(it.readText())
+                    }
+                } catch (_: Exception) {
+                    null
                 }
-            } catch (_: Exception) { null }
+            }
             if (parsed == null) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(requireContext(), R.string.m3u_import_failed, Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(appContext, R.string.m3u_import_failed, Toast.LENGTH_SHORT).show()
                 return@launch
             }
             viewModel.importM3U(parsed.name, parsed.paths) { matched, missing ->
-                val msg = getString(R.string.m3u_imported, matched, missing)
-                Toast.makeText(requireContext(), msg, Toast.LENGTH_LONG).show()
+                val msg = appContext.getString(R.string.m3u_imported, matched, missing)
+                Toast.makeText(appContext, msg, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -633,7 +683,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
     private fun deletePlaylistWithUndo(playlist: Playlist) {
         val host = view ?: return
         viewModel.deletePlaylistWithUndo(playlist.id) { deleted ->
-            if (!isAdded) return@deletePlaylistWithUndo
+            if (view == null || !isAdded) return@deletePlaylistWithUndo
             if (deleted == null) {
                 // The delete happened but its contents could not be read, so
                 // there is nothing honest to offer back.
@@ -664,11 +714,13 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
     /** Resolves the playlist's songs, then opens the SAF file picker for
      *  the .m3u destination. */
     private fun exportPlaylistM3U(playlist: PlaylistWithTracks) {
+        val appContext = context?.applicationContext ?: return
         viewModel.exportPlaylistM3U(playlist.playlist.id) { name, songs ->
             if (songs.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.m3u_empty_playlist, Toast.LENGTH_SHORT).show()
+                Toast.makeText(appContext, R.string.m3u_empty_playlist, Toast.LENGTH_SHORT).show()
                 return@exportPlaylistM3U
             }
+            if (view == null || !isAdded) return@exportPlaylistM3U
             pendingM3UExport = name to songs
             try {
                 val safeName = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
@@ -841,8 +893,9 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
 
                     // 2x2 album-art collage when there are at least four tracks.
                     // Art is resolved through the full library Songs (Janitor-healed
-                    // tracks keep artwork in cache files, not in the audio tags)
-                    val songsById = viewModel.originalTrackList.associateBy { it.id.toString() }
+                    // tracks keep artwork in cache files, not in the audio tags).
+                    // The id map is cached on library changes, not rebuilt per row.
+                    val librarySongsById = songsById
                     if (item.tracks.size >= 4 && holder.layoutCollage != null) {
                         holder.layoutCollage.visibility = View.VISIBLE
                         // INVISIBLE (not GONE): keeps the 52dp slot so the name
@@ -851,7 +904,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         holder.collageCells.forEachIndexed { idx, cell ->
                             bindTrackArtInto(
                                 holder.itemView.context,
-                                songsById[item.tracks[idx].id],
+                                librarySongsById[item.tracks[idx].id],
                                 cell
                             )
                         }
@@ -862,7 +915,7 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
                         if (item.tracks.isNotEmpty()) {
                             bindTrackArtInto(
                                 holder.itemView.context,
-                                songsById[item.tracks[0].id],
+                                librarySongsById[item.tracks[0].id],
                                 holder.ivArt
                             )
                         } else {

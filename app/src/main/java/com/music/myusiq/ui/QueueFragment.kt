@@ -32,6 +32,8 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
     private lateinit var llEmptyQueueContainer: View
     private var pendingRemovalIndex = RecyclerView.NO_POSITION
     private var pendingRemovalSongId: String? = null
+    private var undoSnackbar: Snackbar? = null
+    private var isViewDestroyed = false
     private lateinit var queueAdapter: TrackAdapter
     private lateinit var tvHeaderSubtitle: TextView
     private var lastProgressShown = -1f
@@ -39,6 +41,7 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        isViewDestroyed = false
         rvQueue = view.findViewById(R.id.rvQueue)
         tvEmptyQueue = view.findViewById(R.id.tvEmptyQueue)
         llEmptyQueueContainer = view.findViewById(R.id.llEmptyQueueContainer)
@@ -130,6 +133,12 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
     }
 
     override fun onDestroyView() {
+        // M28: the snackbar and its callbacks outlive the view. Mark the view
+        // gone first, clear any pending removal, then dismiss.
+        isViewDestroyed = true
+        clearPendingRemoval()
+        undoSnackbar?.dismiss()
+        undoSnackbar = null
         if (::rvQueue.isInitialized) {
             rvQueue.adapter = null
         }
@@ -143,7 +152,9 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
     private var queueWasEmpty = true
 
     private fun updateQueueDisplay() {
-        if (!isAdded) return
+        if (!isAdded || isViewDestroyed || view == null ||
+            !::rvQueue.isInitialized || !::queueAdapter.isInitialized
+        ) return
         val completeQueue = viewModel.currentQueue.value
         val currentIndex = viewModel.currentSongIndex.value
         val isPlaying = viewModel.isPlaying.value
@@ -348,12 +359,18 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
                     getString(R.string.queue_removed),
                     Snackbar.LENGTH_LONG,
                 )
+                undoSnackbar?.dismiss()
+                undoSnackbar = snackbar
                 snackbar.setAction(R.string.queue_undo) {
-                    clearPendingRemoval()
-                    updateQueueDisplay()
+                    if (!isViewDestroyed) {
+                        clearPendingRemoval()
+                        updateQueueDisplay()
+                    }
                 }
                 snackbar.addCallback(object : Snackbar.Callback() {
                     override fun onDismissed(transientBottomBar: Snackbar?, event: Int) {
+                        if (undoSnackbar === transientBottomBar) undoSnackbar = null
+                        if (isViewDestroyed || !isAdded) return
                         if (event == DISMISS_EVENT_ACTION) return
                         val index = resolvePendingRemovalIndex()
                         clearPendingRemoval()

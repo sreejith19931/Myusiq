@@ -40,6 +40,7 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.viewModelScope
 import com.music.myusiq.utils.CloudMetadataResolver
 import com.music.myusiq.domain.usecase.MoodEngine
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -416,6 +417,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     
     private var mediaController: MediaController? = null
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var controllerRetryJob: Job? = null
+    private var controllerRetryAttempt: Int = 0
+    private var controllerContext: Context? = null
+    private var isCleared: Boolean = false
     private var progressJob: Job? = null
     @Volatile
     private var uiVisible: Boolean = true
@@ -423,6 +428,14 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private var restoreJob: Job? = null
     private var hasUserStartedPlayback = false
     private var isUserChangingTrack = false
+    /** H6: only the newest playSong/rebuild request may touch the controller. */
+    private var playRequestToken: Long = 0L
+    private var playMappingJob: Job? = null
+    internal var playMappingDispatcher: CoroutineDispatcher = Dispatchers.Default
+    /** M14: "Play" shortcut pressed before the controller was connected. */
+    private var pendingShortcutPlay: Boolean = false
+    /** M14: start playing once cold-start restoration has loaded the queue. */
+    private var playAfterRestore: Boolean = false
     private var isPerformingManualUpdate = false
     private var mediaStoreObserver: ContentObserver? = null
     private var waveformJob: Job? = null
@@ -937,9 +950,12 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             repeat(8) {
                 delay(400)
                 val c = mediaController ?: return@launch
-                if (c.currentMediaItemIndex != index) return@launch
+                // Map the logical queue index onto the controller window.
+                val controllerIndex = index - queueWindowStart
+                if (controllerIndex !in 0 until c.mediaItemCount) return@launch
+                if (c.currentMediaItemIndex != controllerIndex) return@launch
                 if (c.currentPosition >= 1_500L) return@launch
-                c.seekTo(index, positionMs)
+                c.seekTo(controllerIndex, positionMs)
             }
         }
     }
@@ -1499,76 +1515,151 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    private fun initController(context: Context) {
-        if (controllerFuture != null || mediaController != null) return
-        try {
-            val sessionToken = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-            controllerFuture = MediaController.Builder(context, sessionToken).buildAsync()
-            controllerFuture?.addListener({
-                try {
-                    mediaController = controllerFuture?.get()
-                    mediaController?.addListener(
-                        object : Player.Listener {
-                            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                                captureListeningFeedback()
-                                feedbackMediaId = mediaItem?.mediaId
-                                feedbackLastPositionMs = 0f
-                                feedbackLastDurationMs = mediaController?.duration?.toFloat() ?: 0f
-                                syncServiceStateWithLiveData()
-                                refreshAudioSessionId()
-                                moodAutoDj.trackPlayed(mediaItem?.mediaId)
-                                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
-                                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
-                                    reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
-                                    moodAutoDj.maybeExtend(mediaController)
-                                }
-                            }
-                            override fun onPlaybackStateChanged(playbackState: Int) { syncServiceStateWithLiveData() }
-                            override fun onIsPlayingChanged(isPlaying: Boolean) { syncServiceStateWithLiveData() }
-                            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) { syncServiceStateWithLiveData() }
-                            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { syncServiceStateWithLiveData() }
-                            override fun onRepeatModeChanged(repeatMode: Int) { syncServiceStateWithLiveData() }
-                            override fun onPlayerError(error: PlaybackException) {
-                                Log.e("PlaybackViewModel", "Player error: ${error.errorCode}", error)
-                                syncServiceStateWithLiveData()
-                            }
-                            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                                if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
-                                    syncServiceStateWithLiveData()
-                                }
-                            }
-                        },
-                    )
+    private val playerListener = object : Player.Listener {
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            captureListeningFeedback()
+            feedbackMediaId = mediaItem?.mediaId
+            feedbackLastPositionMs = 0f
+            feedbackLastDurationMs = mediaController?.duration?.toFloat() ?: 0f
+            syncServiceStateWithLiveData()
+            refreshAudioSessionId()
+            moodAutoDj.trackPlayed(mediaItem?.mediaId)
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK ||
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
+                moodAutoDj.maybeExtend(mediaController)
+            }
+        }
+        override fun onPlaybackStateChanged(playbackState: Int) { syncServiceStateWithLiveData() }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { syncServiceStateWithLiveData() }
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) { syncServiceStateWithLiveData() }
+        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { syncServiceStateWithLiveData() }
+        override fun onRepeatModeChanged(repeatMode: Int) { syncServiceStateWithLiveData() }
+        override fun onPlayerError(error: PlaybackException) {
+            Log.e("PlaybackViewModel", "Player error: ${error.errorCode}", error)
+            syncServiceStateWithLiveData()
+        }
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) {
+                syncServiceStateWithLiveData()
+            }
+        }
+    }
 
-                    syncServiceStateWithLiveData()
-                    refreshAudioSessionId()
-                    
-                    // If there's a pending playback from an early click, execute it now
-                    val pending = pendingPlayback
-                    if (pending != null) {
-                        pendingPlayback = null
-                        restoreJob?.cancel()
-                        restoreJob = null
-                        Log.i("PlaybackViewModel", "Executing pending playback for ${pending.first.getOrNull(pending.second)?.title}")
-                        // playSong clears the Auto-DJ mood (it assumes a new
-                        // non-mood request); the mood was armed AFTER the
-                        // original call, so preserve it across this deferred run.
-                        val armedMood = moodAutoDj.activeMood
-                        playSong(pending.first, pending.second, playImmediately = true)
-                        if (armedMood != null) {
-                            moodAutoDj.arm(armedMood)
-                        }
-                    } else {
-                        restoreLastPlayedTrack()
-                    }
-                    
-                    startProgressPolling()
+    private val controllerListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            handleControllerDisconnected(controller)
+        }
+    }
+
+    private fun initController(context: Context) {
+        if (isCleared) return
+        if (controllerFuture != null || mediaController != null) return
+        val appContext = context.applicationContext ?: context
+        controllerContext = appContext
+        try {
+            val sessionToken = SessionToken(appContext, ComponentName(appContext, PlaybackService::class.java))
+            val future = MediaController.Builder(appContext, sessionToken)
+                .setListener(controllerListener)
+                .buildAsync()
+            controllerFuture = future
+            future.addListener({
+                if (isCleared) return@addListener
+                if (controllerFuture !== future) return@addListener
+                try {
+                    val controller = future.get()
+                    controllerFuture = null
+                    controllerRetryAttempt = 0
+                    mediaController = controller
+                    controller.addListener(playerListener)
+                    onControllerConnected(controller)
                 } catch (t: Throwable) {
                     Log.e("PlaybackViewModel", "Error after MediaController connection", t)
+                    if (controllerFuture === future) controllerFuture = null
+                    scheduleControllerRetry()
                 }
             }, MoreExecutors.directExecutor())
         } catch (t: Throwable) {
             Log.e("PlaybackViewModel", "Failed to initialize MediaController", t)
+            controllerFuture = null
+            scheduleControllerRetry()
+        }
+    }
+
+    private fun onControllerConnected(controller: MediaController) {
+        syncServiceStateWithLiveData()
+        refreshAudioSessionId()
+
+        // If there's a pending playback from an early click, execute it now
+        val pending = pendingPlayback
+        if (pending != null) {
+            pendingPlayback = null
+            pendingShortcutPlay = false
+            restoreJob?.cancel()
+            restoreJob = null
+            Log.i("PlaybackViewModel", "Executing pending playback for ${pending.first.getOrNull(pending.second)?.title}")
+            // playSong clears the Auto-DJ mood (it assumes a new
+            // non-mood request); the mood was armed AFTER the
+            // original call, so preserve it across this deferred run.
+            val armedMood = moodAutoDj.activeMood
+            playSong(pending.first, pending.second, playImmediately = true)
+            if (armedMood != null) {
+                moodAutoDj.arm(armedMood)
+            }
+        } else if (pendingShortcutPlay) {
+            // M14: the Play shortcut was tapped before the controller existed.
+            pendingShortcutPlay = false
+            if (controller.mediaItemCount > 0) {
+                togglePlayPause()
+            } else {
+                playAfterRestore = true
+                restoreLastPlayedTrack()
+            }
+        } else {
+            restoreLastPlayedTrack()
+        }
+
+        startProgressPolling()
+    }
+
+    /** H7: the controller died (service restarted or was released). Drop it and reconnect once. */
+    private fun handleControllerDisconnected(controller: MediaController) {
+        if (isCleared) return
+        if (mediaController !== controller) return
+        progressJob?.cancel()
+        progressJob = null
+        runCatching { controller.removeListener(playerListener) }
+        mediaController = null
+        controllerFuture = null
+        controllerRetryAttempt = 0
+        val ctx = controllerContext
+        if (ctx != null) {
+            controllerRetryJob?.cancel()
+            controllerRetryJob = viewModelScope.launch(Dispatchers.Main) {
+                if (isCleared) return@launch
+                if (mediaController == null && controllerFuture == null) {
+                    initController(ctx)
+                }
+            }
+        }
+    }
+
+    private fun scheduleControllerRetry() {
+        if (isCleared) return
+        if (!ControllerRetryPolicy.shouldRetry(controllerRetryAttempt)) {
+            Log.w("PlaybackViewModel", "MediaController retry budget exhausted")
+            return
+        }
+        val delayMs = ControllerRetryPolicy.delayMs(controllerRetryAttempt)
+        controllerRetryAttempt++
+        val ctx = controllerContext ?: return
+        controllerRetryJob?.cancel()
+        controllerRetryJob = viewModelScope.launch(Dispatchers.Main) {
+            delay(delayMs)
+            if (isCleared) return@launch
+            if (mediaController == null && controllerFuture == null) {
+                initController(ctx)
+            }
         }
     }
 
@@ -1711,6 +1802,110 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun persistQueue(list: List<Song>) {
+        val paths = list.map { it.path }
+        viewModelScope.launch(Dispatchers.IO) { persistence.saveCurrentQueue(paths) }
+    }
+
+    /**
+     * H6: applies one queue window to the controller under a request token.
+     * Mapping happens off the main thread; on Main a stale request is dropped
+     * if a newer one superseded it or the controller changed. queueWindowStart
+     * is assigned atomically with setMediaItems.
+     */
+    private fun applyQueueWindow(
+        controller: MediaController,
+        list: List<Song>,
+        window: QueueWindow.Window<Song>,
+        playWhenReady: Boolean,
+        seekPositionMs: Long = C.TIME_UNSET,
+    ) {
+        val token = ++playRequestToken
+        playMappingJob?.cancel()
+        isUserChangingTrack = true
+        playMappingJob = viewModelScope.launch(playMappingDispatcher) {
+            val items = try {
+                window.items.map { it.toMediaItem() }
+            } catch (t: Throwable) {
+                Log.e("PlaybackViewModel", "Failed to map queue items", t)
+                withContext(Dispatchers.Main) {
+                    if (token == playRequestToken) isUserChangingTrack = false
+                }
+                return@launch
+            }
+            withContext(Dispatchers.Main) {
+                if (token != playRequestToken) return@withContext
+                isUserChangingTrack = false
+                if (isCleared || mediaController !== controller) return@withContext
+                queueWindowStart = window.startIndex
+                controller.setMediaItems(items, window.currentIndex, seekPositionMs)
+                controller.playWhenReady = playWhenReady
+                controller.prepare()
+                if (playWhenReady) controller.play()
+            }
+        }
+        persistQueue(list)
+    }
+
+    private fun clearControllerQueue(controller: MediaController) {
+        playRequestToken++
+        playMappingJob?.cancel()
+        isUserChangingTrack = false
+        queueWindowStart = 0
+        controller.clearMediaItems()
+    }
+
+    private fun rebuildControllerForQueue(
+        controller: MediaController,
+        list: List<Song>,
+        currentLogicalIndex: Int,
+        seekPositionMs: Long = C.TIME_UNSET,
+    ) {
+        if (list.isEmpty()) {
+            clearControllerQueue(controller)
+            return
+        }
+        val safeIndex = currentLogicalIndex.coerceIn(0, list.lastIndex)
+        val window = QueueWindow.around(list, safeIndex)
+        applyQueueWindow(
+            controller = controller,
+            list = list,
+            window = window,
+            playWhenReady = controller.playWhenReady,
+            seekPositionMs = seekPositionMs,
+        )
+    }
+
+    private fun rebuildAfterQueueEdit(
+        controller: MediaController,
+        list: List<Song>,
+        newCurrentIndex: Int,
+        currentId: Long?,
+    ) {
+        if (list.isEmpty()) {
+            clearControllerQueue(controller)
+            return
+        }
+        val playingId = list.getOrNull(newCurrentIndex)?.id
+        val position = if (currentId != null && playingId == currentId && controller.mediaItemCount > 0) {
+            controller.currentPosition
+        } else {
+            C.TIME_UNSET
+        }
+        rebuildControllerForQueue(controller, list, newCurrentIndex, position)
+    }
+
+    private fun currentSongId(): Long? = _currentPlayingSong.value?.id
+
+    private fun logicalIndexAfterMutation(list: List<Song>, currentId: Long?, fallback: Int): Int {
+        if (list.isEmpty()) return -1
+        if (currentId != null) {
+            val byId = list.indexOfFirst { it.id == currentId }
+            if (byId != -1) return byId
+        }
+        return fallback.coerceIn(0, list.lastIndex)
+    }
+
     fun playSong(list: List<Song>, index: Int, playImmediately: Boolean = true, shouldExpand: Boolean = false) {
         Log.d("PlaybackViewModel", "playSong called: index=$index, listSize=${list.size}, playImmediately=$playImmediately")
 
@@ -1724,36 +1919,43 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             hasUserStartedPlayback = true
         }
 
+        val safeIndex = if (list.isEmpty()) -1 else index.coerceIn(0, list.lastIndex)
+
         // 1. Update UI state flows immediately for maximum responsiveness
         _currentQueue.value = list
-        _currentPlayingSong.value = if (index in list.indices) list[index] else null
-        _currentSongIndex.value = index
+        _currentPlayingSong.value = if (safeIndex in list.indices) list[safeIndex] else null
+        _currentSongIndex.value = safeIndex
         _isPlaying.value = playImmediately
         if (shouldExpand) expandPlayer()
 
         val controller = mediaController
         if (controller == null) {
             Log.w("PlaybackViewModel", "MediaController not ready, queuing playback request")
-            pendingPlayback = Pair(list, index)
+            pendingPlayback = Pair(list, if (safeIndex < 0) 0 else safeIndex)
+            return
+        }
+
+        if (list.isEmpty()) {
+            clearControllerQueue(controller)
+            controller.playWhenReady = false
+            persistQueue(list)
             return
         }
 
         // Window large lists to prevent OutOfMemoryError in ExoPlayer.
         // The logical queue above keeps all tracks and the saved state stores it.
-        val window = QueueWindow.around(list, index)
-        queueWindowStart = window.startIndex
+        val window = QueueWindow.around(list, safeIndex)
         val effectiveList = window.items
         val effectiveIndex = window.currentIndex
 
         // 2. Optimization: Check if the new list matches the existing controller queue
-        val matchesController = controller.mediaItemCount == effectiveList.size &&
+        val matchesController = queueWindowStart == window.startIndex &&
+            controller.mediaItemCount == effectiveList.size &&
             (0 until controller.mediaItemCount).all { i ->
                 controller.getMediaItemAt(i).mediaId == effectiveList[i].id.toString()
             }
 
-        val isSameQueue = matchesController
-        
-        if (isSameQueue) {
+        if (matchesController) {
             if (controller.currentMediaItemIndex != effectiveIndex) {
                 controller.seekTo(effectiveIndex, C.TIME_UNSET)
             }
@@ -1761,63 +1963,110 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 controller.playWhenReady = true
                 controller.prepare()
                 controller.play()
+            } else {
+                controller.playWhenReady = false
             }
+            persistQueue(list)
             return
         }
 
-        // 3. Set items asynchronously off the main thread to prevent UI freezes
-        viewModelScope.launch(Dispatchers.Default) {
-            val items = effectiveList.map { it.toMediaItem() }
-            withContext(Dispatchers.Main) {
-                if (!isActive) return@withContext
-                controller.setMediaItems(items, effectiveIndex, C.TIME_UNSET)
-                controller.playWhenReady = playImmediately
-                controller.prepare()
-                if (playImmediately) {
-                    controller.play()
-                } else {
-                    controller.playWhenReady = false
-                }
-            }
-        }
-        
-        viewModelScope.launch(Dispatchers.IO) {
-            persistence.saveCurrentQueue(list.map { it.path })
-        }
+        // 3. Set items asynchronously off the main thread under a request token
+        applyQueueWindow(
+            controller = controller,
+            list = list,
+            window = window,
+            playWhenReady = playImmediately,
+        )
     }
 
     fun insertIntoQueueNext(song: Song) {
-        mediaController?.let { controller ->
-            val list = _currentQueue.value.toMutableList()
-            list.remove(song)
-            val idx = if (_currentSongIndex.value == -1) 0 else (_currentSongIndex.value + 1).coerceAtMost(list.size)
-            list.add(idx, song)
-            _currentQueue.value = list
-            controller.addMediaItem(idx.coerceAtMost(controller.mediaItemCount), song.toMediaItem())
-            viewModelScope.launch(Dispatchers.IO) { persistence.saveCurrentQueue(list.map { it.path }) }
+        val listBefore = _currentQueue.value
+        val currentId = currentSongId()
+        val existing = listBefore.indexOfFirst { it.id == song.id }
+        val list = listBefore.toMutableList()
+        if (existing != -1) list.removeAt(existing)
+        val currentLogicalIndex = _currentSongIndex.value
+        val idx = if (currentLogicalIndex == -1) 0 else (currentLogicalIndex + 1).coerceAtMost(list.size)
+        list.add(idx, song)
+        val newCurrent = logicalIndexAfterMutation(list, currentId, idx)
+        _currentQueue.value = list
+        _currentSongIndex.value = newCurrent
+
+        val controller = mediaController
+        if (controller == null) {
+            persistQueue(list)
+            return
         }
+        val sizeBefore = listBefore.size
+        val inPlace = existing == -1 &&
+            queueWindowStart == 0 &&
+            controller.mediaItemCount == sizeBefore &&
+            list.size <= QueueWindow.MAX_SIZE
+        if (inPlace) {
+            controller.addMediaItem(idx.coerceAtMost(controller.mediaItemCount), song.toMediaItem())
+        } else {
+            rebuildAfterQueueEdit(controller, list, newCurrent, currentId)
+        }
+        persistQueue(list)
     }
 
     fun appendToQueue(song: Song) {
-        val list = _currentQueue.value.toMutableList()
-        val existingIndex = list.indexOfFirst { it.id == song.id }
+        val listBefore = _currentQueue.value
+        val currentId = currentSongId()
+        val existingIndex = listBefore.indexOfFirst { it.id == song.id }
         
         if (existingIndex != -1) {
             // Move to end if already present
-            if (existingIndex == list.size - 1) return // Already at the end
+            if (existingIndex == listBefore.size - 1) return // Already at the end
             
-            val s = list.removeAt(existingIndex)
-            list.add(s)
+            val list = listBefore.toMutableList()
+            val moved = list.removeAt(existingIndex)
+            list.add(moved)
+            val newCurrent = logicalIndexAfterMutation(list, currentId, _currentSongIndex.value)
             _currentQueue.value = list
-            mediaController?.moveMediaItem(existingIndex, list.size - 1)
-            viewModelScope.launch(Dispatchers.IO) { persistence.saveCurrentQueue(list.map { it.path }) }
+            _currentSongIndex.value = newCurrent
+
+            val controller = mediaController
+            if (controller == null) {
+                persistQueue(list)
+                return
+            }
+            val inPlace = queueWindowStart == 0 &&
+                controller.mediaItemCount == listBefore.size &&
+                existingIndex < controller.mediaItemCount
+            if (inPlace) {
+                controller.moveMediaItem(existingIndex, list.size - 1)
+                viewModelScope.launch {
+                    delay(200)
+                    syncServiceStateWithLiveData()
+                }
+            } else {
+                rebuildAfterQueueEdit(controller, list, newCurrent, currentId)
+            }
+            persistQueue(list)
             return
         }
         
+        val list = listBefore.toMutableList()
         list.add(song)
+        val newCurrent = logicalIndexAfterMutation(list, currentId, _currentSongIndex.value)
         _currentQueue.value = list
-        mediaController?.addMediaItem(song.toMediaItem())
-        viewModelScope.launch(Dispatchers.IO) { persistence.saveCurrentQueue(list.map { it.path }) }
+        _currentSongIndex.value = newCurrent
+
+        val controller = mediaController
+        if (controller == null) {
+            persistQueue(list)
+            return
+        }
+        val inPlace = queueWindowStart == 0 &&
+            controller.mediaItemCount == listBefore.size &&
+            list.size <= QueueWindow.MAX_SIZE
+        if (inPlace) {
+            controller.addMediaItem(song.toMediaItem())
+        } else {
+            rebuildAfterQueueEdit(controller, list, newCurrent, currentId)
+        }
+        persistQueue(list)
     }
 
     fun moveTrackInQueue(from: Int, to: Int) {
@@ -1844,36 +2093,65 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     fun reorderQueueTracks(from: Int, to: Int) {
         if (from == to) return
-        
-        // Sync with media controller
-        mediaController?.let { controller ->
-            if (from < controller.mediaItemCount && to < controller.mediaItemCount) {
+        val list = _currentQueue.value
+        if (from !in list.indices || to !in list.indices) return
+        val currentId = currentSongId()
+        val newCurrent = logicalIndexAfterMutation(list, currentId, _currentSongIndex.value)
+        _currentSongIndex.value = newCurrent
+
+        val controller = mediaController
+        if (controller != null) {
+            // The controller mirrors the logical queue only when it holds the
+            // whole queue (no >1000 window). Otherwise rebuild the window.
+            val inPlace = queueWindowStart == 0 &&
+                controller.mediaItemCount == list.size &&
+                from < controller.mediaItemCount &&
+                to < controller.mediaItemCount
+            if (inPlace) {
                 controller.moveMediaItem(from, to)
-                
+
                 // Force a re-sync of current index and playing song from the service's truth
                 viewModelScope.launch {
                     delay(200)
                     syncServiceStateWithLiveData()
                 }
+            } else {
+                rebuildAfterQueueEdit(controller, list, newCurrent, currentId)
             }
         }
-        
-        viewModelScope.launch(Dispatchers.IO) {
-            persistence.saveCurrentQueue(_currentQueue.value.map { it.path })
-        }
+        persistQueue(list)
     }
 
     fun deleteTrackFromQueue(index: Int) {
-        mediaController?.let { controller ->
-            controller.removeMediaItem(index)
-            val list = _currentQueue.value.toMutableList()
-            if (index in list.indices) {
-                list.removeAt(index)
-                _currentQueue.value = list
-                viewModelScope.launch(Dispatchers.IO) { persistence.saveCurrentQueue(list.map { it.path }) }
-            }
-            _currentSongIndex.value = controller.currentMediaItemIndex
+        val listBefore = _currentQueue.value
+        if (index !in listBefore.indices) return
+        val currentId = currentSongId()
+        val list = listBefore.toMutableList()
+        list.removeAt(index)
+        val newCurrent = logicalIndexAfterMutation(list, currentId, index)
+        _currentQueue.value = list
+        _currentSongIndex.value = newCurrent
+        _currentPlayingSong.value = if (newCurrent in list.indices) list[newCurrent] else null
+
+        val controller = mediaController
+        if (controller == null) {
+            persistQueue(list)
+            return
         }
+        if (list.isEmpty()) {
+            clearControllerQueue(controller)
+            persistQueue(list)
+            return
+        }
+        val inPlace = queueWindowStart == 0 &&
+            controller.mediaItemCount == listBefore.size &&
+            index < controller.mediaItemCount
+        if (inPlace) {
+            controller.removeMediaItem(index)
+        } else {
+            rebuildAfterQueueEdit(controller, list, newCurrent, currentId)
+        }
+        persistQueue(list)
     }
 
     fun shuffleAllTracks(list: List<Song>) {
@@ -1957,8 +2235,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                     if (hasUserStartedPlayback) return@launch
                     withContext(Dispatchers.Main) {
                         if (!hasUserStartedPlayback) {
-                            playSong(restoredQueue, restoredIdx, false)
-                            controller.seekTo(restoredIdx, lastPos)
+                            val shouldPlay = playAfterRestore
+                            playAfterRestore = false
+                            restoreJob = null
+                            playSong(restoredQueue, restoredIdx, shouldPlay)
                             syncServiceStateWithLiveData()
                             applyRestoredPosition(restoredIdx, lastPos)
                         }
@@ -1976,13 +2256,15 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 if (hasUserStartedPlayback) return@launch
                 withContext(Dispatchers.Main) {
                     if (!hasUserStartedPlayback) {
+                        val shouldPlay = playAfterRestore
+                        playAfterRestore = false
+                        restoreJob = null
                         if (idx != -1) {
-                            playSong(originalTrackList, idx, false)
-                            controller.seekTo(idx, lastPos)
+                            playSong(originalTrackList, idx, shouldPlay)
                             syncServiceStateWithLiveData()
                             applyRestoredPosition(idx, lastPos)
                         } else {
-                            playSong(originalTrackList, 0, false)
+                            playSong(originalTrackList, 0, shouldPlay)
                         }
                     }
                 }
@@ -1990,7 +2272,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 if (hasUserStartedPlayback) return@launch
                 withContext(Dispatchers.Main) {
                     if (!hasUserStartedPlayback) {
-                        playSong(originalTrackList, 0, false)
+                        val shouldPlay = playAfterRestore
+                        playAfterRestore = false
+                        restoreJob = null
+                        playSong(originalTrackList, 0, shouldPlay)
                     }
                 }
             }
@@ -2013,6 +2298,27 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             syncServiceStateWithLiveData()
         }
     }
+
+    /**
+     * M14: launcher "Play" shortcut entry point. On a cold start the
+     * controller is not connected yet, so remember the request and run it when
+     * the connection (and any saved-queue restore) is ready.
+     */
+    fun togglePlayPauseWhenReady() {
+        val controller = mediaController
+        if (controller == null) {
+            pendingShortcutPlay = true
+            return
+        }
+        if (controller.mediaItemCount > 0 || controller.currentMediaItem != null) {
+            togglePlayPause()
+            return
+        }
+        // Connected but nothing loaded yet: start playback after restoration.
+        playAfterRestore = true
+        restoreLastPlayedTrack()
+    }
+
     fun pausePlayback() {
         mediaController?.pause()
         syncServiceStateWithLiveData()
@@ -2710,9 +3016,19 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        isCleared = true
+        controllerRetryJob?.cancel()
+        playMappingJob?.cancel()
+        restoreJob?.cancel()
+
         // 1. Release Media3 Controller
         controllerFuture?.let { future ->
             MediaController.releaseFuture(future)
+        }
+        controllerFuture = null
+        mediaController?.let { controller ->
+            runCatching { controller.removeListener(playerListener) }
+            runCatching { controller.release() }
         }
         mediaController = null
         
@@ -2740,5 +3056,23 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         // The equalizer and the FFT engine belong to PlaybackService now:
         // they must survive a closed screen, and they are released in
         // PlaybackService.onDestroy().
+    }
+}
+
+/**
+ * H7: bounded exponential backoff for reconnecting the MediaController after
+ * a failed connection or a disconnect. Pure Kotlin so a JVM test covers it.
+ */
+internal object ControllerRetryPolicy {
+    const val BASE_DELAY_MS = 500L
+    const val MAX_DELAY_MS = 8_000L
+    const val MAX_ATTEMPTS = 5
+
+    /** attempt is the number of failed connections so far (0-based). */
+    fun shouldRetry(attempt: Int): Boolean = attempt in 0 until MAX_ATTEMPTS
+
+    fun delayMs(attempt: Int): Long {
+        val safe = attempt.coerceIn(0, 4)
+        return (BASE_DELAY_MS shl safe).coerceAtMost(MAX_DELAY_MS)
     }
 }

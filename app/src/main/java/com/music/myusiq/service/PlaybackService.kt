@@ -16,7 +16,6 @@ import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
@@ -27,6 +26,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import android.os.Binder
+import android.os.Looper
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
@@ -109,6 +109,8 @@ class PlaybackService : MediaLibraryService() {
         /** Short messages about playback: a skipped track, the queue end. */
         private const val CHANNEL_PLAYBACK_STATUS = "playback_status"
         private const val STATUS_NOTIFICATION_ID = 1002
+        /** M27: rewrite the saved widget snapshot at most this often while only the position moves. */
+        private const val WIDGET_SNAPSHOT_RESAVE_MS = 15_000L
 
         /** Controller package Android Auto uses when it projects to the car. */
         private const val CAR_PROJECTION_CONTROLLER_PACKAGE = "com.google.android.projection.gearhead"
@@ -154,30 +156,34 @@ class PlaybackService : MediaLibraryService() {
 
     private val wearSync by lazy {
         WearSyncDelegate(applicationContext, serviceScope, object : WearSyncDelegate.Bridge {
-            override fun player(): Player = exoPlayer
+            override fun player(): Player = sessionPlayer()
             override fun playOrPause() {
-                if (exoPlayer.isPlaying || exoPlayer.playWhenReady) {
-                    exoPlayer.pause()
+                val player = sessionPlayer()
+                if (player.isPlaying || player.playWhenReady) {
+                    player.pause()
                 } else if (requestAudioFocus()) {
-                    exoPlayer.play()
+                    player.play()
                 }
             }
             override fun next() {
+                val player = sessionPlayer()
                 if (requestAudioFocus()) {
-                    exoPlayer.seekToNext()
-                    if (!exoPlayer.isPlaying) exoPlayer.play()
+                    player.seekToNext()
+                    if (!player.isPlaying) player.play()
                 }
             }
             override fun prev() {
+                val player = sessionPlayer()
                 if (requestAudioFocus()) {
-                    exoPlayer.seekToPrevious()
-                    if (!exoPlayer.isPlaying) exoPlayer.play()
+                    player.seekToPrevious()
+                    if (!player.isPlaying) player.play()
                 }
             }
             override fun playIndex(index: Int) {
-                if (index >= 0 && index < exoPlayer.mediaItemCount && requestAudioFocus()) {
-                    exoPlayer.seekToDefaultPosition(index)
-                    exoPlayer.play()
+                val player = sessionPlayer()
+                if (index >= 0 && index < player.mediaItemCount && requestAudioFocus()) {
+                    player.seekToDefaultPosition(index)
+                    player.play()
                 }
             }
             override fun setSleepTimer(minutes: Int) {
@@ -231,6 +237,11 @@ class PlaybackService : MediaLibraryService() {
     /** Set when the pre-stop fade has started; the next auto transition stops. */
     private var sleepStopAtNextTransition = false
     private var serviceSleepJob: Job? = null
+    private var mediaNotificationProvider: MediaCardNotificationProvider? = null
+    /** M27: widget snapshot save / Wear sync throttling. */
+    private var lastWidgetSnapshotSignature: String? = null
+    private var lastWidgetSnapshotSavedAt: Long = 0L
+    private var lastWearSyncAtMs: Long = 0L
     private var isFadingForSleep = false
     private var isFadingForStopAfterTrack = false
     // Set while the gapless-fallback tail pre-fade is running (see the
@@ -241,7 +252,7 @@ class PlaybackService : MediaLibraryService() {
     private var isFadingOutForGapless = false
 
     var currentRepeatState: RepeatState
-        get() = when (exoPlayer.repeatMode) {
+        get() = when (sessionPlayer().repeatMode) {
             Player.REPEAT_MODE_ONE -> RepeatState.ONE
             Player.REPEAT_MODE_ALL -> RepeatState.ALL
             else -> RepeatState.OFF
@@ -252,6 +263,7 @@ class PlaybackService : MediaLibraryService() {
                 RepeatState.ALL -> Player.REPEAT_MODE_ALL
                 else -> Player.REPEAT_MODE_OFF
             }
+            sessionPlayer().repeatMode = mode
             playerA.repeatMode = mode
             playerB.repeatMode = mode
             updateWidgets()
@@ -1841,7 +1853,9 @@ class PlaybackService : MediaLibraryService() {
         setupCast()
         // Our own provider, on our own channel: the media card needs DEFAULT
         // importance, which Media3's provider does not give.
-        setMediaNotificationProvider(MediaCardNotificationProvider(this))
+        mediaNotificationProvider = MediaCardNotificationProvider(this).also {
+            setMediaNotificationProvider(it)
+        }
         mediaSession = MediaLibrarySession.Builder(this, exoPlayer, callback)
             .setSessionActivity(pendingIntent)
             .build()
@@ -2475,7 +2489,8 @@ class PlaybackService : MediaLibraryService() {
             if (action != ACTION_WEAR_COMMAND) handleIntent(action) else updateWidgets()
             val player = sessionPlayer()
             if (!player.playWhenReady && !player.isPlaying &&
-                player.playbackState != Player.STATE_BUFFERING
+                player.playbackState != Player.STATE_BUFFERING &&
+                !hasActiveSleepTimer()
             ) {
                 stopSelf(startId)
             }
@@ -2487,28 +2502,24 @@ class PlaybackService : MediaLibraryService() {
         val playbackActions = action == "TOGGLE_PLAY_PAUSE" || action == "NEXT" || action == "PREV"
         if (playbackActions) {
             val player = sessionPlayer()
-            if (player.playWhenReady || player.isPlaying || player.playbackState == Player.STATE_BUFFERING) {
-                val currentItem = try { player.currentMediaItem } catch (_: Exception) { null }
-                val notification = NotificationCompat.Builder(this, MediaCardNotificationProvider.CHANNEL_ID)
-                    .setSmallIcon(R.drawable.ic_music_note_2)
-                    .setContentTitle(currentItem?.mediaMetadata?.title?.toString() ?: getString(R.string.app_name))
-                    .setContentText(currentItem?.mediaMetadata?.artist?.toString() ?: "")
-                    .setPriority(NotificationCompat.PRIORITY_LOW)
-                    .setSilent(true)
-                    .build()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                } else {
-                    startForeground(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID, notification)
-                }
-            } else {
+            if (!player.playWhenReady && !player.isPlaying &&
+                player.playbackState != Player.STATE_BUFFERING &&
+                !hasActiveSleepTimer()
+            ) {
                 // A pause or next command on an empty queue must not leave a
-                // silent foreground service behind.
+                // silent foreground service behind. When playing, Media3's
+                // notification provider promotes the rich media card on its
+                // own; building a bare NotificationCompat with the media id
+                // would overwrite the rich card's controls and artwork (M1).
                 stopSelf(startId)
             }
         }
         return super.onStartCommand(intent, flags, startId)
     }
+
+    /** H8: a running sleep timer keeps the idle service alive. */
+    private fun hasActiveSleepTimer(): Boolean =
+        serviceSleepJob?.isActive == true || SleepTimerState.secondsLeft.value != null
 
     override fun onBind(intent: Intent?): IBinder? {
         return super.onBind(intent)
@@ -2544,12 +2555,30 @@ class PlaybackService : MediaLibraryService() {
         }
         
         val shuffleOn = sessionPlayer.shuffleModeEnabled
+        val now = android.os.SystemClock.elapsedRealtime()
+        val signature = buildString {
+            append(song?.id).append('|').append(song?.title).append('|').append(song?.artist)
+            append('|').append(song?.path).append('|').append(song?.albumId)
+            append('|').append(isPlaying).append('|').append(shuffleOn)
+        }
+        val stateChanged = signature != lastWidgetSnapshotSignature
         // Kept so a theme switch can repaint the widgets without a playback
-        // update, even when this service is not running any more.
-        WidgetSnapshotStore.save(applicationContext, song, isPlaying, position, shuffleOn)
+        // update, even when this service is not running any more. The seekbar
+        // updates once a second, but the persisted snapshot only needs to be
+        // rewritten when the track/state changes or every 15 s (M27).
+        if (stateChanged || now - lastWidgetSnapshotSavedAt >= WIDGET_SNAPSHOT_RESAVE_MS) {
+            WidgetSnapshotStore.save(applicationContext, song, isPlaying, position, shuffleOn)
+            lastWidgetSnapshotSignature = signature
+            lastWidgetSnapshotSavedAt = now
+        }
         MyusiqWidgetProvider.updateAllWidgets(applicationContext, song, isPlaying, position, shuffleOn)
         MyusiqSolidWidgetProvider.updateAllWidgets(applicationContext, song, isPlaying, position, shuffleOn)
-        syncStateToWearables()
+        // Wear sync already throttles by state signature; skip the call (and
+        // its Main-thread player read) on unchanged ticks as well (M27).
+        if (stateChanged || now - lastWearSyncAtMs >= WearSyncPolicy.POSITION_RESYNC_MS) {
+            lastWearSyncAtMs = now
+            syncStateToWearables()
+        }
     }
 
     private fun refreshAudioSettings() {
@@ -3083,16 +3112,22 @@ class PlaybackService : MediaLibraryService() {
         endOfQueueJob?.cancel()
         if (activeInstance?.get() === this) activeInstance = null
         // Snapshot on the main thread first, then write on IO. The old code
-        // dispatched to Main inside runBlocking, which deadlocked until the
-        // timeout and lost the last playback state.
+        // dispatched to Main inside a blocking bridge, which deadlocked until
+        // the timeout and lost the last playback state.
         val snapshot = runCatching { capturePlaybackSnapshot() }.getOrNull()
-        try {
-            if (snapshot != null) {
-                kotlinx.coroutines.runBlocking { withTimeoutOrNull(2_000) { persistPlaybackSnapshot(snapshot) } }
+        if (snapshot != null) {
+            // M21: write off the main thread; onDestroy must not block for up
+            // to 2 seconds waiting on storage.
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    withTimeoutOrNull(2_000) { persistPlaybackSnapshot(snapshot) }
+                } catch (e: Exception) {
+                    Log.w("PlaybackService", "Could not save the position on destroy", e)
+                }
             }
-        } catch (e: Exception) {
-            Log.w("PlaybackService", "Could not save the position on destroy", e)
         }
+        mediaNotificationProvider?.release()
+        mediaNotificationProvider = null
         cancelCarExitFocusRetry()
         abandonAudioFocus()
         positionSaveJob?.cancel()
@@ -3123,7 +3158,13 @@ class PlaybackService : MediaLibraryService() {
         controller.packageName == packageName || controller.isTrusted
 
     fun handleWearCommand(path: String, payload: ByteArray? = null) {
-        wearSync.handleCommand(path, payload)
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            // H8: onStartCommand runs on Main; apply the command before the
+            // idle check so a cold Wear action is not dropped by stopSelf.
+            wearSync.handleCommandImmediate(path, payload)
+        } else {
+            wearSync.handleCommand(path, payload)
+        }
     }
 
     fun syncStateToWearables() {
@@ -3192,15 +3233,25 @@ class PlaybackService : MediaLibraryService() {
                 currentRepeatState = next
             }
             "SHUFFLE" -> {
-                val enabled = !exoPlayer.shuffleModeEnabled
+                val player = sessionPlayer()
+                val enabled = !player.shuffleModeEnabled
+                player.shuffleModeEnabled = enabled
                 playerA.shuffleModeEnabled = enabled
                 playerB.shuffleModeEnabled = enabled
             }
             "STOP" -> {
-                // A stop is a stop: no sleep timer and no fade may survive it.
+                // A stop is a stop: no sleep timer, fade, focus hold or
+                // foreground notification may survive it. Act on the session
+                // player so a Cast session stops too.
                 sleepTimer.cancel()
                 cancelSleepFade()
-                exoPlayer.pause()
+                serviceSleepJob?.cancel()
+                serviceSleepJob = null
+                SleepTimerState.set(null)
+                pausedForFocusLoss = false
+                sessionPlayer().pause()
+                abandonAudioFocus()
+                stopForeground(STOP_FOREGROUND_REMOVE)
             }
         }
         updateWidgets()

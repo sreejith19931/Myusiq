@@ -28,8 +28,14 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
+        WidgetRendering.invalidateWidgetIds()
         refreshAllWidgets(context)
         startServiceSafely(context, InternalIntentGuard.serviceIntent(context, "UPDATE_WIDGET"))
+    }
+
+    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
+        super.onDeleted(context, appWidgetIds)
+        appWidgetIds.forEach { WidgetRendering.forgetWidget(it) }
     }
 
     override fun onAppWidgetOptionsChanged(context: Context?, appWidgetManager: AppWidgetManager?, appWidgetId: Int, newOptions: Bundle?) {
@@ -60,6 +66,8 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
             currentPos: Long = 0,
             shuffleOn: Boolean = false,
         ) {
+            // M13: every update invalidates artwork loads started by older ones.
+            val snapshotToken = WidgetRendering.nextSnapshotToken(appWidgetId)
             val palette = WidgetRendering.paletteFor(context)
             val standardViews = RemoteViews(
                 context.packageName,
@@ -91,7 +99,13 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
                 updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, palette, shuffleOn)
                 updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, palette, shuffleOn)
                 appWidgetManager.updateAppWidget(appWidgetId, views)
-                loadAlbumArt(context, appWidgetManager, appWidgetId, standardViews, expandedViews, song, isPlaying, currentPos, shuffleOn, palette)
+                val cachedArt = WidgetRendering.cachedArt(appWidgetId, song)
+                if (cachedArt != null) {
+                    // M27: unchanged track — reuse the bitmap without Glide.
+                    paintArt(context, appWidgetManager, appWidgetId, standardViews, expandedViews, song, isPlaying, currentPos, shuffleOn, palette, cachedArt.bitmap)
+                } else {
+                    loadAlbumArt(context, appWidgetManager, appWidgetId, snapshotToken, standardViews, expandedViews, song, isPlaying, currentPos, shuffleOn, palette)
+                }
             } else {
                 updateViewsEmpty(context, standardViews, palette, shuffleOn)
                 updateViewsEmpty(context, expandedViews, palette, shuffleOn)
@@ -152,7 +166,8 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
             shuffleOn: Boolean = false,
         ) {
             views.setTextViewText(R.id.widgetTitle, song.title)
-            views.setTextViewText(R.id.widgetArtist, song.artist)
+            // M26: the Solid widget shows the same sleep-timer badge as glass.
+            views.setTextViewText(R.id.widgetArtist, WidgetRendering.artistLineWithSleep(context, song.artist))
             views.setImageViewResource(R.id.widgetBtnPlayPause, if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
             views.setProgressBar(R.id.widgetProgressBar, song.duration.coerceAtLeast(1), currentPos.toInt(), false)
             WidgetRendering.applyTheme(views, palette, isGlass = false, shuffleOn = shuffleOn)
@@ -177,6 +192,7 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
             context: Context,
             appWidgetManager: AppWidgetManager,
             appWidgetId: Int,
+            snapshotToken: Long,
             standardViews: RemoteViews,
             expandedViews: RemoteViews,
             song: Song,
@@ -185,34 +201,53 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
             shuffleOn: Boolean,
             palette: WidgetPalette,
         ) {
-            WidgetRendering.loadAlbumArt(context, song) { bitmap ->
-                if (bitmap != null) {
-                    standardViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
-                    expandedViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
-                } else {
-                    standardViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
-                    expandedViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
-                    standardViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
-                    expandedViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
-                }
-                updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, palette, shuffleOn)
-                updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, palette, shuffleOn)
-
-                val combinedViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    RemoteViews(
-                        mapOf(
-                            SizeF(100f, 60f) to standardViews,
-                            SizeF(250f, 80f) to expandedViews,
-                            SizeF(250f, 200f) to expandedViews,
-                        ),
-                    )
-                } else {
-                    val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
-                    val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
-                    if (minHeight >= 80) expandedViews else standardViews
-                }
-                appWidgetManager.updateAppWidget(appWidgetId, combinedViews)
+            WidgetRendering.loadAlbumArt(context, song, appWidgetId, snapshotToken) { bitmap ->
+                // M13: drop callbacks from an update that has been superseded.
+                if (!WidgetRendering.isCurrentSnapshot(appWidgetId, snapshotToken)) return@loadAlbumArt
+                WidgetRendering.rememberArt(appWidgetId, song, bitmap)
+                paintArt(context, appWidgetManager, appWidgetId, standardViews, expandedViews, song, isPlaying, currentPos, shuffleOn, palette, bitmap)
             }
+        }
+
+        private fun paintArt(
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetId: Int,
+            standardViews: RemoteViews,
+            expandedViews: RemoteViews,
+            song: Song,
+            isPlaying: Boolean,
+            currentPos: Long,
+            shuffleOn: Boolean,
+            palette: WidgetPalette,
+            bitmap: android.graphics.Bitmap?,
+        ) {
+            if (bitmap != null) {
+                standardViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
+                expandedViews.setImageViewBitmap(R.id.widgetAlbumArt, bitmap)
+            } else {
+                standardViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
+                expandedViews.setImageViewResource(R.id.widgetAlbumArt, R.drawable.ic_music_note_2)
+                standardViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
+                expandedViews.setInt(R.id.widgetAlbumArt, "setColorFilter", palette.onSurfaceVariant)
+            }
+            updateViewsWithSong(context, standardViews, song, isPlaying, currentPos, palette, shuffleOn)
+            updateViewsWithSong(context, expandedViews, song, isPlaying, currentPos, palette, shuffleOn)
+
+            val combinedViews = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                RemoteViews(
+                    mapOf(
+                        SizeF(100f, 60f) to standardViews,
+                        SizeF(250f, 80f) to expandedViews,
+                        SizeF(250f, 200f) to expandedViews,
+                    ),
+                )
+            } else {
+                val options = appWidgetManager.getAppWidgetOptions(appWidgetId)
+                val minHeight = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                if (minHeight >= 80) expandedViews else standardViews
+            }
+            appWidgetManager.updateAppWidget(appWidgetId, combinedViews)
         }
 
         fun updateAllWidgets(
@@ -222,14 +257,15 @@ open class MyusiqSolidWidgetProvider : AppWidgetProvider() {
             currentPos: Long = 0,
             shuffleOn: Boolean = false,
         ) {
-            WidgetRendering.saveState(context, song, isPlaying, currentPos, shuffleOn)
-            val appWidgetManager = AppWidgetManager.getInstance(context)
-            for (info in appWidgetManager.getInstalledProviders()) {
-                if (info.provider.packageName != context.packageName) continue
-                if (!info.provider.className.startsWith("com.music.myusiq.service.MyusiqSolid")) continue
-                for (id in appWidgetManager.getAppWidgetIds(info.provider)) {
-                    updateAppWidget(context, appWidgetManager, id, song, isPlaying, currentPos, shuffleOn)
-                }
+            // M27: use cached widget ids; do nothing when no solid widget exists.
+            val app = context.applicationContext
+            val ids = WidgetRendering.cachedWidgetIds(app, MyusiqSolidWidgetProvider::class.java) +
+                WidgetRendering.cachedWidgetIds(app, MyusiqSolidWidgetProvider2x2::class.java)
+            if (ids.isEmpty()) return
+            WidgetRendering.saveState(app, song, isPlaying, currentPos, shuffleOn)
+            val appWidgetManager = AppWidgetManager.getInstance(app)
+            for (id in ids) {
+                updateAppWidget(app, appWidgetManager, id, song, isPlaying, currentPos, shuffleOn)
             }
         }
 

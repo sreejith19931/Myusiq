@@ -19,6 +19,7 @@ class FileMoverTest {
         private val renameWorks: Boolean = true,
         private val copyWorks: Boolean = true,
         private val copyTruncates: Boolean = false,
+        private val undeletable: Set<String> = emptySet(),
     ) : FileMover.Ops {
         override fun exists(path: String) = files.containsKey(path)
         override fun size(path: String) = files[path]?.size?.toLong() ?: 0L
@@ -37,7 +38,8 @@ class FileMoverTest {
             return true
         }
 
-        override fun delete(path: String): Boolean = files.remove(path) != null
+        override fun delete(path: String): Boolean =
+            if (path in undeletable) false else files.remove(path) != null
     }
 
     private val bytes = byteArrayOf(1, 2, 3, 4, 5)
@@ -127,6 +129,23 @@ class FileMoverTest {
         val undone = FileMover.undo(move, ops)
 
         assertTrue(undone.ok)
+        assertTrue(ops.exists("/a/song.mp3"))
+        assertFalse(ops.exists("/b/song.mp3"))
+    }
+
+    @Test
+    fun `a copy whose source cannot be deleted is a failed move with no duplicate target`() {
+        val ops = FakeOps(
+            mutableMapOf("/a/song.mp3" to bytes),
+            renameWorks = false,
+            undeletable = setOf("/a/song.mp3"),
+        )
+
+        val move = FileMover.move("/a/song.mp3", "/b/song.mp3", ops)
+
+        assertFalse(move.ok)
+        assertEquals(MoveFailure.SOURCE_DELETE_FAILED, move.failure)
+        assertEquals("/a/song.mp3", move.from)
         assertTrue(ops.exists("/a/song.mp3"))
         assertFalse(ops.exists("/b/song.mp3"))
     }

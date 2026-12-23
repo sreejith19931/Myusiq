@@ -26,11 +26,15 @@ class RichTagsTest {
 
     @Test
     fun `multi values split, join and remove the primary`() {
-        assertEquals(listOf("Rock", "Pop", "Jazz"), TagValues.splitMulti("Rock; Pop | Jazz"))
+        assertEquals(listOf("Rock", "Pop | Jazz"), TagValues.splitMulti("Rock; Pop | Jazz"))
         assertEquals(listOf("Rock"), TagValues.splitMulti("Rock; ROCK"))
         assertEquals("Rock; Pop", TagValues.joinMulti(listOf(" Rock ", "Pop", "rock", "")))
         assertEquals("Guest; Other", TagValues.extras(listOf("Main", "Guest", "main", "Other"), "Main"))
         assertEquals(listOf("Main", "Guest", "Other"), TagValues.allValues("Main", "Guest; Main; Other"))
+        // A literal ";" or "|" inside one name survives a join + split round trip.
+        val literal = listOf("AC/DC; Live", "Rock | Roll", "Back\\Slash")
+        assertEquals(literal, TagValues.splitMulti(TagValues.joinMulti(literal)))
+        assertEquals(listOf("A; B", "C"), TagValues.splitMulti(TagValues.joinMulti(listOf("A; B", "C"))))
     }
 
     @Test

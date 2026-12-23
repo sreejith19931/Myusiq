@@ -2,6 +2,7 @@ package com.music.myusiq.domain.usecase
 
 import com.music.myusiq.domain.models.SuggestedMetadataItem
 import com.music.myusiq.utils.ArtworkUtils
+import com.music.myusiq.utils.CloudMetadataResolver
 import com.music.myusiq.utils.GenreNormalizer
 import com.music.myusiq.utils.YearParser
 
@@ -83,12 +84,29 @@ object MetadataMatchMerger {
     private fun normalize(value: String): String =
         value.lowercase().replace(NON_WORD, " ").trim()
 
-    private fun sameSong(a: SuggestedMetadataItem, b: SuggestedMetadataItem): Boolean {
+    internal fun sameSong(a: SuggestedMetadataItem, b: SuggestedMetadataItem): Boolean {
         val titleA = normalize(a.suggestedTitle)
         val titleB = normalize(b.suggestedTitle)
         if (titleA.isBlank() || titleB.isBlank()) return false
+        // Never merge fields/art between different recording versions:
+        // "Alaakaa Loova Unplugged" and "Alaakaa Loova" are not the same song.
+        if (CloudMetadataResolver.versionQualifiers(a.suggestedTitle) !=
+            CloudMetadataResolver.versionQualifiers(b.suggestedTitle)
+        ) return false
         val titleOk = titleA == titleB || titleA.contains(titleB) || titleB.contains(titleA)
         if (!titleOk) return false
+
+        // Different albums mean different releases, so artwork must not be
+        // borrowed from another album's candidate.
+        if (usableAlbum(a.suggestedAlbum) && usableAlbum(b.suggestedAlbum)) {
+            if (CloudMetadataResolver.versionQualifiers(a.suggestedAlbum) !=
+                CloudMetadataResolver.versionQualifiers(b.suggestedAlbum)
+            ) return false
+            if (CloudMetadataResolver.calculateTokenSimilarity(a.suggestedAlbum, b.suggestedAlbum) < 0.35) {
+                return false
+            }
+        }
+
         val artistA = normalize(a.suggestedArtist)
         val artistB = normalize(b.suggestedArtist)
         val artistAOk = artistA.isNotBlank() && !artistA.contains("unknown")

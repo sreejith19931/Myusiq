@@ -110,6 +110,14 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
                         lastShownPosition = pos
                         waveformView?.setPlaybackPosition(pos, durationMs)
                         updatePositionLabel(pos)
+                        // Keep the active position on screen while playing.
+                        val span = zoomToMs - zoomFromMs
+                        if (span < durationMs - 0.5f && (pos < zoomFromMs || pos > zoomToMs)) {
+                            val window = TrimmerMath.ensureVisible(zoomFromMs, span, pos.toFloat(), durationMs)
+                            zoomFromMs = window.fromMs
+                            zoomToMs = window.toMs
+                            waveformView?.setZoomRange(zoomFromMs, zoomToMs, durationMs)
+                        }
                     }
                     if (pos >= currentEndMs) {
                         if (loopPreview) {
@@ -188,6 +196,8 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
         btnZoomReset = view.findViewById(R.id.btnZoomReset)
         waveformView = view.findViewById(R.id.trimmerWaveformView)
         seekBarTrim = view.findViewById(R.id.seekBarTrim)
+        // The seek bar now lives inside the waveform view (drag the playhead).
+        seekBarTrim?.visibility = View.GONE
         switchFadeIn = view.findViewById(R.id.switchFadeIn)
         switchFadeOut = view.findViewById(R.id.switchFadeOut)
         switchLoop = view.findViewById(R.id.switchLoopPreview)
@@ -315,6 +325,12 @@ class AudioTrimmerFragment : Fragment(R.layout.fragment_audio_trimmer) {
         waveformView?.onRangeEditEndedListener = { updateUndoButton() }
         waveformView?.onSeekListener = { seekTime ->
             pausePreview()
+            localPlayer?.seekTo(seekTime.toLong())
+            waveformView?.setPlaybackPosition(seekTime.toLong(), durationMs)
+            lastShownPosition = seekTime.toLong()
+            updatePositionLabel(seekTime.toLong())
+        }
+        waveformView?.onPlayheadDragListener = { seekTime ->
             localPlayer?.seekTo(seekTime.toLong())
             waveformView?.setPlaybackPosition(seekTime.toLong(), durationMs)
             lastShownPosition = seekTime.toLong()

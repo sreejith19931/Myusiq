@@ -1136,4 +1136,5 @@
     <string name="trim_time_dialog_end_title">अंत समय</string>
     <string name="trim_time_dialog_hint">mm:ss.mmm या सेकंड</string>
     <string name="trim_time_invalid">01:23.500 जैसा समय या 83.5 जैसे सेकंड दर्ज करें। प्रारंभ और अंत के बीच कम से कम 0.2 सेकंड रखें।</string>
+    <string name="eq_preset_custom">कस्टम</string>
 </resources>

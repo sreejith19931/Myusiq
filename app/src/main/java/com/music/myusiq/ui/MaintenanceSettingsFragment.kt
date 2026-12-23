@@ -64,6 +64,12 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     /** The password typed for the export, kept until the picker returns. */
     private var pendingExportPassword: String? = null
 
+    /** True once the user confirmed the export dialog; survives rotation/death. */
+    private var pendingExportAuthorized: Boolean = false
+
+    /** True when the pending export must be encrypted, so a lost password aborts it. */
+    private var pendingExportPasswordSet: Boolean = false
+
     /** What the user ticked for the next export. All sections by default. */
     private var pendingExportSections: BackupSections = BackupSections.ALL
 
@@ -75,8 +81,8 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     /** The copy the user picked in the Recovered data dialog. */
     private var pendingRecoveryCopy: File? = null
 
-    /** Password, interval and retention waiting for the folder picker (F2). */
-    private var pendingScheduledConfig: Triple<String, Int, Int>? = null
+    /** Password (null keeps the saved one), interval and retention waiting for the folder picker (F2). */
+    private var pendingScheduledConfig: Triple<String?, Int, Int>? = null
 
     /** Auto-hides the short backup progress/success panel. */
     private val backupPanelHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -118,9 +124,10 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
         val ctx = requireContext()
         val appContext = ctx.applicationContext
         val currentTree = ScheduledBackupScheduler.treeUri(appContext)
+        val hasSavedPassword = ScheduledBackupScheduler.password(appContext) != null
+        // Never prefill the saved password: a blank field keeps it as it is.
         val passwordField = passwordInput().apply {
             hint = getString(R.string.feature_scheduled_backup_password)
-            setText(ScheduledBackupScheduler.password(appContext).orEmpty())
         }
         val intervalField = EditText(ctx).apply {
             hint = getString(R.string.feature_scheduled_backup_interval)
@@ -152,7 +159,8 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                     appContext,
                     enabled = false,
                     treeUri = currentTree,
-                    backupPassword = ScheduledBackupScheduler.password(appContext),
+                    // Null keeps the saved (encrypted) password untouched.
+                    backupPassword = null,
                     intervalDays = ScheduledBackupScheduler.intervalDays(appContext),
                     keepCount = ScheduledBackupScheduler.retention(appContext),
                 )
@@ -162,7 +170,9 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 val pwd = passwordField.text?.toString().orEmpty()
                 val days = intervalField.text?.toString()?.trim()?.toIntOrNull()
                 val keep = retentionField.text?.toString()?.trim()?.toIntOrNull()
-                if (pwd.isEmpty()) {
+                // A blank field keeps an existing saved password; only a first
+                // setup needs one typed.
+                if (pwd.isEmpty() && !hasSavedPassword) {
                     Toast.makeText(ctx, R.string.feature_scheduled_backup_missing_password, Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
@@ -173,12 +183,13 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                     Toast.makeText(ctx, R.string.feature_scheduled_backup_invalid, Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
+                val newPassword = pwd.takeIf { it.isNotEmpty() }
                 if (currentTree != null) {
-                    ScheduledBackupScheduler.saveConfig(appContext, true, currentTree, pwd, days, keep)
+                    ScheduledBackupScheduler.saveConfig(appContext, true, currentTree, newPassword, days, keep)
                     Toast.makeText(ctx, R.string.feature_scheduled_backup_saved, Toast.LENGTH_SHORT).show()
                     updateScheduledSummary()
                 } else {
-                    pendingScheduledConfig = Triple(pwd, days, keep)
+                    pendingScheduledConfig = Triple(newPassword, days, keep)
                     try {
                         scheduledFolderLauncher.launch(null)
                     } catch (_: Exception) {
@@ -245,9 +256,28 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
 
     private val createBackupLauncher =
         registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+            val authorized = pendingExportAuthorized
+            val passwordSet = pendingExportPasswordSet
             val password = pendingExportPassword
+            pendingExportAuthorized = false
+            pendingExportPasswordSet = false
             pendingExportPassword = null
-            if (uri != null) startExport(uri, password)
+            if (uri == null) {
+                pendingExportSections = BackupSections.ALL
+                return@registerForActivityResult
+            }
+            if (!authorized || (passwordSet && password == null)) {
+                // The confirm state was lost (for example after process death):
+                // never fall through to an unencrypted export. Remove the empty
+                // document the picker created and report the failure.
+                runCatching { BackupManager.deleteDocument(requireContext().applicationContext, uri) }
+                pendingExportSections = BackupSections.ALL
+                showBackupPanel(R.string.backup_failed, percent = null)
+                hideBackupPanelLater()
+                Toast.makeText(requireContext(), R.string.backup_failed, Toast.LENGTH_LONG).show()
+                return@registerForActivityResult
+            }
+            startExport(uri, password)
         }
 
     /**
@@ -301,7 +331,9 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                     positiveRes = R.string.backup_password_export,
                     optionalLine = true,
                 ) { password ->
-                    pendingExportPassword = password
+                    pendingExportPassword = password.takeIf { it.isNotEmpty() }
+                    pendingExportPasswordSet = pendingExportPassword != null
+                    pendingExportAuthorized = true
                     createBackupLauncher.launch("myusiq_backup.json")
                 }
             }
@@ -351,6 +383,17 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 return@launch
             }
             if (preview.passwordRequired) {
+                if (password != null) {
+                    // A password was already tried and did not open the file
+                    // (including legacy encrypted backups): say so rather than
+                    // asking the same question again.
+                    Toast.makeText(
+                        requireContext(),
+                        R.string.restore_wrong_password,
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    return@launch
+                }
                 showPasswordDialog(
                     titleRes = R.string.backup_password_restore_title,
                     messageRes = R.string.backup_password_restore_message,
@@ -379,7 +422,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
                 requireActivity().lifecycleScope.launch {
                     val preview = BackupManager.inspectBackup(appContext, uri, password)
                     if (!isAdded) return@launch
-                    if (preview == null) {
+                    if (preview == null || preview.passwordRequired) {
                         Toast.makeText(
                             requireContext(),
                             getString(R.string.restore_wrong_password),
@@ -804,6 +847,7 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         handledJobId = savedInstanceState?.getLong("handled_job_id", 0L) ?: 0L
+        restorePendingState(savedInstanceState)
 
         val header = view.findViewById<View>(R.id.maintenanceHeader)
         header.findViewById<TextView>(R.id.tvHeaderTitle).text = getString(R.string.backup_and_maintenance)
@@ -910,6 +954,58 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong("handled_job_id", handledJobId)
+        outState.putBoolean(KEY_EXPORT_AUTHORIZED, pendingExportAuthorized)
+        outState.putBoolean(KEY_EXPORT_PASSWORD_SET, pendingExportPasswordSet)
+        pendingExportPassword?.let { outState.putString(KEY_EXPORT_PASSWORD, it) }
+        outState.putString(KEY_EXPORT_SECTIONS, pendingExportSections.encode())
+        pendingRestoreUri?.let { outState.putString(KEY_RESTORE_URI, it.toString()) }
+        pendingRestoreMode?.let { outState.putString(KEY_RESTORE_MODE, it.name) }
+        pendingRestorePassword?.let { outState.putString(KEY_RESTORE_PASSWORD, it) }
+        pendingRecoveryCopy?.let { outState.putString(KEY_RECOVERY_COPY, it.absolutePath) }
+        pendingScheduledConfig?.let { (pwd, days, keep) ->
+            outState.putStringArray(KEY_SCHEDULED_CONFIG, arrayOf(pwd.orEmpty(), days.toString(), keep.toString()))
+            outState.putBoolean(KEY_SCHEDULED_HAS_PASSWORD, pwd != null)
+        }
+    }
+
+    /**
+     * Puts the pending export, restore and recovery choices back after a
+     * rotation or process death, so the picker result lands on the same plan.
+     */
+    private fun restorePendingState(state: Bundle?) {
+        if (state == null) return
+        pendingExportAuthorized = state.getBoolean(KEY_EXPORT_AUTHORIZED, false)
+        pendingExportPasswordSet = state.getBoolean(KEY_EXPORT_PASSWORD_SET, false)
+        pendingExportPassword = state.getString(KEY_EXPORT_PASSWORD)
+        state.getString(KEY_EXPORT_SECTIONS)?.let { pendingExportSections = BackupSections.decode(it) }
+        pendingRestoreUri = state.getString(KEY_RESTORE_URI)?.let(Uri::parse)
+        pendingRestoreMode = state.getString(KEY_RESTORE_MODE)?.let { name ->
+            runCatching { BackupManager.RestoreMode.valueOf(name) }.getOrNull()
+        }
+        pendingRestorePassword = state.getString(KEY_RESTORE_PASSWORD)
+        pendingRecoveryCopy = state.getString(KEY_RECOVERY_COPY)?.let(::File)
+        val scheduled = state.getStringArray(KEY_SCHEDULED_CONFIG)
+        if (scheduled != null && scheduled.size == 3) {
+            val days = scheduled[1].toIntOrNull()
+            val keep = scheduled[2].toIntOrNull()
+            if (days != null && keep != null) {
+                val pwd = scheduled[0].takeIf { it.isNotEmpty() && state.getBoolean(KEY_SCHEDULED_HAS_PASSWORD, true) }
+                pendingScheduledConfig = Triple(pwd, days, keep)
+            }
+        }
+    }
+
+    private companion object {
+        const val KEY_EXPORT_AUTHORIZED = "pending_export_authorized"
+        const val KEY_EXPORT_PASSWORD_SET = "pending_export_password_set"
+        const val KEY_EXPORT_PASSWORD = "pending_export_password"
+        const val KEY_EXPORT_SECTIONS = "pending_export_sections"
+        const val KEY_RESTORE_URI = "pending_restore_uri"
+        const val KEY_RESTORE_MODE = "pending_restore_mode"
+        const val KEY_RESTORE_PASSWORD = "pending_restore_password"
+        const val KEY_RECOVERY_COPY = "pending_recovery_copy"
+        const val KEY_SCHEDULED_CONFIG = "pending_scheduled_config"
+        const val KEY_SCHEDULED_HAS_PASSWORD = "pending_scheduled_has_password"
     }
     override fun onDestroyView() {
         // A dialog left on a dead window keeps the old fragment from being

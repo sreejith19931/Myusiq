@@ -42,7 +42,12 @@ class ScheduledBackupWorker(
 
             val document = folder.createFile("application/octet-stream", newName)
                 ?: return fail(context, context.getString(R.string.i18n_scheduled_create_failed))
-            val written = BackupManager.exportToUri(context, document.uri, password = password)
+            val written = BackupManager.exportToUri(
+                context,
+                document.uri,
+                password = password,
+                updateManualTimestamp = false,
+            )
             if (written !is BackupManager.ExportResult.Success) {
                 runCatching { document.delete() }
                 val reason = (written as? BackupManager.ExportResult.Failed)?.message ?: context.getString(R.string.i18n_scheduled_export_failed)

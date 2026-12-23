@@ -218,12 +218,13 @@ class JanitorScanUseCase(
                                 } catch (_: Exception) {}
 
                                 val bestMatch: SuggestedMetadataItem? = MetadataMatchMerger.pickBest(suggestions)
-                                val isHighConfidence = bestMatch != null && bestMatch.confidenceScore >= 0.85f
+                                // Auto-fix is only allowed when the match is complete,
+                                // high-confidence, the recording length matches and the
+                                // title names the same version (Unplugged vs original).
+                                val autoFixEligible = bestMatch != null && MatchSearchUseCase.canAutoFix(song, bestMatch)
                                 matchDismissed = bestMatch != null && dismissed.contains(dismissKey(song.id.toString(), bestMatch))
 
                                 if (bestMatch != null && !matchDismissed) {
-                                    val isComplete = bestMatch.suggestedTitle.isNotBlank() && bestMatch.suggestedArtist.isNotBlank() && bestMatch.suggestedAlbum.isNotBlank()
-
                                     val artworkUri: Uri? = if (!bestMatch.suggestedArtUri.isNullOrBlank()) {
                                         if (bestMatch.suggestedArtUri.startsWith("http://") || bestMatch.suggestedArtUri.startsWith("https://")) {
                                             val cached = downloadedArtMap[bestMatch.suggestedArtUri]
@@ -283,7 +284,7 @@ class JanitorScanUseCase(
                                         matchConfidence = (bestMatch.confidenceScore * 100).toInt()
                                     )
 
-                                    val itemType = if (isComplete && isHighConfidence) JanitorItemType.AUTO_FIX else JanitorItemType.SUGGESTION
+                                    val itemType = if (autoFixEligible) JanitorItemType.AUTO_FIX else JanitorItemType.SUGGESTION
 
                                     val item = JanitorUpdateItem(
                                         songId = song.id.toString(),
@@ -298,7 +299,7 @@ class JanitorScanUseCase(
                                             "genre" to pendingEdit.genre
                                         ),
                                         proposedEdit = pendingEdit,
-                                        isSelected = isHighConfidence && fixPlan.hasChanges,
+                                        isSelected = autoFixEligible && fixPlan.hasChanges,
                                         suggestedMatches = suggestions,
                                         fixPlan = fixPlan,
                                         genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE,
@@ -363,11 +364,9 @@ class JanitorScanUseCase(
             if (item.proposedEdit.artworkUri == null) {
                 val sharedArt = albumArtworkMap[originalKey] ?: matchedAlbumArt[matchedKey]
                 if (sharedArt != null) {
-                    item.proposedEdit = item.proposedEdit.copy(
-                        artworkUri = sharedArt,
-                        matchConfidence = maxOf(item.proposedEdit.matchConfidence, 80)
-                    )
-                    item.isSelected = true
+                    item.proposedEdit = item.proposedEdit.copy(artworkUri = sharedArt)
+                    // Sharing a cover is only a suggestion: it must not turn
+                    // an unverified match into a selected/auto-fix item.
                 }
             }
             item

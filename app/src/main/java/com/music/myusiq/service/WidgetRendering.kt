@@ -1,5 +1,7 @@
 package com.music.myusiq.service
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
@@ -12,6 +14,8 @@ import com.bumptech.glide.request.transition.Transition
 import com.music.myusiq.R
 import com.music.myusiq.domain.models.Song
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /** Shared widget helpers: palette lookup, state cache, theme painting and artwork loading. */
 object WidgetRendering {
@@ -29,6 +33,81 @@ object WidgetRendering {
     private const val KEY_IS_PLAYING = "is_playing"
     private const val KEY_POSITION = "position"
     private const val KEY_SHUFFLE = "shuffle"
+    private const val WIDGET_ID_CACHE_TTL_MS = 30_000L
+
+    // M13: each updateAppWidget takes a new token; an album-art callback from
+    // an older update is ignored so it cannot overwrite newer state.
+    private val snapshotTokens = ConcurrentHashMap<Int, AtomicLong>()
+    private val tokenCounter = AtomicLong(0L)
+
+    fun nextSnapshotToken(appWidgetId: Int): Long {
+        val token = tokenCounter.incrementAndGet()
+        snapshotTokens[appWidgetId] = AtomicLong(token)
+        return token
+    }
+
+    fun isCurrentSnapshot(appWidgetId: Int, token: Long): Boolean =
+        snapshotTokens[appWidgetId]?.get() == token
+
+    /** Called from onDeleted: drops the token, cached art and id-cache entry. */
+    fun forgetWidget(appWidgetId: Int) {
+        snapshotTokens.remove(appWidgetId)
+        artCache.remove(appWidgetId)
+        invalidateWidgetIds()
+    }
+
+    // M27: installed widget ids are enumerated at most every 30 s per provider.
+    private data class IdCacheEntry(val ids: IntArray, val expiresAtMs: Long)
+    private val widgetIdCache = ConcurrentHashMap<String, IdCacheEntry>()
+
+    fun cachedWidgetIds(context: Context, providerClass: Class<*>): IntArray {
+        val app = context.applicationContext
+        val key = providerClass.name
+        val now = System.currentTimeMillis()
+        widgetIdCache[key]?.let { entry ->
+            if (now < entry.expiresAtMs) return entry.ids
+        }
+        val manager = AppWidgetManager.getInstance(app)
+        val ids = manager.getAppWidgetIds(ComponentName(app, providerClass))
+        widgetIdCache[key] = IdCacheEntry(ids, now + WIDGET_ID_CACHE_TTL_MS)
+        return ids
+    }
+
+    fun invalidateWidgetIds() {
+        widgetIdCache.clear()
+    }
+
+    // M27: per-widget artwork cache so an unchanged track does not restart Glide.
+    data class CachedArt(val key: String, val bitmap: Bitmap?)
+    private val artCache = ConcurrentHashMap<Int, CachedArt>()
+
+    private fun artKey(song: Song): String = "${song.id}|${song.albumId}|${song.path}"
+
+    fun cachedArt(appWidgetId: Int, song: Song): CachedArt? {
+        val entry = artCache[appWidgetId] ?: return null
+        return if (entry.key == artKey(song)) entry else null
+    }
+
+    fun rememberArt(appWidgetId: Int, song: Song, bitmap: Bitmap?) {
+        artCache[appWidgetId] = CachedArt(artKey(song), bitmap)
+    }
+
+    // M26: one artist line for both widgets so the Solid widget shows the sleep badge too.
+    fun artistLine(artist: String, sleepLabel: String?): String = when {
+        sleepLabel == null -> artist
+        artist.isBlank() -> sleepLabel
+        else -> "$artist · $sleepLabel"
+    }
+
+    fun artistLineWithSleep(context: Context, artist: String): String {
+        val sleepLeft = SleepTimerState.secondsLeft.value
+        val sleepLabel = sleepLeft?.let {
+            context.getString(R.string.sleep_timer_badge, SleepTimerState.display(it))
+        }
+        return artistLine(artist, sleepLabel)
+    }
+
+    private var lastSavedStateSignature: String? = null
 
     /** Palette from the app's saved theme mode and palette; "System" follows the phone. */
     fun paletteFor(context: Context): WidgetPalette {
@@ -43,6 +122,15 @@ object WidgetRendering {
     }
 
     fun saveState(context: Context, song: Song?, isPlaying: Boolean, currentPos: Long, shuffleOn: Boolean) {
+        // M27: a 1-second seekbar tick should not rewrite SharedPreferences.
+        val signature = buildString {
+            append(song?.id).append('|').append(song?.title).append('|').append(song?.artist)
+            append('|').append(song?.path).append('|').append(song?.duration)
+            append('|').append(song?.albumId).append('|').append(song?.album)
+            append('|').append(isPlaying).append('|').append(currentPos).append('|').append(shuffleOn)
+        }
+        if (signature == lastSavedStateSignature) return
+        lastSavedStateSignature = signature
         val prefs = context.applicationContext
             .getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE)
         prefs.edit()
@@ -168,8 +256,18 @@ object WidgetRendering {
         views.setInt(R.id.widgetBtnNext, "setBackgroundResource", controlBackground)
     }
 
-    /** Loads the song artwork with the same three fallbacks both widgets use. */
-    fun loadAlbumArt(context: Context, song: Song, onResult: (Bitmap?) -> Unit) {
+    /**
+     * Loads the song artwork with the same three fallbacks both widgets use.
+     * When [appWidgetId] and [token] are supplied (M13), a result that arrives
+     * after the widget moved on to a newer update is dropped.
+     */
+    fun loadAlbumArt(
+        context: Context,
+        song: Song,
+        appWidgetId: Int = -1,
+        token: Long = -1L,
+        onResult: (Bitmap?) -> Unit,
+    ) {
         val trackUri = android.content.ContentUris.withAppendedId(
             android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             song.id,
@@ -180,6 +278,7 @@ object WidgetRendering {
         )
         val target = object : CustomTarget<Bitmap>() {
             override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                if (appWidgetId != -1 && !isCurrentSnapshot(appWidgetId, token)) return
                 onResult(resource)
             }
 
@@ -188,6 +287,7 @@ object WidgetRendering {
             }
 
             override fun onLoadFailed(errorDrawable: Drawable?) {
+                if (appWidgetId != -1 && !isCurrentSnapshot(appWidgetId, token)) return
                 onResult(null)
             }
         }

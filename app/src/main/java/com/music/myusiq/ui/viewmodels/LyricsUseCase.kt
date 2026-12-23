@@ -14,6 +14,7 @@ import com.music.myusiq.data.MusicRepository
 import com.music.myusiq.domain.models.LyricsOverride
 import com.music.myusiq.utils.LrcFetcher
 import com.music.myusiq.utils.LyricsCleanupPlan
+import com.music.myusiq.utils.LyricsCopyKey
 import com.music.myusiq.utils.LyricsFileRegistry
 import com.music.myusiq.utils.LyricsText
 import com.music.myusiq.utils.PlatformUtils
@@ -39,6 +40,12 @@ data class LyricsSaveOutcome(
     val sidecarSaved: Boolean,
     val appCopySaved: Boolean,
     val tagSaved: Boolean,
+    /**
+     * True when a `.lrc` sidecar next to the track already existed and was not
+     * written by this app. It is left untouched; the keyed app-private copy
+     * holds the new lyrics instead.
+     */
+    val userSidecarPreserved: Boolean = false,
 ) {
     /** True when at least one copy of the lyrics was stored. */
     val anySaved: Boolean get() = dbSaved || sidecarSaved || appCopySaved || tagSaved
@@ -56,8 +63,18 @@ data class LyricsDeleteOutcome(
     val dbSaved: Boolean,
     val filesRemoved: Boolean,
     val tagCleared: Boolean,
+    /**
+     * Lyric files that are still on disk after the delete because the app does
+     * not own them (a user `.lrc`, any `.txt`) or because removal failed.
+     */
+    val remainingFiles: List<String> = emptyList(),
 ) {
-    val complete: Boolean get() = dbSaved && filesRemoved && tagCleared
+    /** True only when nothing at all is left that could show lyrics again. */
+    val complete: Boolean get() =
+        dbSaved && filesRemoved && tagCleared && remainingFiles.isEmpty()
+
+    /** True when a user-owned lyric sidecar (or another file) survived the delete. */
+    val hasLeftoverFiles: Boolean get() = remainingFiles.isNotEmpty()
 }
 
 class LyricsUseCase(
@@ -69,6 +86,14 @@ class LyricsUseCase(
     private companion object {
         /** Last seen modification time of each song's sidecar lyric file. */
         const val STAMP_PREFS = "lyrics_file_stamps"
+
+        /**
+         * Prefix of a tombstone entry: the modification time of the sidecar
+         * files that survived an explicit delete. While no lyric file is newer
+         * than that stamp the song reads as having no lyrics, even if a user
+         * owned `.lrc`/`.txt` is still on disk.
+         */
+        const val DELETED_PREFIX = "deleted:"
     }
 
     suspend fun getLyricsForSong(path: String): String? {
@@ -80,7 +105,12 @@ class LyricsUseCase(
         // hand, or a `.lrc` downloaded next to the track, never showed again.
         // Compare the newest sidecar file against the file we cached last and
         // re-read when the file is newer.
-        val fileStamp = withContext(Dispatchers.IO) { newestSidecarStamp(path) }
+        val fileStamp = withContext(Dispatchers.IO) { newestSidecarStamp(path, normalizedPath) }
+        // An explicit delete hides lyric files that were left behind untouched
+        // (a user owned sidecar, a `.txt`). A sidecar edited after the delete
+        // is new input and is read again.
+        if (isDeletedAt(normalizedPath, fileStamp)) return null
+        clearDeletedIfStale(normalizedPath, fileStamp)
         val cachedStamp = stamps().getLong(normalizedPath, 0L)
         val fileIsNewer = fileStamp > 0L && fileStamp > cachedStamp
         if (cachedText != null && !fileIsNewer) return cachedText
@@ -92,7 +122,6 @@ class LyricsUseCase(
                 if (musicFile.exists()) {
                     val parentFolder = musicFile.parentFile
                     val lyricsDir = File(parentFolder, "lyrics")
-                    val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
                     val baseName = musicFile.nameWithoutExtension
 
                     // 1. Check 'lyrics' subfolder (Priority)
@@ -109,9 +138,12 @@ class LyricsUseCase(
                     val sameFolderTxt = File(parentFolder, "$baseName.txt")
                     if (sameFolderTxt.exists() && sameFolderTxt.length() > 0) return@withContext LyricsText.read(sameFolderTxt)
 
-                    // 3. Check app external backup directory
-                    val backupLrc = File(appLyricsDir, "$baseName.lrc")
-                    if (backupLrc.exists() && backupLrc.length() > 0) return@withContext LyricsText.read(backupLrc)
+                    // 3. Check the per-track app copy (legacy basename copy only
+                    //    as a migration fallback).
+                    val backupLrc = findAppCopy(normalizedPath, baseName)
+                    if (backupLrc != null && backupLrc.exists() && backupLrc.length() > 0) {
+                        return@withContext LyricsText.read(backupLrc)
+                    }
 
                     // 4. Try extracting embedded lyrics from ID3/FLAC tag directly
                     val embeddedLyrics = com.music.myusiq.utils.FileTagEditor.extractLyrics(musicFile)
@@ -140,30 +172,80 @@ class LyricsUseCase(
 
     // ------------------------------------------------------ lyric file stamps
 
+    private fun appLyricsDir(): File? =
+        application.getExternalFilesDir(null)?.let { File(it, "lyrics") }
+
+    /** The keyed app copy of one track, or the legacy basename copy as fallback. */
+    private fun findAppCopy(normalizedPath: String, baseName: String): File? {
+        val dir = appLyricsDir() ?: return null
+        val keyed = File(dir, LyricsCopyKey.fileName(normalizedPath, baseName))
+        if (keyed.exists() && keyed.length() > 0) return keyed
+        val legacy = File(dir, LyricsCopyKey.legacyFileName(baseName))
+        if (!legacy.exists() || legacy.length() == 0L) return null
+        migrateLegacyAppCopy(legacy, keyed)
+        return if (keyed.exists() && keyed.length() > 0) keyed else legacy
+    }
+
+    /**
+     * Moves a basename-only app copy (old versions) to its per-track name.
+     * Only copies the app recorded as its own are moved; anything else is
+     * left exactly where it is.
+     */
+    private fun migrateLegacyAppCopy(legacy: File, keyed: File) {
+        if (keyed.exists()) return
+        val registry = LyricsFileRegistry.forApp(application)
+        if (legacy.absolutePath !in registry.recorded()) return
+        try {
+            keyed.parentFile?.let { if (!it.exists()) it.mkdirs() }
+            val migrated = if (legacy.renameTo(keyed)) {
+                true
+            } else {
+                legacy.copyTo(keyed, overwrite = false).let { it.exists() && it.length() == legacy.length() }
+            }
+            if (migrated && keyed.exists()) {
+                registry.record(keyed.absolutePath)
+                registry.forget(legacy.absolutePath)
+                if (legacy.exists() && legacy.absolutePath != keyed.absolutePath) legacy.delete()
+            }
+        } catch (e: Exception) {
+            Log.w("LyricsUseCase", "Could not migrate legacy lyric copy ${legacy.absolutePath}", e)
+        }
+    }
+
+    /** Every place an app-created copy of this track's lyrics can live. */
+    private fun appCopyCandidates(normalizedPath: String, baseName: String): List<File> {
+        val dir = appLyricsDir() ?: return emptyList()
+        return listOf(
+            File(dir, LyricsCopyKey.fileName(normalizedPath, baseName)),
+            File(dir, LyricsCopyKey.legacyFileName(baseName)),
+        )
+    }
+
     /**
      * Sidecar lyric files for a song, in the same order the reader tries them.
      * The stamp of these files is what tells a cached database row apart from
      * a lyric the user changed afterwards.
      */
-    private fun sidecarFiles(path: String): List<File> {
+    private fun sidecarFiles(path: String, normalizedPath: String): List<File> {
         val musicFile = File(path)
         val parent = musicFile.parentFile ?: return emptyList()
         val baseName = musicFile.nameWithoutExtension
         val lyricsDir = File(parent, "lyrics")
-        val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
         return listOfNotNull(
             File(lyricsDir, "$baseName.lrc"),
             File(lyricsDir, "$baseName.txt"),
             File(parent, "$baseName.lrc"),
             File(parent, "$baseName.txt"),
-            appLyricsDir?.let { File(it, "$baseName.lrc") },
-        )
+        ) + appCopyCandidates(normalizedPath, baseName)
     }
 
+    /** Sidecar/app files that really hold lyrics right now. */
+    private fun existingLyricFiles(path: String, normalizedPath: String): List<File> =
+        sidecarFiles(path, normalizedPath).filter { it.exists() && it.length() > 0 }
+
     /** Newest modification time of the sidecar files, or 0 when there are none. */
-    private fun newestSidecarStamp(path: String): Long =
-        sidecarFiles(path)
-            .filter { it.exists() && it.length() > 0 }
+    private fun newestSidecarStamp(path: String, normalizedPath: String = PlatformUtils.normalizePath(path)): Long =
+        existingLyricFiles(path, normalizedPath)
             .maxOfOrNull { it.lastModified() }
             ?: 0L
 
@@ -173,6 +255,43 @@ class LyricsUseCase(
     private fun rememberStamp(normalizedPath: String, stamp: Long) {
         if (stamp <= 0L) return
         stamps().edit().putLong(normalizedPath, stamp).apply()
+    }
+
+    private fun deletedKey(normalizedPath: String): String = DELETED_PREFIX + normalizedPath
+
+    /** True when an explicit delete is still in force for the current lyric files. */
+    private fun isDeletedAt(normalizedPath: String, currentFileStamp: Long): Boolean {
+        val prefs = stamps()
+        val key = deletedKey(normalizedPath)
+        if (!prefs.contains(key)) return false
+        return currentFileStamp <= prefs.getLong(key, 0L)
+    }
+
+    /** A lyric sidecar changed after the delete, so the tombstone is obsolete. */
+    private fun clearDeletedIfStale(normalizedPath: String, currentFileStamp: Long) {
+        val prefs = stamps()
+        val key = deletedKey(normalizedPath)
+        if (prefs.contains(key) && currentFileStamp > prefs.getLong(key, 0L)) {
+            prefs.edit().remove(key).apply()
+        }
+    }
+
+    private fun clearDeleted(normalizedPath: String) {
+        val prefs = stamps()
+        val key = deletedKey(normalizedPath)
+        if (prefs.contains(key)) prefs.edit().remove(key).apply()
+    }
+
+    /**
+     * Records that the user deleted this song's lyrics. [survivingStamp] is the
+     * newest modification time among lyric files left on disk, so untouched
+     * user files do not bring the lyrics back on the next read.
+     */
+    private fun markDeleted(normalizedPath: String, survivingStamp: Long) {
+        stamps().edit()
+            .putLong(deletedKey(normalizedPath), survivingStamp)
+            .remove(normalizedPath)
+            .apply()
     }
 
     /** Deletes one file and returns true only when it is really gone. */
@@ -342,26 +461,29 @@ class LyricsUseCase(
         var sidecarSaved = false
         var appCopySaved = false
         var tagSaved = false
+        var userSidecarPreserved = false
+        val registry = LyricsFileRegistry.forApp(application)
         try {
             val musicFile = File(path)
             if (musicFile.exists()) {
                 val parentFolder = musicFile.parentFile
-                val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
+                val appLyricsDir = appLyricsDir()
                 val baseName = musicFile.nameWithoutExtension
 
                 // The writes below overwrite the old lyric, so nothing is
                 // deleted first. A `.txt` sidecar and an `.lrc` that this app
                 // did not write belong to the user and must survive a save.
 
-                // 1. App-private copy (always writable, shown in the library).
+                // 1. App-private copy, keyed by the full track path so two
+                //    tracks with the same file name never share lyrics.
                 if (appLyricsDir != null) {
                     try {
                         if (!appLyricsDir.exists()) appLyricsDir.mkdirs()
-                        val backupLrcFile = File(appLyricsDir, "$baseName.lrc")
+                        val backupLrcFile = File(appLyricsDir, LyricsCopyKey.fileName(normalizedPath, baseName))
                         backupLrcFile.writeText(lyrics)
                         appCopySaved = fileHasText(backupLrcFile, lyrics)
                         if (appCopySaved) {
-                            LyricsFileRegistry.forApp(application).record(backupLrcFile.absolutePath)
+                            registry.record(backupLrcFile.absolutePath)
                         }
                     } catch (e: Exception) {
                         Log.w("LyricsUseCase", "Could not write lyrics backup ${appLyricsDir.absolutePath}", e)
@@ -369,15 +491,22 @@ class LyricsUseCase(
                 }
 
                 // 2. Sidecar .lrc next to the track, when the OS allows it.
+                //    An existing sidecar is only overwritten when this app
+                //    wrote it (it is in the ownership registry). A user or
+                //    third-party `.lrc` is preserved and the keyed app copy
+                //    above carries the saved lyrics instead.
                 if (parentFolder != null) {
                     val lrcFile = File(File(parentFolder, "lyrics"), "$baseName.lrc")
-                    sidecarSaved = writeLyricFile(lrcFile, lyrics, parentFolder, "lyrics")
-                    if (sidecarSaved) {
-                        LyricsFileRegistry.forApp(application).record(lrcFile.absolutePath)
-                        // The file this save just wrote is the newest copy, so
-                        // it must not read as "changed outside the app".
-                        rememberStamp(normalizedPath, lrcFile.lastModified())
-                        MediaScannerConnection.scanFile(application, arrayOf(lrcFile.absolutePath), null, null)
+                    val ownedByApp = lrcFile.absolutePath in registry.recorded()
+                    if (lrcFile.exists() && !ownedByApp) {
+                        userSidecarPreserved = true
+                        Log.d("LyricsUseCase", "Keeping a lyric file the app did not write: ${lrcFile.absolutePath}")
+                    } else {
+                        sidecarSaved = writeLyricFile(lrcFile, lyrics, parentFolder, "lyrics")
+                        if (sidecarSaved) {
+                            registry.record(lrcFile.absolutePath)
+                            MediaScannerConnection.scanFile(application, arrayOf(lrcFile.absolutePath), null, null)
+                        }
                     }
                 }
 
@@ -391,11 +520,23 @@ class LyricsUseCase(
         } catch (e: Exception) {
             Log.e("LyricsUseCase", "Error saving lyrics to disk", e)
         }
+        if (dbSaved || appCopySaved || sidecarSaved) {
+            // A new save replaces an earlier delete.
+            clearDeleted(normalizedPath)
+        }
+        if (dbSaved) {
+            // The database row now holds what the user saved. Stamp it with
+            // the sidecar files as they stand after the save so a preserved
+            // user sidecar (or the file just written) does not look like an
+            // outside change on the next read.
+            rememberStamp(normalizedPath, newestSidecarStamp(path, normalizedPath))
+        }
         LyricsSaveOutcome(
             dbSaved = dbSaved,
             sidecarSaved = sidecarSaved,
             appCopySaved = appCopySaved,
             tagSaved = tagSaved,
+            userSidecarPreserved = userSidecarPreserved,
         )
     }
 
@@ -414,52 +555,75 @@ class LyricsUseCase(
         } catch (e: Exception) {
             Log.e("LyricsUseCase", "Could not clear the lyrics row", e)
         }
-        var filesRemoved = true
+        var ownedAllRemoved = true
         var tagCleared = false
+        var remainingFiles: List<String> = emptyList()
         try {
             val musicFile = File(path)
             if (musicFile.exists()) {
                 val baseName = musicFile.nameWithoutExtension
                 val parentFolder = musicFile.parentFile
-                val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
                 val candidates = listOfNotNull(
                     parentFolder?.let { File(File(it, "lyrics"), "$baseName.lrc") },
                     parentFolder?.let { File(it, "$baseName.lrc") },
-                    appLyricsDir?.let { File(it, "$baseName.lrc") },
-                )
-                filesRemoved = deleteOwnedLyricFiles(candidates)
+                ) + appCopyCandidates(normalizedPath, baseName)
+                val deleteResult = deleteOwnedLyricFiles(candidates)
+                ownedAllRemoved = deleteResult.allRemoved
+                deleteResult.keptUnowned.forEach { path ->
+                    Log.d("LyricsUseCase", "Keeping a lyric file the app did not write: $path")
+                }
                 stamps().edit().remove(normalizedPath).apply()
                 tagCleared = com.music.myusiq.utils.FileTagEditor.embedLyrics(application, musicFile, "").saved
+                remainingFiles = existingLyricFiles(path, normalizedPath).map { it.absolutePath }
+                // Remember the delete so a surviving user `.lrc`/`.txt` is not
+                // shown again (or counted as lyrics) until it is edited.
+                markDeleted(normalizedPath, existingLyricFiles(path, normalizedPath).maxOfOrNull { it.lastModified() } ?: 0L)
             } else {
                 // Nothing on disk to clear, so the delete is complete there.
                 tagCleared = true
+                markDeleted(normalizedPath, 0L)
             }
         } catch (e: Exception) {
             Log.e("LyricsUseCase", "Error deleting lyrics from disk", e)
-            filesRemoved = false
+            ownedAllRemoved = false
         }
-        LyricsDeleteOutcome(dbSaved = dbSaved, filesRemoved = filesRemoved, tagCleared = tagCleared)
+        // A surviving file the app does not own means not every lyric file was
+        // removed: the outcome says so instead of reporting a complete delete.
+        val filesRemoved = ownedAllRemoved && remainingFiles.isEmpty()
+        LyricsDeleteOutcome(
+            dbSaved = dbSaved,
+            filesRemoved = filesRemoved,
+            tagCleared = tagCleared,
+            remainingFiles = remainingFiles,
+        )
     }
+
+    /** What removing the app-owned lyric files did. */
+    private data class OwnedDeleteResult(
+        val allRemoved: Boolean,
+        val keptUnowned: List<String>,
+    )
 
     /**
      * Deletes a lyric file only when this app wrote it. A sidecar `.lrc` from
-     * another source, and every `.txt` file, is left alone. Returns true when
-     * every owned file is gone.
+     * another source, and every `.txt` file, is left alone and reported back in
+     * [OwnedDeleteResult.keptUnowned].
      */
-    private fun deleteOwnedLyricFiles(files: List<File>): Boolean {
+    private fun deleteOwnedLyricFiles(files: List<File>): OwnedDeleteResult {
         val registry = LyricsFileRegistry.forApp(application)
         val recorded = registry.recorded()
         var allRemoved = true
+        val keptUnowned = mutableListOf<String>()
         files.forEach { file ->
             if (!file.exists() || !LyricsFileRegistry.isLyricFile(file.absolutePath)) return@forEach
             if (file.absolutePath !in recorded) {
-                Log.d("LyricsUseCase", "Keeping a lyric file the app did not write: ${file.absolutePath}")
+                keptUnowned.add(file.absolutePath)
                 return@forEach
             }
             val removed = deleteFileSafely(file)
             if (removed) registry.forget(file.absolutePath) else allRemoved = false
         }
-        return allRemoved
+        return OwnedDeleteResult(allRemoved = allRemoved, keptUnowned = keptUnowned)
     }
 
     suspend fun deleteLyricsForSongs(songs: List<com.music.myusiq.domain.models.Song>) = withContext(Dispatchers.IO) {
@@ -483,11 +647,17 @@ class LyricsUseCase(
 
         allSongs.forEach { song ->
             try {
-                musicRepository.upsertLyrics(LyricsOverride(PlatformUtils.normalizePath(song.path), ""))
+                val normalizedPath = PlatformUtils.normalizePath(song.path)
+                musicRepository.upsertLyrics(LyricsOverride(normalizedPath, ""))
                 val musicFile = File(song.path)
                 if (musicFile.exists()) {
                     com.music.myusiq.utils.FileTagEditor.embedLyrics(application, musicFile, "")
                 }
+                // Same explicit delete state as deleteLyrics: user-owned
+                // `.txt`/`.lrc` sidecars stay on disk but do not show again.
+                val survivingStamp = existingLyricFiles(song.path, normalizedPath)
+                    .maxOfOrNull { it.lastModified() } ?: 0L
+                markDeleted(normalizedPath, survivingStamp)
             } catch (e: Exception) {
                 Log.e("LyricsUseCase", "Error clearing lyrics for ${song.title}", e)
             }
@@ -512,32 +682,23 @@ class LyricsUseCase(
         return withContext(Dispatchers.IO) {
             val overridesMap = musicRepository.getAllLyricsOverridesSync().associateBy { it.songPath.lowercase() }
             songs.filter { song ->
-                val normPath = PlatformUtils.normalizePath(song.path).lowercase()
+                val normalizedPath = PlatformUtils.normalizePath(song.path)
+                val normPath = normalizedPath.lowercase()
                 val override = overridesMap[normPath]
                 if (override != null) {
                     return@filter override.rawLyrics.isNotBlank()
                 }
 
                 try {
+                    val fileStamp = newestSidecarStamp(song.path, normalizedPath)
+                    // Lyric files left behind by an explicit delete do not count.
+                    if (isDeletedAt(normalizedPath, fileStamp)) return@filter false
+
                     val musicFile = File(song.path)
                     if (musicFile.exists()) {
-                        val parentFolder = musicFile.parentFile
-                        val lyricsDir = File(parentFolder, "lyrics")
-                        val appLyricsDir = File(application.getExternalFilesDir(null), "lyrics")
-                        val baseName = musicFile.nameWithoutExtension
-                        val lrcFile = File(lyricsDir, "$baseName.lrc")
-                        val txtFile = File(lyricsDir, "$baseName.txt")
-                        val sameLrc = File(parentFolder, "$baseName.lrc")
-                        val sameTxt = File(parentFolder, "$baseName.txt")
-                        val backupLrc = File(appLyricsDir, "$baseName.lrc")
-
-                        val hasFile = (lrcFile.exists() && lrcFile.length() > 0) ||
-                                (txtFile.exists() && txtFile.length() > 0) ||
-                                (sameLrc.exists() && sameLrc.length() > 0) ||
-                                (sameTxt.exists() && sameTxt.length() > 0) ||
-                                (backupLrc.exists() && backupLrc.length() > 0)
-
-                        if (hasFile) return@filter true
+                        if (existingLyricFiles(song.path, normalizedPath).isNotEmpty()) {
+                            return@filter true
+                        }
 
                         val embedded = com.music.myusiq.utils.FileTagEditor.extractLyrics(musicFile)
                         if (!embedded.isNullOrBlank()) return@filter true

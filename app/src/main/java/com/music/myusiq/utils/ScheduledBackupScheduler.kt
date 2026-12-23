@@ -35,8 +35,19 @@ object ScheduledBackupScheduler {
     fun treeUri(context: Context): String? =
         prefs(context).getString(KEY_TREE_URI, null)?.takeIf { it.isNotBlank() }
 
-    fun password(context: Context): String? =
-        prefs(context).getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
+    fun password(context: Context): String? {
+        val stored = prefs(context).getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
+            ?: return null
+        if (KeystoreSecretBox.isEncrypted(stored)) {
+            return KeystoreSecretBox.decrypt(stored)
+        }
+        // Legacy plaintext value: migrate it to the Keystore-backed box.
+        val encrypted = KeystoreSecretBox.encrypt(stored)
+        if (encrypted != null) {
+            prefs(context).edit().putString(KEY_PASSWORD, encrypted).apply()
+        }
+        return stored
+    }
 
     fun intervalDays(context: Context): Int =
         ScheduledBackupPolicy.sanitizeIntervalDays(
@@ -65,10 +76,15 @@ object ScheduledBackupScheduler {
         intervalDays: Int,
         keepCount: Int,
     ) {
+        val existingStored = prefs(context).getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
+        // A blank password means "keep the saved one"; it is never rewritten as plaintext.
+        val storedPassword = backupPassword?.takeIf { it.isNotEmpty() }?.let { plain ->
+            KeystoreSecretBox.encrypt(plain) ?: plain
+        } ?: existingStored
         prefs(context).edit()
             .putBoolean(KEY_ENABLED, enabled)
             .putString(KEY_TREE_URI, treeUri?.takeIf { it.isNotBlank() })
-            .putString(KEY_PASSWORD, backupPassword?.takeIf { it.isNotEmpty() })
+            .putString(KEY_PASSWORD, storedPassword)
             .putInt(KEY_INTERVAL_DAYS, ScheduledBackupPolicy.sanitizeIntervalDays(intervalDays))
             .putInt(KEY_RETENTION, ScheduledBackupPolicy.sanitizeRetention(keepCount))
             .apply()

@@ -67,6 +67,41 @@ class LyricsFileRegistry(private val store: Store) {
     }
 }
 
+/**
+ * File names for the app-private lyric copies.
+ *
+ * Copies used to be stored as `<baseName>.lrc`, so `/A/Intro.mp3` and
+ * `/B/Intro.mp3` shared one file. The name now carries a short hash of the
+ * full normalised track path. [legacyFileName] is only kept so copies made by
+ * older versions can still be found, migrated and deleted.
+ */
+object LyricsCopyKey {
+    private const val HASH_BYTES = 8
+    private val INVALID = Regex("[\\\\/:*?\"<>|\\p{Cntrl}]")
+
+    /** Hash of the full normalised path, 16 lowercase hex characters. */
+    fun pathHash(normalizedPath: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(normalizedPath.toByteArray(Charsets.UTF_8))
+        val out = StringBuilder(HASH_BYTES * 2)
+        for (i in 0 until HASH_BYTES) {
+            val b = digest[i].toInt() and 0xFF
+            out.append("0123456789abcdef"[b ushr 4])
+            out.append("0123456789abcdef"[b and 0x0F])
+        }
+        return out.toString()
+    }
+
+    /** Per-track name: readable base name plus the path hash. */
+    fun fileName(normalizedPath: String, baseName: String): String {
+        val safeBase = baseName.trim().replace(INVALID, "_").ifBlank { "lyrics" }
+        return "$safeBase.${pathHash(normalizedPath)}.lrc"
+    }
+
+    /** Basename-only name written before copies were keyed per track. */
+    fun legacyFileName(baseName: String): String = "$baseName.lrc"
+}
+
 /** What a "clear all lyrics" run will delete, shown before it starts. */
 data class LyricsCleanupPlan(
     val files: List<String>,

@@ -21,6 +21,45 @@ import kotlin.math.abs
 
 class MatchSearchUseCase {
 
+    companion object {
+        /** Minimum score for a match to be applied without user review. */
+        const val AUTO_FIX_MIN_CONFIDENCE = 0.85f
+        /** Length difference treated as the same recording. */
+        const val DURATION_NEAR_MS = 3_000L
+        /** Largest difference that still earns a small confidence bonus. */
+        const val DURATION_GOOD_MS = 10_000L
+
+        /** Hard length tolerance: 10 s or 5% of the track, whichever is larger. */
+        fun durationTolerance(localMs: Long): Long = maxOf(10_000L, localMs / 20)
+
+        /**
+         * True only when both lengths are known and close enough to be the
+         * same recording. A missing length is not proof: it cannot auto-fix.
+         */
+        fun durationMatches(localMs: Long, candidateMs: Long?): Boolean {
+            if (localMs <= 0 || candidateMs == null || candidateMs <= 0) return false
+            return abs(localMs - candidateMs) <= durationTolerance(localMs)
+        }
+
+        /** True when both titles name the same recording version. */
+        fun sameVersion(titleA: String, titleB: String): Boolean =
+            CloudMetadataResolver.versionQualifiers(titleA) ==
+                CloudMetadataResolver.versionQualifiers(titleB)
+
+        /**
+         * Auto-fix needs a complete high-confidence match, a verified duration
+         * and the same recording version as the local track.
+         */
+        fun canAutoFix(song: Song, match: SuggestedMetadataItem): Boolean {
+            if (match.confidenceScore < AUTO_FIX_MIN_CONFIDENCE) return false
+            if (!durationMatches(song.duration.toLong(), match.durationMs)) return false
+            if (match.suggestedTitle.isBlank() || match.suggestedArtist.isBlank() ||
+                match.suggestedAlbum.isBlank()
+            ) return false
+            return sameVersion(song.title, match.suggestedTitle)
+        }
+    }
+
     /**
      * Searches for close metadata matches for a track.
      *
@@ -74,10 +113,10 @@ class MatchSearchUseCase {
             }
         }
 
-        val localDuration = song.duration
+        val localDuration = song.duration.toLong()
 
         candidateList.take(5).forEachIndexed { index, meta ->
-            val isMatch = meta.foundTitle != null && CloudMetadataResolver.isAcceptableMatch(
+            val isAcceptable = meta.foundTitle == null || CloudMetadataResolver.isAcceptableMatch(
                 cleanTitle,
                 cleanArtist,
                 meta.foundTitle,
@@ -85,27 +124,42 @@ class MatchSearchUseCase {
                 cleanAlbum,
                 meta.album ?: ""
             )
+            // A provider result that failed the title/artist/version check is
+            // never proposed, however high its raw provider score was.
+            if (!isAcceptable) return@forEachIndexed
+
+            val candidateDuration = meta.durationMs?.takeIf { it > 0 }
+            var durationBonus = 0f
+            if (localDuration > 0 && candidateDuration != null) {
+                val diffMs = abs(localDuration - candidateDuration)
+                // Hard length gate: an Unplugged/1:13 version of a 3:30 track
+                // or another song's recording is rejected outright.
+                if (diffMs > durationTolerance(localDuration)) return@forEachIndexed
+                durationBonus = when {
+                    diffMs <= DURATION_NEAR_MS -> 0.15f
+                    diffMs <= DURATION_GOOD_MS -> 0.05f
+                    else -> 0f
+                }
+            }
 
             var score = meta.matchConfidence.toFloat()
-            if (isMatch) {
+            if (meta.foundTitle != null) {
                 score = (score + 0.15f).coerceAtMost(1.0f)
             }
+            score = (score + durationBonus).coerceAtMost(1.0f)
 
-            // Album name validation & bonus to ensure right album art
+            // Album check: boost only when the candidate really describes the
+            // same album, penalise a different/unversioned album instead of
+            // handing every non-generic album a blind +0.10 (which used to
+            // turn wrong album art into an auto-fix).
             if (cleanAlbum.isNotBlank() && meta.album != null && !ArtworkUtils.isGenericAlbum(meta.album)) {
-                // If candidate album matches local album, boost confidence
-                score = (score + 0.10f).coerceAtMost(1.0f)
-            }
-
-            // Duration accuracy validation (prevents matching wrong song, remix, or live version)
-            if (localDuration > 0 && meta.durationMs != null && meta.durationMs > 0) {
-                val diffMs = abs(localDuration - meta.durationMs)
-                if (diffMs <= 3000L) {
-                    score = (score + 0.15f).coerceAtMost(1.0f) // Exact / near-exact duration
-                } else if (diffMs <= 10000L) {
-                    score = (score + 0.05f).coerceAtMost(1.0f) // Acceptable duration difference
-                } else if (diffMs > 25000L) {
-                    score -= 0.40f // Significant duration mismatch -> heavy penalty
+                val sameAlbumVersion = CloudMetadataResolver.versionQualifiers(cleanAlbum) ==
+                    CloudMetadataResolver.versionQualifiers(meta.album)
+                val albumSim = CloudMetadataResolver.calculateTokenSimilarity(cleanAlbum, meta.album)
+                if (sameAlbumVersion && albumSim >= 0.75) {
+                    score = (score + 0.10f).coerceAtMost(1.0f)
+                } else if (!sameAlbumVersion || albumSim < 0.35) {
+                    score -= 0.25f
                 }
             }
 
@@ -126,7 +180,8 @@ class MatchSearchUseCase {
                 suggestedGenre = GenreNormalizer.normalize(meta.genre)
                     ?: GenreNormalizer.normalize(suggestedGenre),
                 suggestedArtUri = meta.artworkUrl?.takeIf { it.isNotBlank() },
-                confidenceScore = finalScore
+                confidenceScore = finalScore,
+                durationMs = candidateDuration
             )
             emit(item)
         }

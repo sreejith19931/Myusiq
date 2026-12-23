@@ -174,8 +174,19 @@ object DatabaseProvider {
         } catch (e: Exception) {
             Log.e(TAG, "Could not open $DATABASE_NAME; keeping the old file for recovery", e)
             runCatching { first.close() }
-            val recoveryFile = quarantine(context)
-            if (recoveryFile != null) {
+            val outcome = quarantine(context)
+            if (!outcome.allPreserved) {
+                // A sidecar could not be preserved: its copy failed and the
+                // originals were left in place. Creating a fresh database now
+                // could drop rows that live only in that WAL, so stop here and
+                // report the failure instead.
+                Log.e(
+                    TAG,
+                    "Recovery failed: could not preserve ${outcome.failed.joinToString { it.name }}; originals kept",
+                )
+                throw e
+            }
+            if (outcome.mainFile != null) {
                 // A stale -wal/-shm without its main file confuses SQLite.
                 deleteSidecars(context)
             }
@@ -349,22 +360,40 @@ object DatabaseProvider {
         return deleted
     }
 
+    /** Result of moving the database and its sidecars aside. */
+    private data class QuarantineOutcome(
+        val mainFile: File?,
+        val failed: List<File>,
+    ) {
+        val allPreserved: Boolean get() = failed.isEmpty()
+    }
+
     /**
      * Moves the unreadable database and its journal files next to the original
      * name. Nothing is deleted, so support can still recover playlists.
+     *
+     * Each file is tracked on its own: a source is removed only after its
+     * recovery copy is verified. If any file cannot be preserved, the files
+     * already moved are put back and the failed originals are left untouched,
+     * so `-wal` data is never dropped silently.
      */
-    private fun quarantine(context: Context): File? {
+    private fun quarantine(context: Context): QuarantineOutcome {
         val dbFile = context.getDatabasePath(DATABASE_NAME)
-        val dir = dbFile.parentFile ?: return null
+        val dir = dbFile.parentFile ?: return QuarantineOutcome(null, emptyList())
         val stamp = System.currentTimeMillis()
         var moved: File? = null
+        val handled = ArrayList<Pair<File, File>>()
+        val failed = ArrayList<File>()
 
         for (suffix in listOf("", "-wal", "-shm", "-journal")) {
             val source = File(dir, DATABASE_NAME + suffix)
             if (!source.exists()) continue
             val target = File(dir, "$DATABASE_NAME.recovery-$stamp$suffix")
-            val ok = runCatching { source.renameTo(target) }.getOrDefault(false)
-            if (!ok) {
+            var preserved = false
+            val renamed = runCatching { source.renameTo(target) }.getOrDefault(false)
+            if (renamed) {
+                preserved = target.exists()
+            } else {
                 // Rename can fail across volumes; copy, verify, then remove the
                 // original. Never delete the source if the copy did not land.
                 val copied = runCatching {
@@ -372,13 +401,32 @@ object DatabaseProvider {
                     target.exists() && target.length() == source.length()
                 }.getOrDefault(false)
                 if (copied) {
-                    runCatching { source.delete() }
-                } else {
-                    Log.w(TAG, "Could not move $source to recovery file $target")
-                    continue
+                    val deleted = runCatching { source.delete() }.getOrDefault(false)
+                    preserved = deleted && !source.exists()
                 }
             }
+            if (!preserved) {
+                Log.w(TAG, "Could not preserve $source as recovery file $target")
+                runCatching { if (target.exists() && !source.exists()) target.renameTo(source) }
+                failed.add(source)
+                continue
+            }
+            handled.add(source to target)
             if (suffix.isEmpty() && target.exists()) moved = target
+        }
+
+        if (failed.isNotEmpty()) {
+            // Put the files already moved back where they were. If a rename
+            // back fails the copy is still on disk; never delete a recovery copy.
+            for ((source, target) in handled) {
+                if (!source.exists() && target.exists()) {
+                    runCatching {
+                        if (target.renameTo(source)) Unit else target.copyTo(source, overwrite = true)
+                    }
+                    if (source.exists() && target.exists()) runCatching { target.delete() }
+                }
+            }
+            return QuarantineOutcome(null, failed)
         }
 
         if (moved != null) {
@@ -387,7 +435,7 @@ object DatabaseProvider {
                 .putString(KEY_LAST_RECOVERY_FILE, moved!!.absolutePath)
                 .apply()
         }
-        return moved
+        return QuarantineOutcome(moved, emptyList())
     }
 
     private fun deleteSidecars(context: Context) {

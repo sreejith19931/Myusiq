@@ -41,6 +41,8 @@ class SetupActivity : AppCompatActivity() {
 
     private var setupRestoreDialog: androidx.appcompat.app.AlertDialog? = null
     @Volatile private var setupRestoreCancelled = false
+    /** Only one setup restore may run at a time; cleared when it finishes. */
+    @Volatile private var setupRestoreInFlight = false
     private var hasPermission = false
     private var selectedFolders = listOf<Uri>()
     private var chosenThemeMode = "system"
@@ -317,6 +319,10 @@ class SetupActivity : AppCompatActivity() {
 
     /** Fresh-install restore with its own file progress bar and password prompt. */
     private fun startSetupRestore(uri: Uri, password: String? = null) {
+        // Single-flight: a second tap or a recreated activity must not start a
+        // concurrent restore against the same database.
+        if (setupRestoreInFlight) return
+        setupRestoreInFlight = true
         setupRestoreCancelled = false
         val fileName = uri.lastPathSegment ?: "myusiq_backup.json"
         val content = layoutInflater.inflate(R.layout.dialog_transfer_progress, null)
@@ -339,51 +345,58 @@ class SetupActivity : AppCompatActivity() {
             .show()
         setupRestoreDialog = dialog
         lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                try {
-                    contentResolver.openInputStream(uri)?.use { stream ->
-                        BackupManager.restoreBackup(
-                            this@SetupActivity,
-                            stream,
-                            password = password,
-                            mode = BackupManager.RestoreMode.REPLACE,
-                            onProgress = { fraction ->
-                                val percent = (fraction * 100f).toInt().coerceIn(0, 100)
-                                runOnUiThread {
-                                    if (!isDestroyed) {
-                                        mainBar.progress = percent
-                                        fileBar.progress = percent
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    try {
+                        contentResolver.openInputStream(uri)?.use { stream ->
+                            BackupManager.restoreBackup(
+                                this@SetupActivity,
+                                stream,
+                                password = password,
+                                mode = BackupManager.RestoreMode.REPLACE,
+                                onProgress = { fraction ->
+                                    val percent = (fraction * 100f).toInt().coerceIn(0, 100)
+                                    runOnUiThread {
+                                        if (!isDestroyed && !isFinishing && !setupRestoreCancelled) {
+                                            mainBar.progress = percent
+                                            fileBar.progress = percent
+                                        }
                                     }
-                                }
-                            },
-                            shouldContinue = { !setupRestoreCancelled },
-                        )
-                    } ?: BackupManager.RestoreResult.NotABackup
-                } catch (e: Exception) {
-                    BackupManager.RestoreResult.Failed(e.message ?: e.javaClass.simpleName)
-                }
-            }
-            if (!isFinishing && !isDestroyed) {
-                dialog.dismiss()
-                setupRestoreDialog = null
-                if (result is BackupManager.RestoreResult.PasswordRequired) {
-                    askSetupRestorePassword(uri)
-                    return@launch
-                }
-                if (result is BackupManager.RestoreResult.Success) {
-                    // Setup keeps the restored theme, palette and typography
-                    // instead of the values read before the restore.
-                    chosenThemeMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this@SetupActivity, chosenThemeMode)
-                    chosenPalette = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this@SetupActivity, chosenPalette)
-                    val restoredFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this@SetupActivity)
-                    themeSettingsManager.applyThemeMode(chosenThemeMode)
-                    themeSettingsManager.applyColorStyle(this@SetupActivity, chosenPalette)
-                    if (chosenPalette == "system_colors") {
-                        runCatching { DynamicColors.applyToActivityIfAvailable(this@SetupActivity) }
+                                },
+                                shouldContinue = { !setupRestoreCancelled && !isDestroyed && !isFinishing },
+                            )
+                        } ?: BackupManager.RestoreResult.NotABackup
+                    } catch (e: Exception) {
+                        BackupManager.RestoreResult.Failed(e.message ?: e.javaClass.simpleName)
                     }
-                    themeSettingsManager.applyTypography(this@SetupActivity, restoredFont)
                 }
-                Toast.makeText(this@SetupActivity, BackupMessages.of(this@SetupActivity, result), Toast.LENGTH_LONG).show()
+                if (!isFinishing && !isDestroyed && !setupRestoreCancelled) {
+                    dialog.dismiss()
+                    setupRestoreDialog = null
+                    if (result is BackupManager.RestoreResult.PasswordRequired) {
+                        askSetupRestorePassword(uri)
+                        return@launch
+                    }
+                    if (result is BackupManager.RestoreResult.Success) {
+                        // Setup keeps the restored theme, palette and typography
+                        // instead of the values read before the restore.
+                        chosenThemeMode = com.music.myusiq.utils.MyusiqPrefs.cachedThemeMode(this@SetupActivity, chosenThemeMode)
+                        chosenPalette = com.music.myusiq.utils.MyusiqPrefs.cachedColorStyle(this@SetupActivity, chosenPalette)
+                        val restoredFont = com.music.myusiq.utils.MyusiqPrefs.cachedUseCustomFont(this@SetupActivity)
+                        themeSettingsManager.applyThemeMode(chosenThemeMode)
+                        themeSettingsManager.applyColorStyle(this@SetupActivity, chosenPalette)
+                        if (chosenPalette == "system_colors") {
+                            runCatching { DynamicColors.applyToActivityIfAvailable(this@SetupActivity) }
+                        }
+                        themeSettingsManager.applyTypography(this@SetupActivity, restoredFont)
+                    }
+                    Toast.makeText(this@SetupActivity, BackupMessages.of(this@SetupActivity, result), Toast.LENGTH_LONG).show()
+                } else {
+                    dialog.dismiss()
+                    if (setupRestoreDialog === dialog) setupRestoreDialog = null
+                }
+            } finally {
+                setupRestoreInFlight = false
             }
         }
     }
@@ -412,6 +425,10 @@ class SetupActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // Stop the IO job before the activity goes away: the restore checks
+        // shouldContinue between steps and rolls back, so nothing keeps writing
+        // the database after this activity is destroyed.
+        setupRestoreCancelled = true
         setupRestoreDialog?.dismiss()
         setupRestoreDialog = null
         super.onDestroy()

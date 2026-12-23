@@ -71,6 +71,10 @@ class TrimmerWaveformView @JvmOverloads constructor(
     var onRangeChangedListener: ((Float, Float) -> Unit)? = null
     var onSeekListener: ((Float) -> Unit)? = null
 
+    /** Fires while the user drags the playhead inside the waveform (seek). */
+    var onPlayheadDragListener: ((Float) -> Unit)? = null
+    var onPlayheadDragEndedListener: (() -> Unit)? = null
+
     /** Fires while the user pans the waveform to scroll the zoomed window. */
     var onViewportChangedListener: ((Float, Float) -> Unit)? = null
 
@@ -83,6 +87,7 @@ class TrimmerWaveformView @JvmOverloads constructor(
     private var downX = 0f
     private var downZoomFromMs = 0f
     private var panning = false
+    private var draggingPlayhead = false
 
     private enum class DragHandle { START, END }
 
@@ -167,6 +172,11 @@ class TrimmerWaveformView @JvmOverloads constructor(
                 downX = touchX
                 downZoomFromMs = zoomFromMs
                 panning = false
+                draggingPlayhead = false
+                activeDraggingHandle = null
+                // Trim handles win when they overlap the playhead: the playhead
+                // starts at the selection edge, so giving it priority would make
+                // the start handle impossible to grab. Never start both drags.
                 when (TrimmerMath.nearestHandle(touchX, startX, endX, handleTouchRadiusPx)) {
                     TrimmerMath.Handle.START -> {
                         activeDraggingHandle = DragHandle.START
@@ -180,17 +190,37 @@ class TrimmerWaveformView @JvmOverloads constructor(
                         onRangeEditStartedListener?.invoke()
                         return true
                     }
-                    TrimmerMath.Handle.NONE -> return true
+                    TrimmerMath.Handle.NONE -> {
+                        if (playbackPositionMs >= 0L) {
+                            val playheadX = timeToX(playbackPositionMs.toFloat())
+                            if (abs(touchX - playheadX) <= handleTouchRadiusPx) {
+                                draggingPlayhead = true
+                                parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                        }
+                        return true
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (activeDraggingHandle != null) {
+                if (draggingPlayhead) {
+                    var timeMs = xToTime(event.x)
+                    if (snapEnabled && amplitudes.isNotEmpty()) {
+                        val radius = (durationMs / zoomFromMs.let { zoomToMs - zoomFromMs }.coerceAtLeast(1f)) * (36f * density / w)
+                        timeMs = TrimmerSafety.snapToQuietest(amplitudes.toList(), timeMs, durationMs, radius)
+                    }
+                    onPlayheadDragListener?.invoke(timeMs)
+                    invalidate()
+                    return true
+                }
+                val draggingHandle = activeDraggingHandle
+                if (draggingHandle != null) {
                     var time = xToTime(event.x)
                     if (snapEnabled && amplitudes.isNotEmpty()) {
                         val radius = (durationMs / zoomFromMs.let { zoomToMs - zoomFromMs }.coerceAtLeast(1f)) * (36f * density / w)
                         time = TrimmerSafety.snapToQuietest(amplitudes.toList(), time, durationMs, radius)
                     }
-                    when (activeDraggingHandle) {
+                    when (draggingHandle) {
                         DragHandle.START -> {
                             if (time < selectionEndMs - TrimmerMath.MIN_SELECTION_MS) {
                                 selectionStartMs = time
@@ -207,7 +237,6 @@ class TrimmerWaveformView @JvmOverloads constructor(
                                 invalidate()
                             }
                         }
-                        null -> {}
                     }
                     return true
                 }
@@ -237,6 +266,12 @@ class TrimmerWaveformView @JvmOverloads constructor(
                 val wasPanning = panning
                 activeDraggingHandle = null
                 panning = false
+                if (draggingPlayhead) {
+                    draggingPlayhead = false
+                    parent?.requestDisallowInterceptTouchEvent(false)
+                    onPlayheadDragEndedListener?.invoke()
+                    return true
+                }
                 parent?.requestDisallowInterceptTouchEvent(false)
                 if (wasDraggingHandle) {
                     onRangeEditEndedListener?.invoke()
@@ -250,10 +285,24 @@ class TrimmerWaveformView @JvmOverloads constructor(
         return super.onTouchEvent(event)
     }
 
+    private fun currentProgressMs(): Float =
+        if (playbackPositionMs >= 0L) {
+            playbackPositionMs.toFloat().coerceIn(0f, durationMs)
+        } else {
+            selectionStartMs.coerceIn(0f, durationMs)
+        }
+
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = "android.widget.SeekBar"
         info.contentDescription = describeState()
+        info.rangeInfo = AccessibilityNodeInfo.RangeInfo.obtain(
+            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
+            0f,
+            durationMs.coerceAtLeast(1f),
+            currentProgressMs(),
+        )
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS)
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(A11Y_SEEK_BACKWARD, context.getString(R.string.trim_a11y_seek_back)))
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(A11Y_SEEK_FORWARD, context.getString(R.string.trim_a11y_seek_forward)))
         info.addAction(AccessibilityNodeInfo.AccessibilityAction(A11Y_PAN_LEFT, context.getString(R.string.trim_a11y_pan_left)))
@@ -263,6 +312,18 @@ class TrimmerWaveformView @JvmOverloads constructor(
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
         val span = (zoomToMs - zoomFromMs).coerceAtLeast(1f)
         return when (action) {
+            android.R.id.accessibilityActionSetProgress -> {
+                if (arguments == null ||
+                    !arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
+                ) {
+                    return false
+                }
+                val value = arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)
+                if (value.isNaN()) return false
+                val target = value.coerceIn(0f, durationMs)
+                onSeekListener?.invoke(target)
+                true
+            }
             A11Y_SEEK_FORWARD, A11Y_SEEK_BACKWARD -> {
                 val base = if (playbackPositionMs >= 0L) playbackPositionMs.toFloat() else selectionStartMs
                 val target = (base + if (action == A11Y_SEEK_FORWARD) A11Y_SEEK_STEP_MS else -A11Y_SEEK_STEP_MS)

@@ -9,6 +9,8 @@ enum class MoveFailure {
     RENAME_FAILED,
     COPY_FAILED,
     VERIFY_FAILED,
+    /** The copy verified, but the old file could not be removed. */
+    SOURCE_DELETE_FAILED,
 }
 
 /**
@@ -72,9 +74,16 @@ object FileMover {
                 removePartial(to, ops)
                 return MoveOutcome.failed(from, to, MoveFailure.VERIFY_FAILED)
             }
-            if (!ops.delete(from)) {
-                // Two copies are safe; the file is readable at its new path.
-                return MoveOutcome.moved(from, to)
+            // Remove the old file, retrying once, and never report a completed
+            // move while both copies exist: the caller would switch its path
+            // while the old file stayed behind.
+            var sourceRemoved = ops.delete(from)
+            if (!sourceRemoved && ops.exists(from)) {
+                sourceRemoved = ops.delete(from)
+            }
+            if (!sourceRemoved && ops.exists(from)) {
+                removePartial(to, ops)
+                return MoveOutcome.failed(from, to, MoveFailure.SOURCE_DELETE_FAILED)
             }
             MoveOutcome.moved(from, to)
         } catch (e: Exception) {

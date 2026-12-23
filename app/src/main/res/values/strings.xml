@@ -860,6 +860,7 @@
     <string name="settings_hub_about_subtitle">Version, what\'s new, report a bug</string>
     <string name="sleep_timer_active_countdown">Timer set · %1$s left</string>
     <string name="eq_active_preset">Active preset: %1$s</string>
+    <string name="eq_preset_custom">Custom</string>
     <string name="skip_tips_title">Skip tips and guides</string>
     <string name="skip_tips_desc">Do not show What\'s new cards or page guides. You can still open What\'s new from Settings.</string>
     <string name="skip_all_tips">Skip all tips</string>

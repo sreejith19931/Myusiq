@@ -11,6 +11,10 @@ import java.io.File
 
 object FileTagEditor {
 
+    /** How many failed-restore copies stay in the cache, and for how long. */
+    private const val KEEP_RECOVERY_BACKUPS = 3
+    private const val RECOVERY_BACKUP_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000L
+
     /** Field values a caller expects on disk after a write. */
     data class ExpectedTags(
         val title: String? = null,
@@ -298,6 +302,7 @@ object FileTagEditor {
             }
 
             MediaScannerScans.scan(context, filePath)
+            cleanupRecoveryBackups(context)
             return TagWriteOutcome.saved(filePath)
         } catch (e: Exception) {
             Log.e("FileTagEditor", "Tag edit failed for $filePath", e)
@@ -308,20 +313,55 @@ object FileTagEditor {
             check.delete()
             // The copy of the original is only removed when the file is safe.
             if (!keepBackup) backup.delete()
+            if (keepBackup) cleanupRecoveryBackups(context)
         }
     }
 
     /** Returns true when the file is safe again (restored, or nothing to restore). */
     private fun restoreOriginal(context: Context, backup: File, trackUri: Uri): Boolean {
         if (!backup.exists() || backup.length() == 0L) return true
-        return if (copyFileToUri(context, backup, trackUri)) {
+        val restored = copyFileToUri(context, backup, trackUri) &&
+            descriptorSize(context, trackUri) == backup.length()
+        return if (restored) {
             Log.d("FileTagEditor", "Original bytes restored for $trackUri")
+            cleanupRecoveryBackups(context)
             true
         } else {
             // Keep the copy instead of deleting the only remaining original.
             Log.e("FileTagEditor", "Could not restore the original bytes for $trackUri; the copy stays at ${backup.absolutePath}")
+            cleanupRecoveryBackups(context)
             false
         }
+    }
+
+    /**
+     * Removes old recovery copies (`tag_orig_*`, `lyrics_orig_*`) from the
+     * cache directory. The newest few and copies younger than a week are kept
+     * so a failed rollback can still be recovered, but copies never pile up
+     * without bound. Safe to call from a background thread.
+     */
+    fun cleanupRecoveryBackups(context: Context) {
+        try {
+            val dir = context.cacheDir ?: return
+            val copies = dir.listFiles { file ->
+                file.isFile && (file.name.startsWith("tag_orig_") || file.name.startsWith("lyrics_orig_"))
+            }?.sortedByDescending { it.lastModified() } ?: return
+            val now = System.currentTimeMillis()
+            copies.forEachIndexed { index, file ->
+                val old = now - file.lastModified() > RECOVERY_BACKUP_MAX_AGE_MS
+                if (index >= KEEP_RECOVERY_BACKUPS || old) {
+                    runCatching { file.delete() }
+                }
+            }
+        } catch (e: Exception) {
+            Log.d("FileTagEditor", "Could not prune recovery copies: ${e.message}")
+        }
+    }
+
+    private fun descriptorSize(context: Context, uri: Uri): Long = try {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: -1L
+    } catch (_: Exception) {
+        -1L
     }
 
     private fun copyUriToFile(context: Context, uri: Uri, target: File): Boolean = try {
@@ -334,18 +374,26 @@ object FileTagEditor {
     }
 
     private fun copyFileToUri(context: Context, source: File, uri: Uri): Boolean {
+        val expected = source.length()
         for (mode in arrayOf("rwt", "w")) {
             try {
-                val descriptor = context.contentResolver.openFileDescriptor(uri, mode)
-                if (descriptor != null) {
-                    descriptor.use { pfd ->
-                        java.io.FileOutputStream(pfd.fileDescriptor).use { output ->
-                            source.inputStream().use { input -> input.copyTo(output) }
-                            output.flush()
-                        }
+                val descriptor = context.contentResolver.openFileDescriptor(uri, mode) ?: continue
+                descriptor.use { pfd ->
+                    java.io.FileOutputStream(pfd.fileDescriptor).use { output ->
+                        // Start from an empty stream: a provider whose "w"
+                        // mode does not truncate would otherwise keep trailing
+                        // bytes when the new content is shorter.
+                        output.channel.truncate(0)
+                        output.channel.position(0)
+                        source.inputStream().use { input -> input.copyTo(output) }
+                        output.flush()
+                        try { output.fd.sync() } catch (_: Exception) {}
+                        output.channel.truncate(expected)
                     }
-                    return true
                 }
+                // Only a write whose resulting length is proven is accepted.
+                if (descriptorSize(context, uri) == expected) return true
+                Log.d("FileTagEditor", "Write mode '$mode' left a wrong size for $uri")
             } catch (e: Exception) {
                 Log.d("FileTagEditor", "Write mode '$mode' failed for $uri: ${e.message}")
             }
@@ -422,7 +470,10 @@ object FileTagEditor {
             if (want == null) return true
             val wanted = want.map { it.trim() }.filter { it.isNotEmpty() }
             val have = readMulti(tag, key)
-            return have.map { it.lowercase() } == wanted.map { it.lowercase() }
+            if (have.map { it.lowercase() } == wanted.map { it.lowercase() }) return true
+            // A format with one value per field stores the joined app form.
+            val joined = TagValues.joinMulti(wanted)
+            return have.size == 1 && have[0].equals(joined, ignoreCase = true)
         }
         fun sameNumber(key: FieldKey, want: Int?): Boolean {
             if (want == null) return true
@@ -475,15 +526,24 @@ object FileTagEditor {
         val wrote = runCatching {
             tag.setField(key, *clean.toTypedArray())
         }.isSuccess
-        if (!wrote || readMulti(tag, key).size < clean.size) {
-            runCatching { tag.setField(key, clean.joinToString("; ")) }
+        val storedCount = runCatching { tag.getAll(key) }.getOrDefault(emptyList()).size
+        if (!wrote || storedCount < clean.size) {
+            // Single-value format: one explicit app format, escaped so a
+            // ";" or "\" inside a name is not read as a separator.
+            runCatching { tag.setField(key, TagValues.joinMulti(clean)) }
         }
     }
 
-    /** Reads a possibly multi-value field, also splitting one "; "-joined value. */
+    /**
+     * Reads a field's real values without splitting arbitrary raw tag text.
+     * Only a value carrying this app's escape markers is decoded back to the
+     * list it was joined from.
+     */
     private fun readMulti(tag: Tag, key: FieldKey): List<String> =
         runCatching { tag.getAll(key) }.getOrDefault(emptyList())
-            .flatMap { it.split(';', '|') }
+            .flatMap { value ->
+                if (value.contains('\\')) TagValues.splitMulti(value) else listOf(value)
+            }
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinctBy { it.lowercase() }
@@ -580,6 +640,7 @@ object FileTagEditor {
                 return TagWriteOutcome.failed(file.absolutePath, TagWriteFailure.SWAP)
             }
             MediaScannerScans.scan(context, file.absolutePath)
+            cleanupRecoveryBackups(context)
             return TagWriteOutcome.saved(file.absolutePath)
         } catch (e: Exception) {
             Log.e("FileTagEditor", "Lyrics tag write failed for ${file.absolutePath}", e)
@@ -589,6 +650,7 @@ object FileTagEditor {
             working.delete()
             check.delete()
             if (!keepBackup) backup.delete()
+            if (keepBackup) cleanupRecoveryBackups(context)
         }
     }
 

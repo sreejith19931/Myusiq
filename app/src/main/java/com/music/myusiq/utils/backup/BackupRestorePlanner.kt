@@ -31,20 +31,25 @@ object BackupRestorePlanner {
     )
 
     /**
-     * Path first, then the scanner's path hash, then the old id only when no
-     * path was stored.
+     * Path first, then the scanner's path hash only when the file exists in
+     * this phone's library ([existingPaths], lowercased normalised paths), then
+     * the old id only when no path was stored. A missing file is unresolved
+     * instead of becoming a ghost hash-id row.
      */
     fun resolveId(
         path: String?,
         legacyId: String?,
         mediaIdsByPath: Map<String, String>,
         normalize: (String) -> String = { it },
+        existingPaths: Set<String> = emptySet(),
     ): String? {
         val cleanPath = path?.takeIf { it.isNotBlank() }
         if (cleanPath != null) {
             val normalised = normalize(cleanPath)
-            mediaIdsByPath[normalised.lowercase()]?.let { return it }
-            return PathNormalizer.canonicalId(normalised).toString()
+            val key = normalised.lowercase()
+            mediaIdsByPath[key]?.let { return it }
+            if (key in existingPaths) return PathNormalizer.canonicalId(normalised).toString()
+            return null
         }
         return legacyId?.takeIf { it.isNotBlank() }
     }
@@ -54,12 +59,13 @@ object BackupRestorePlanner {
         entries: List<BackupTrack>,
         mediaIdsByPath: Map<String, String>,
         normalize: (String) -> String = { it },
+        existingPaths: Set<String> = emptySet(),
     ): Pair<List<TrackEntity>, Counts> {
         val resolved = ArrayList<TrackEntity>(entries.size)
         val seen = HashSet<String>()
         var skipped = 0
         for (entry in entries) {
-            val id = resolveId(entry.path, entry.id, mediaIdsByPath, normalize)
+            val id = resolveId(entry.path, entry.id, mediaIdsByPath, normalize, existingPaths)
             if (id == null) {
                 skipped++
                 continue
@@ -84,11 +90,12 @@ object BackupRestorePlanner {
         entries: List<BackupHistory>,
         mediaIdsByPath: Map<String, String>,
         normalize: (String) -> String = { it },
+        existingPaths: Set<String> = emptySet(),
     ): Pair<List<SongHistory>, Counts> {
         val resolved = ArrayList<SongHistory>(entries.size)
         var skipped = 0
         for (entry in entries) {
-            val id = resolveId(entry.path, entry.songId, mediaIdsByPath, normalize)
+            val id = resolveId(entry.path, entry.songId, mediaIdsByPath, normalize, existingPaths)
             if (id == null) {
                 skipped++
                 continue
@@ -112,11 +119,12 @@ object BackupRestorePlanner {
         entries: List<BackupMoodProfile>,
         mediaIdsByPath: Map<String, String>,
         normalize: (String) -> String = { it },
+        existingPaths: Set<String> = emptySet(),
     ): Pair<List<MoodProfile>, Counts> {
         val resolved = ArrayList<MoodProfile>(entries.size)
         var skipped = 0
         for (entry in entries) {
-            val id = resolveId(entry.path, entry.trackId, mediaIdsByPath, normalize)
+            val id = resolveId(entry.path, entry.trackId, mediaIdsByPath, normalize, existingPaths)
             if (id == null) {
                 skipped++
                 continue
@@ -141,11 +149,12 @@ object BackupRestorePlanner {
         entries: List<BackupPlaylistTrack>,
         mediaIdsByPath: Map<String, String>,
         normalize: (String) -> String = { it },
+        existingPaths: Set<String> = emptySet(),
     ): Pair<List<PlaylistTrackTarget>, Counts> {
         val resolved = ArrayList<PlaylistTrackTarget>(entries.size)
         var skipped = 0
         for (entry in entries) {
-            val id = resolveId(entry.path, entry.trackId, mediaIdsByPath, normalize)
+            val id = resolveId(entry.path, entry.trackId, mediaIdsByPath, normalize, existingPaths)
             if (id == null) {
                 skipped++
                 continue

@@ -52,11 +52,16 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     private var scopeFolders: Set<String> = emptySet()
 
     private var duplicateGroups: List<List<Song>> = emptyList()
+    private var duplicateSizes: Map<Long, Long> = emptyMap()
     private var allFixCandidates: List<Song> = emptyList()
     private var activeScanJob: kotlinx.coroutines.Job? = null
+    private var autoFixJob: kotlinx.coroutines.Job? = null
 
     override fun onDestroyView() {
         activeScanJob?.cancel()
+        activeScanJob = null
+        autoFixJob?.cancel()
+        autoFixJob = null
         super.onDestroyView()
     }
 
@@ -107,18 +112,24 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
 
         if (arguments?.getBoolean("auto_start_scan", false) == true) {
             arguments?.putBoolean("auto_start_scan", false)
-            view.post {
-                // A fresh background scan may already be persisted — open it
-                // directly instead of re-scanning the whole library online.
-                val cached = com.music.myusiq.utils.JanitorResultsCache.rebuildItems(
-                    requireContext().applicationContext,
-                    viewModel.songsLibrary.value
-                )
-                if (cached.isNotEmpty()) {
-                    viewModel.showCachedJanitorResults(cached)
-                    JanitorReviewBottomSheet().show(parentFragmentManager, JanitorReviewBottomSheet.TAG)
-                } else {
-                    startAutoFix()
+            val appContext = context?.applicationContext
+            if (appContext != null) {
+                view.post {
+                    if (view == null || !isAdded) return@post
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        // A fresh background scan may already be persisted — open it
+                        // directly instead of re-scanning the whole library online.
+                        val cached = withContext(Dispatchers.IO) {
+                            JanitorResultsCache.rebuildItems(appContext, viewModel.songsLibrary.value)
+                        }
+                        if (view == null || !isAdded) return@launch
+                        if (cached.isNotEmpty()) {
+                            viewModel.showCachedJanitorResults(cached)
+                            JanitorReviewBottomSheet().show(parentFragmentManager, JanitorReviewBottomSheet.TAG)
+                        } else {
+                            startAutoFix()
+                        }
+                    }
                 }
             }
         }
@@ -286,38 +297,53 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     }
 
     private fun startAutoFix() {
+        if (view == null || !isAdded) return
         val allSongs = scopedSongs(viewModel.songsLibrary.value)
         if (allSongs.isEmpty()) {
             val message = if (scopeFolders.isEmpty()) R.string.janitor_no_tracks else R.string.janitor_scope_none
-            Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+            Toast.makeText(requireContext().applicationContext, message, Toast.LENGTH_SHORT).show()
             return
         }
 
-        val appContext = requireContext().applicationContext
+        val appContext = context?.applicationContext ?: return
+        val existingCandidates = allFixCandidates
+        if (existingCandidates.isNotEmpty()) {
+            com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(appContext)
+            showUnifiedJanitorDialog(existingCandidates)
+            return
+        }
 
         // One action for every field: the scan reads the file, the names and
-        // the online match, and proposes one merged fix per track.
-        val candidates = if (allFixCandidates.isNotEmpty()) {
-            allFixCandidates
-        } else {
-            allSongs.filter { song -> needsFixOrArtwork(appContext, song) }
-        }
+        // the online match, and proposes one merged fix per track. Checking
+        // artwork files and metadata happens off the main thread.
+        autoFixJob?.cancel()
+        tvAutoFixStatus.text = getString(R.string.janitor_checking_health)
+        btnAutoFixAll.isEnabled = false
+        autoFixJob = viewLifecycleOwner.lifecycleScope.launch {
+            val candidates = withContext(Dispatchers.IO) {
+                allSongs.filter { song -> needsFixOrArtwork(appContext, song) }
+            }
+            if (view == null || !isAdded) return@launch
+            btnAutoFixAll.isEnabled = !viewModel.isJanitorScanning.value
+            if (candidates.isEmpty()) {
+                tvAutoFixStatus.text = getString(R.string.janitor_clean_hint)
+                Toast.makeText(
+                    appContext,
+                    R.string.janitor_all_up_to_date,
+                    Toast.LENGTH_SHORT
+                ).show()
+                return@launch
+            }
 
-        if (candidates.isEmpty()) {
-            Toast.makeText(
-                requireContext(),
-                R.string.janitor_all_up_to_date,
-                Toast.LENGTH_SHORT
-            ).show()
-            return
+            com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(appContext)
+            showUnifiedJanitorDialog(candidates)
         }
-
-        com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(appContext)
-        showUnifiedJanitorDialog(candidates)
     }
 
     private fun showUnifiedJanitorDialog(tracksToScan: List<Song>) {
-        viewModel.startJanitorScan(tracksToScan, requireContext())
+        if (view == null || !isAdded) return
+        val appContext = context?.applicationContext ?: return
+        viewModel.startJanitorScan(tracksToScan, appContext)
         val bottomSheet = JanitorReviewBottomSheet()
         bottomSheet.show(parentFragmentManager, JanitorReviewBottomSheet.TAG)
     }
@@ -362,36 +388,58 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
 
     @SuppressLint("SetTextI18n")
     private fun performScan() {
+        if (view == null || !isAdded) return
+        activeScanJob?.cancel()
+        activeScanJob = null
         val allSongs = viewModel.songsLibrary.value
         if (allSongs.isEmpty()) {
+            duplicateGroups = emptyList()
+            duplicateSizes = emptyMap()
+            allFixCandidates = emptyList()
+            btnCleanDuplicates.isEnabled = false
             tvDuplicateStatus.text = getString(R.string.janitor_no_songs)
             tvAutoFixStatus.text = getString(R.string.janitor_no_songs)
             return
         }
 
-        val appContext = requireContext().applicationContext
+        val appContext = context?.applicationContext ?: return
+        tvAutoFixStatus.text = getString(R.string.janitor_checking_health)
+        tvDuplicateStatus.text = getString(R.string.janitor_checking_health)
+        btnCleanDuplicates.isEnabled = false
 
-        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
-            val prefs = com.music.myusiq.utils.MyusiqPrefs.get(requireContext())
+        activeScanJob = viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
+            val scopedLibrary = scopedSongs(allSongs)
             // A previous install's processed record survives data clears —
             // treat it as "the initial scan already happened".
-            val initialScanDone = com.music.myusiq.utils.MyusiqPrefs
-                .isJanitorInitialScanDone(appContext) ||
-                com.music.myusiq.utils.JanitorProcessedCache.hasRecords(appContext)
-
-            val scopedLibrary = scopedSongs(allSongs)
-            // Duplicate cleanup is part of the same pass, so it follows the
-            // same folder scope; it used to inspect and delete unscoped tracks.
-            val groups = com.music.myusiq.ui.janitor.JanitorDuplicates.findGroups(scopedLibrary) {
-                calculateSongQualityScore(it)
+            val initialScanDone = withContext(Dispatchers.IO) {
+                com.music.myusiq.utils.MyusiqPrefs
+                    .isJanitorInitialScanDone(appContext) ||
+                    com.music.myusiq.utils.JanitorProcessedCache.hasRecords(appContext)
             }
 
-            val missingArt = scopedLibrary
-                .distinctBy { PlatformUtils.normalizePath(it.path) }
-                .filter { song ->
-                    val artFile = ArtworkUtils.getArtworkFile(appContext, song.id, song.path, song.album)
-                    artFile == null || !artFile.exists() || artFile.length() == 0L
+            // Duplicate cleanup is part of the same pass, so it follows the
+            // same folder scope; it used to inspect and delete unscoped tracks.
+            // Quality scoring and size lookups touch the disk, so they run on IO.
+            val (groups, fileSizes) = withContext(Dispatchers.IO) {
+                val found = com.music.myusiq.ui.janitor.JanitorDuplicates.findGroups(scopedLibrary) {
+                    calculateSongQualityScore(it)
                 }
+                // Cache duplicate file sizes once for the cleanup preview dialog
+                // instead of calling File.length() on the main thread per row.
+                val sizes = found.flatten()
+                    .distinctBy { it.id }
+                    .associate { it.id to File(it.path).length() }
+                found to sizes
+            }
+
+            val missingArt = withContext(Dispatchers.IO) {
+                scopedLibrary
+                    .distinctBy { PlatformUtils.normalizePath(it.path) }
+                    .filter { song ->
+                        val artFile = ArtworkUtils.getArtworkFile(appContext, song.id, song.path, song.album)
+                        artFile == null || !artFile.exists() || artFile.length() == 0L
+                    }
+            }
 
             val toRepair = scopedLibrary.filter { song ->
                 isMessyOrUnknownTrack(song)
@@ -403,12 +451,11 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                 (missingArt + toRepair).distinctBy { it.id }
             }
 
-            if (!isAdded) return@launch
-
             withContext(Dispatchers.Main) {
-                if (!isAdded) return@withContext
-                
+                if (view == null || !isAdded) return@withContext
+
                 duplicateGroups = groups
+                duplicateSizes = fileSizes
                 allFixCandidates = consolidatedCandidates
 
                 val totalDuplicates = groups.sumOf { it.size - 1 }
@@ -416,6 +463,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                 // "Find duplicates" stays on the page: the user asks for the
                 // groups, the page does not decide for them.
                 btnCleanDuplicates.isVisible = true
+                btnCleanDuplicates.isEnabled = true
 
                 updateScopeStatus()
 
@@ -438,6 +486,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                 }
                 tvAutoFixStatus.text = statusMessage
                 btnAutoFixAll.isVisible = consolidatedCandidates.isNotEmpty()
+                btnAutoFixAll.isEnabled = !viewModel.isJanitorScanning.value
                 btnRescanAllTracks.isVisible = allSongs.isNotEmpty()
                 updateUndoCardVisibility()
             }
@@ -450,15 +499,22 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
     }
 
     private fun performRevertMetadataFix() {
-        val ctx = requireContext()
-        MaterialAlertDialogBuilder(ctx)
+        if (view == null || !isAdded) return
+        val dialogContext = context ?: return
+        val appContext = dialogContext.applicationContext
+        MaterialAlertDialogBuilder(dialogContext)
             .setTitle(R.string.janitor_revert_title)
             .setMessage(R.string.janitor_revert_message)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.janitor_revert_action) { _, _ ->
-                Toast.makeText(ctx, R.string.janitor_reverting, Toast.LENGTH_SHORT).show()
-                viewModel.revertLastMetadataFix(ctx) { count ->
-                    Toast.makeText(ctx, getString(R.string.janitor_reverted, count), Toast.LENGTH_LONG).show()
+                Toast.makeText(appContext, R.string.janitor_reverting, Toast.LENGTH_SHORT).show()
+                viewModel.revertLastMetadataFix(appContext) revert@{ count ->
+                    Toast.makeText(
+                        appContext,
+                        appContext.getString(R.string.janitor_reverted, count),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    if (view == null || !isAdded) return@revert
                     updateUndoCardVisibility()
                     performScan()
                 }
@@ -482,7 +538,12 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
             val header = getString(R.string.janitor_duplicate_group, index + 1, group.first().title)
             val files = group.take(4).mapIndexed { fileIndex, song ->
                 val ext = File(song.path).extension.uppercase().ifBlank { getString(R.string.janitor_unknown_format) }
-                val sizeMb = String.format(java.util.Locale.US, "%.1f MB", File(song.path).length() / (1024.0 * 1024.0))
+                val sizeBytes = duplicateSizes[song.id] ?: song.size
+                val sizeMb = String.format(
+                    java.util.Locale.US,
+                    "%.1f MB",
+                    sizeBytes / (1024.0 * 1024.0),
+                )
                 val line = getString(R.string.janitor_duplicate_file, song.title, ext, sizeMb)
                 if (fileIndex == 0) "• $line (${getString(R.string.janitor_duplicate_keep)})" else "• $line"
             }.joinToString("\n")
@@ -513,6 +574,7 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
                     }
                     val intent = MediaStore.createDeleteRequest(appContext.contentResolver, uris)
                     withContext(Dispatchers.Main) {
+                        if (view == null || !isAdded) return@withContext
                         // Mood profiles are dropped in processTrackDeletion()
                         // only after the user confirms the system delete dialog.
                         // Cancelling leaves the mood data intact (R23).
@@ -525,22 +587,21 @@ class LibraryJanitorFragment : Fragment(R.layout.fragment_library_janitor) {
             }
             val result = deleteDuplicateFiles(appContext, songsToDelete)
             withContext(Dispatchers.Main) {
-                if (!isAdded) return@withContext
+                if (view == null || !isAdded) return@withContext
                 if (result.deletedIds.isNotEmpty()) {
                     viewModel.invalidateMoodProfilesFor(result.deletedIds)
                 }
-                val ctx = requireContext()
                 val message = if (result.failedNames.isEmpty()) {
-                    ctx.getString(R.string.janitor_deleted_files, result.deletedIds.size)
+                    appContext.getString(R.string.janitor_deleted_files, result.deletedIds.size)
                 } else {
-                    ctx.getString(
+                    appContext.getString(
                         R.string.janitor_deleted_files_failed,
                         result.deletedIds.size,
                         result.failedNames.size,
                         result.failedNames.joinToString(", "),
                     )
                 }
-                Toast.makeText(ctx, message, Toast.LENGTH_LONG).show()
+                Toast.makeText(appContext, message, Toast.LENGTH_LONG).show()
                 viewModel.forceScanMediaLibrary()
             }
         }

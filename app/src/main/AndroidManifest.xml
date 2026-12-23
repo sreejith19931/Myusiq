@@ -80,12 +80,10 @@
             android:configChanges="screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustNothing"
             android:theme="@style/Theme_Myusiq">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="myusiq" android:host="action" />
-            </intent-filter>
+            <!-- No public intent filter: deep links (myusiq://action/...) are
+                 only accepted from the app's own explicit launcher shortcuts
+                 and PendingIntents. A BROWSABLE VIEW filter here let any app
+                 or web page start playback or launch the Janitor. -->
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 

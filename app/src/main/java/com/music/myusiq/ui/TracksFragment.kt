@@ -293,10 +293,15 @@ class TracksFragment : Fragment(), BackPressHandler {
     }
 
     private fun showBatchAddToPlaylistDialog() {
+        // Writes finish after this fragment may be gone; keep a safe app context
+        // for the result toast and only touch views while still attached.
+        val appContext = context?.applicationContext ?: return
         viewLifecycleOwner.lifecycleScope.launch {
             val playlists = viewModel.allPlaylists.first()
+            if (view == null || !isAdded) return@launch
+            val dialogContext = context ?: return@launch
             val names = playlists.map { it.name }.toTypedArray()
-            MaterialAlertDialogBuilder(requireContext())
+            MaterialAlertDialogBuilder(dialogContext)
                 .setTitle(R.string.add_to_playlist)
                 .setItems(names) { _, which ->
                     // The message waits for the writes and reports the real count.
@@ -309,15 +314,19 @@ class TracksFragment : Fragment(), BackPressHandler {
                             if (added) done++
                             if (index == ids.lastIndex) {
                                 val message = if (done > 0) {
-                                    getString(R.string.tracks_added_to_playlist, done, playlistLabel)
+                                    appContext.getString(
+                                        R.string.tracks_added_to_playlist,
+                                        done,
+                                        playlistLabel,
+                                    )
                                 } else {
-                                    getString(R.string.add_to_playlist_failed)
+                                    appContext.getString(R.string.add_to_playlist_failed)
                                 }
-                                Toast.makeText(requireContext(), message, Toast.LENGTH_SHORT).show()
+                                Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
-                    toggleSelectionMode()
+                    if (view != null && isAdded) toggleSelectionMode()
                 }
                 .setNegativeButton(R.string.cancel, null)
                 .show()
@@ -768,6 +777,10 @@ class TracksFragment : Fragment(), BackPressHandler {
         }
     }
 
+    // The six-flow combine passes a type-erased Array<Any?>; every cast is a
+    // checked `as?` against the known flow types, so keep the suppression in
+    // one place instead of leaving warnings on the individual lines.
+    @Suppress("UNCHECKED_CAST")
     private fun setupObservers() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -781,7 +794,6 @@ class TracksFragment : Fragment(), BackPressHandler {
                         selectedSongs
                     ) { args: Array<Any?> ->
                         withContext(Dispatchers.Default) {
-                            @Suppress("UNCHECKED_CAST")
                             val allSongs = args[0] as? List<Song> ?: emptyList()
                             val currentSong = args[1] as? Song
                             val isPlaying = args[2] as? Boolean ?: false

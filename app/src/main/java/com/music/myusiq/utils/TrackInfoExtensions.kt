@@ -179,7 +179,7 @@ suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedI
     )
 }
 
-private val ALBUM_ART_BASE_URI = "content://media/external/audio/albumart".toUri()
+private val ALBUM_ART_BASE_URI by lazy { "content://media/external/audio/albumart".toUri() }
 
 fun Song.toMediaItem(parentId: String? = null): MediaItem {
     // SAF-backed songs carry document URIs in path; reconstructing a MediaStore

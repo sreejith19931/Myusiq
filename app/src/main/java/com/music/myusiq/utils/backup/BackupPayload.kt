@@ -30,6 +30,12 @@ data class BackupPayload(
     var bookmarks: List<BackupBookmark>? = null,
     /** Long-track resume spots (PlaybackPersistence). Version 3, optional. */
     var resumePositions: List<BackupResumePosition>? = null,
+    /**
+     * Encoded [BackupSections] chosen for this export. Null in files written
+     * before the marker existed; [BackupSections.presentIn] then infers the
+     * sections from the lists that are present.
+     */
+    var sections: String? = null,
 ) {
     companion object {
         const val FORMAT_NAME = "myusiq-backup"

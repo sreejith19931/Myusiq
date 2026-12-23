@@ -33,6 +33,33 @@ data class BackupSections(
     companion object {
         val ALL = BackupSections()
 
+        /**
+         * Which sections a restore payload actually carries.
+         *
+         * A new file names them explicitly. An older file has no marker, so
+         * only a section with rows in it counts as present: an empty or absent
+         * list must never wipe the matching table on this phone.
+         */
+        fun presentIn(payload: BackupPayload): BackupSections {
+            payload.sections?.let { return decode(it) }
+            return BackupSections(
+                playlists = !payload.playlists.isNullOrEmpty() ||
+                    !payload.smartPlaylists.isNullOrEmpty() ||
+                    !payload.playlistProfiles.isNullOrEmpty(),
+                favorites = !payload.tracks.isNullOrEmpty() ||
+                    !payload.ratings.isNullOrEmpty(),
+                history = !payload.history.isNullOrEmpty() ||
+                    !payload.moodProfiles.isNullOrEmpty() ||
+                    !payload.bookmarks.isNullOrEmpty() ||
+                    !payload.resumePositions.isNullOrEmpty(),
+                edits = !payload.overrides.isNullOrEmpty(),
+                lyrics = !payload.lyrics.isNullOrEmpty(),
+                settings = !payload.prefs.isNullOrEmpty() ||
+                    !payload.folders.isNullOrEmpty() ||
+                    !payload.eqPrefs.isNullOrEmpty(),
+            )
+        }
+
         /** Missing or blank extra means the old full backup. */
         fun decode(raw: String?): BackupSections {
             if (raw == null) return ALL

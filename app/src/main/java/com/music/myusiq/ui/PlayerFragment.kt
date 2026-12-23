@@ -464,6 +464,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     private var volumeHideRunnable: Runnable? = null
+    private var seekStarterRunnable: Runnable? = null
+    private var seekRepeatRunnable: Runnable? = null
+    private var resumeVolumeRefreshRunnable: Runnable? = null
+    private var isSeekLongPressing = false
     private val volumeHandler = Handler(Looper.getMainLooper())
 
     private fun setupListeners() {
@@ -1364,13 +1368,19 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             if (staleContext) return@launch
 
             // The adaptive switch decides whether the cover colour is used.
-            // The average of a cover is often grey, so the tint comes from the
-            // most saturated usable swatch, and the theme colour is the fallback.
+            // The tint follows the prominent (most populous) usable swatch
+            // rather than the most saturated accent, and the theme colour is
+            // the fallback so grey covers stay readable.
             val useAdaptive = themeManager.useAlbumArtThemingFlow.first()
             useAdaptiveCached = useAdaptive
             val themeFallback = ThemeUtils.getThemeColor(context, androidx.appcompat.R.attr.colorPrimary)
             artButtonColor = if (useAdaptive) {
-                AlbumPalette.pick(palette.swatches.map { it.rgb }, themeFallback)
+                AlbumPalette.pickProminent(
+                    palette.swatches.map {
+                        AlbumPalette.WeightedSwatch(it.rgb, it.population)
+                    },
+                    themeFallback,
+                )
             } else {
                 null
             }
@@ -2422,38 +2432,57 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         animationHelper.animateButton(view)
     }
 
+    private fun cancelSeekCallbacks() {
+        seekStarterRunnable?.let { volumeHandler.removeCallbacks(it) }
+        seekStarterRunnable = null
+        seekRepeatRunnable?.let { volumeHandler.removeCallbacks(it) }
+        seekRepeatRunnable = null
+        isSeekLongPressing = false
+    }
+
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     private fun setupSeekButtons() {
-        var isLongPressing = false
-        val seekRunnable = object : Runnable {
+        cancelSeekCallbacks()
+        val repeatRunnable = object : Runnable {
             override fun run() {
-                if (isLongPressing) {
+                if (view == null || !isAdded) {
+                    cancelSeekCallbacks()
+                    return
+                }
+                if (isSeekLongPressing) {
                     if (btnForward.isPressed) viewModel.fastForward(5000)
                     else if (btnRewind.isPressed) viewModel.fastRewind(5000)
-                    volumeHandler.postDelayed(this, 300)
+                    if (isSeekLongPressing && view != null && isAdded) {
+                        volumeHandler.postDelayed(this, 300)
+                    }
                 }
             }
         }
+        seekRepeatRunnable = repeatRunnable
 
         val touchListener = View.OnTouchListener { v, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    isLongPressing = false
-                    volumeHandler.postDelayed({
+                    cancelSeekCallbacks()
+                    val starter = Runnable {
+                        seekStarterRunnable = null
+                        if (view == null || !isAdded) return@Runnable
                         if (v.isPressed) {
-                            isLongPressing = true
-                            volumeHandler.post(seekRunnable)
+                            isSeekLongPressing = true
+                            volumeHandler.post(repeatRunnable)
                         }
-                    }, 500)
+                    }
+                    seekStarterRunnable = starter
+                    volumeHandler.postDelayed(starter, 500)
                     animateButton(v)
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (!isLongPressing && event.action == MotionEvent.ACTION_UP) {
+                    val wasLongPressing = isSeekLongPressing
+                    cancelSeekCallbacks()
+                    if (!wasLongPressing && event.action == MotionEvent.ACTION_UP) {
                         if (v.id == R.id.btnFullForward) viewModel.fastForward(5000)
                         else viewModel.fastRewind(5000)
                     }
-                    isLongPressing = false
-                    volumeHandler.removeCallbacks(seekRunnable)
                 }
             }
             false
@@ -2740,14 +2769,17 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             )
             
             // Refresh volume UI on resume (handles Bluetooth connection changes while app was backgrounded)
-            view?.postDelayed({
-                if (isAdded) {
-                    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                    val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-                    sbVolume.progress = current
-                    updateVolumeText(current, max)
-                }
-            }, 500)
+            resumeVolumeRefreshRunnable?.let { volumeHandler.removeCallbacks(it) }
+            val refresh = Runnable {
+                resumeVolumeRefreshRunnable = null
+                if (view == null || !isAdded) return@Runnable
+                val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                sbVolume.progress = current
+                updateVolumeText(current, max)
+            }
+            resumeVolumeRefreshRunnable = refresh
+            volumeHandler.postDelayed(refresh, 500)
         } catch (e: Exception) {
             Log.e("PlayerFragment", "Error registering volume receiver", e)
         }
@@ -2860,7 +2892,14 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     }
 
     override fun onDestroyView() {
-        // A prompt or a lyric load must not outlive the view it was built for.
+        // Handler callbacks (long-press seek, volume timers, delayed resume
+        // refresh) must not outlive the view they were built for.
+        cancelSeekCallbacks()
+        resumeVolumeRefreshRunnable?.let { volumeHandler.removeCallbacks(it) }
+        resumeVolumeRefreshRunnable = null
+        volumeHideRunnable?.let { volumeHandler.removeCallbacks(it) }
+        volumeHideRunnable = null
+        volumeHandler.removeCallbacksAndMessages(null)
         lyricsLoadJob?.cancel()
         lyricsLoadJob = null
         lyricsPromptDialog?.dismiss()

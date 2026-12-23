@@ -37,8 +37,10 @@ class BugRegressionTest {
 
     @Test fun bug01_serviceDestroySnapshotsOffMainThread() {
         val s = src("service/PlaybackService.kt")
-        assertTrue(has(s, "capturePlaybackSnapshot", "runBlocking", "persistPlaybackSnapshot"))
-        assertTrue(s.indexOf("capturePlaybackSnapshot") < s.indexOf("runBlocking"))
+        assertTrue(has(s, "capturePlaybackSnapshot", "persistPlaybackSnapshot"))
+        // M21: onDestroy must not block the main thread waiting on storage.
+        assertFalse("runBlocking came back in PlaybackService", s.contains("runBlocking"))
+        assertTrue(s.contains("CoroutineScope(Dispatchers.IO)"))
     }
 
     @Test fun bug02_trimmerReplaceKeepsRollbackAndRejectsFades() {

@@ -223,7 +223,53 @@ object CloudMetadataResolver {
             .trim()
     }
 
-    private fun calculateTokenSimilarity(s1: String, s2: String): Double {
+    /**
+     * Recording-version qualifiers ("unplugged", "live", "remix", "slowed",
+     * ...). Two titles with different sets describe different recordings even
+     * when one title is a prefix of the other, so they must never be merged
+     * or treated as the same match.
+     */
+    private val VERSION_QUALIFIERS: List<Pair<Regex, String>> = listOf(
+        Regex("""\bunplugged\b""") to "unplugged",
+        Regex("""\bacoustic\b""") to "acoustic",
+        Regex("""\blive\b""") to "live",
+        Regex("""\bremix(?:ed)?\b""") to "remix",
+        Regex("""\binstrumental\b""") to "instrumental",
+        Regex("""\bkaraoke\b""") to "karaoke",
+        Regex("""\bcover\b""") to "cover",
+        Regex("""\breprise\b""") to "reprise",
+        Regex("""\bdemo\b""") to "demo",
+        Regex("""\borchestral\b|\bsymphonic\b""") to "orchestral",
+        Regex("""\b8d\b""") to "8d",
+        Regex("""\bsped\s*up\b|\bspeed\s*up\b""") to "spedup",
+        Regex("""\bslowed\b""") to "slowed",
+        Regex("""\breverb\b""") to "reverb",
+        Regex("""\bnightcore\b""") to "nightcore",
+        Regex("""\bextended\b""") to "extended",
+        Regex("""\bradio\s+edit\b|\bedit\b""") to "edit",
+        Regex("""\bmashup\b|\bmedley\b""") to "mashup",
+        Regex("""\bbass\s+boosted\b""") to "bassboosted",
+        Regex("""\blo\s*fi\b""") to "lofi",
+        Regex("""\ba\s*cappella\b|\bacapella\b""") to "acapella",
+        Regex("""\bflute\b""") to "flute",
+        Regex("""\bpiano\b""") to "piano",
+        Regex("""\bviolin\b""") to "violin",
+        Regex("""\bfemale\b""") to "female",
+        Regex("""\bmale\b""") to "male",
+    )
+
+    /** Canonical version qualifiers present in [text]; empty for a plain title. */
+    internal fun versionQualifiers(text: String): Set<String> {
+        val norm = normalizeForMatching(text)
+        if (norm.isBlank()) return emptySet()
+        val found = mutableSetOf<String>()
+        for ((regex, tag) in VERSION_QUALIFIERS) {
+            if (regex.containsMatchIn(norm)) found.add(tag)
+        }
+        return found
+    }
+
+    internal fun calculateTokenSimilarity(s1: String, s2: String): Double {
         val norm1 = normalizeForMatching(s1)
         val norm2 = normalizeForMatching(s2)
         if (norm1 == norm2) return 1.0
@@ -238,7 +284,13 @@ object CloudMetadataResolver {
         val union = tokens1.union(tokens2).size.toDouble()
         val jaccard = if (union > 0) intersection / union else 0.0
 
-        val containsScore = if (norm1.length >= 4 && norm2.length >= 4 && (norm1.contains(norm2) || norm2.contains(norm1))) 0.8 else 0.0
+        // Containment is only a full-title match when both sides name the
+        // same recording version. "Alaakaa Loova Unplugged" must not score
+        // 0.8 against the plain "Alaakaa Loova".
+        val sameVersion = versionQualifiers(s1) == versionQualifiers(s2)
+        val containsScore = if (sameVersion && norm1.length >= 4 && norm2.length >= 4 &&
+            (norm1.contains(norm2) || norm2.contains(norm1))
+        ) 0.8 else 0.0
 
         return maxOf(jaccard, containsScore)
     }
@@ -258,6 +310,11 @@ object CloudMetadataResolver {
         val normCleanArtist = normalizeForMatching(pureArtist)
         val normCandArtist = normalizeForMatching(candidateArtist)
 
+        // Different recording versions are different releases: never accept
+        // an Unplugged/Live/Remix/etc. candidate for a plain title (or the
+        // other way around), regardless of how similar the title text is.
+        if (versionQualifiers(pureTitle) != versionQualifiers(candidateTitle)) return false
+
         val titleScore = calculateTokenSimilarity(pureTitle, candidateTitle)
         val artistScore = calculateTokenSimilarity(pureArtist, candidateArtist)
 
@@ -265,9 +322,10 @@ object CloudMetadataResolver {
         val hasCandAlbum = candidateAlbum.isNotBlank() && !ArtworkUtils.isGenericAlbum(candidateAlbum)
 
         if (hasCleanAlbum && hasCandAlbum) {
+            if (versionQualifiers(cleanAlbum) != versionQualifiers(candidateAlbum)) return false
             val albumSim = calculateTokenSimilarity(cleanAlbum, candidateAlbum)
-            if (albumSim < 0.15) {
-                return false // Heavy album mismatch -> ensures correct album and album art
+            if (albumSim < 0.35) {
+                return false // Album mismatch -> would attach the wrong album and artwork
             }
         }
 
@@ -622,12 +680,13 @@ object CloudMetadataResolver {
                     val genre = item.optString("primaryGenreName").takeIf { it.isNotBlank() }
                     val lowResArt = item.optString("artworkUrl100")
                     val highResArt = if (lowResArt.isNotBlank()) lowResArt.replace(Regex("\\d+x\\d+bb"), "1000x1000bb") else null
+                    val durationMs = item.optLong("trackTimeMillis", -1L).takeIf { it > 0 }
 
                     val titleSim = if (cleanTitle.isNotBlank()) calculateTokenSimilarity(cleanTitle, foundTitle) else 0.8
                     val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 0.8
                     val score = (titleSim * 0.6) + (artistSim * 0.4)
 
-                    candidates.add(CloudMetadata(album, year, genre, highResArt, foundArtist, foundTitle, matchConfidence = score))
+                    candidates.add(CloudMetadata(album, year, genre, highResArt, foundArtist, foundTitle, matchConfidence = score, durationMs = durationMs))
                 }
             }
         } catch (_: Exception) {}
@@ -677,12 +736,14 @@ object CloudMetadataResolver {
                                 val highResArt = albumObj?.optString("cover_xl")
                                     ?.ifBlank { albumObj.optString("cover_big") }
                                     ?.takeIf { it.isNotBlank() }
+                                val durSec = item.optLong("duration", -1L)
+                                val durationMs = if (durSec > 0) durSec * 1000L else null
 
                                 val titleSim = if (cleanTitle.isNotBlank()) calculateTokenSimilarity(cleanTitle, foundTitle) else 0.8
                                 val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 0.8
                                 val score = (titleSim * 0.6) + (artistSim * 0.4)
 
-                                candidates.add(CloudMetadata(album, null, null, highResArt, foundArtist, foundTitle, matchConfidence = score))
+                                candidates.add(CloudMetadata(album, null, null, highResArt, foundArtist, foundTitle, matchConfidence = score, durationMs = durationMs))
                             }
                         }
                     }

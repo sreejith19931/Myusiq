@@ -1,11 +1,9 @@
 package com.music.myusiq.utils
 
 import android.content.ContentUris
-import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.MediaStore
 import com.music.myusiq.utils.AppLog as Log
 import com.music.myusiq.data.MusicRepository
@@ -41,120 +39,71 @@ object MetadataBackupUtils {
         }
     }
 
-    private fun getPublicBackupFile(): File? {
-        val dirs = listOfNotNull(
-            try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) } catch (_: Exception) { null },
-            try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS) } catch (_: Exception) { null },
-            try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC) } catch (_: Exception) { null }
-        )
-        for (dir in dirs) {
-            try {
-                val myusiqDir = File(dir, ".myusiq_backup")
-                val dirExists = try { myusiqDir.exists() } catch (_: Exception) { false }
-                if (!dirExists) {
-                    val legacyDir = File(dir, ".rhythm_backup")
-                    if (try { legacyDir.exists() } catch (_: Exception) { false }) {
-                        val legacyFile = File(legacyDir, "metadata_overrides_backup.json")
-                        if (try { legacyFile.exists() } catch (_: Exception) { false }) return legacyFile
-                    }
-                    try { myusiqDir.mkdirs() } catch (_: Exception) {}
-                }
-                val file = File(myusiqDir, "metadata_overrides_backup.json")
-                val fileExists = try { file.exists() } catch (_: Exception) { false }
-                val dirWritable = try { myusiqDir.canWrite() } catch (_: Exception) { false }
-                if (fileExists || dirWritable) return file
-            } catch (_: Exception) {}
+    private const val OVERRIDES_FILE = "metadata_overrides_backup.json"
+    private const val SNAPSHOTS_FILE = "pre_edit_snapshots.json"
+    private const val HISTORY_FILE = "track_edit_history.json"
+
+    /** App-private internal file: never written to or read from shared storage. */
+    private fun privateFile(context: Context, name: String): File = File(context.filesDir, name)
+
+    /**
+     * Writes through the atomic temp-file swap. The body is encrypted with the
+     * Keystore-backed box when it is available; if the Keystore is not, the
+     * plain JSON is written to the app-private folder as a fallback.
+     */
+    private fun writePrivateText(target: File, plain: String) {
+        val stored = KeystoreSecretBox.encrypt(plain) ?: plain
+        atomicWriteText(target, stored)
+    }
+
+    /** Reads an app-private file, decrypting when the body carries the `ke1:` box. */
+    private fun readPrivateText(target: File): String? {
+        if (try { !target.exists() || target.length() == 0L } catch (_: Exception) { true }) return null
+        val raw = try {
+            target.readText()
+        } catch (e: Exception) {
+            Log.d("MetadataBackupUtils", "Error reading ${target.name}: ${e.message}")
+            return null
         }
-        return null
+        if (raw.isBlank()) return null
+        if (!KeystoreSecretBox.isEncrypted(raw)) return raw
+        return KeystoreSecretBox.decrypt(raw)
     }
 
-    private fun getAppBackupFile(context: Context): File {
-        return File(context.getExternalFilesDir(null), "metadata_overrides_backup.json")
-    }
-
-    private fun saveToPublicMediaStore(context: Context, jsonString: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val resolver = context.contentResolver
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "metadata_overrides_backup.json")
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/.myusiq_backup")
-                }
-
-                val projection = arrayOf(MediaStore.MediaColumns._ID)
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-                val selectionArgs = arrayOf("metadata_overrides_backup.json", "%${Environment.DIRECTORY_DOWNLOADS}/.myusiq_backup%")
-                val queryUris = listOf(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    MediaStore.Files.getContentUri("external")
-                )
-
-                var targetUri: Uri? = null
-                for (queryUri in queryUris) {
-                    try {
-                        resolver.query(queryUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                            if (cursor.moveToFirst()) {
-                                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                                targetUri = ContentUris.withAppendedId(queryUri, id)
-                            }
-                        }
-                        if (targetUri != null) break
-                    } catch (_: Exception) {}
-                }
-
-                if (targetUri == null) {
-                    targetUri = runCatching { resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues) }.getOrNull()
-                }
-
-                if (targetUri != null) {
-                    resolver.openOutputStream(targetUri, "rwt")?.use { output ->
-                        output.write(jsonString.toByteArray(Charsets.UTF_8))
-                        output.flush()
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "MediaStore public backup save failed: ${e.message}")
+    /**
+     * One-way migration from the old app-specific external file, then removes
+     * that old copy. Public Downloads/Documents/Music copies are never read:
+     * a same-name file in shared storage is not trusted as app data.
+     */
+    private fun migrateLegacyAppFile(context: Context, name: String): File {
+        val target = privateFile(context, name)
+        try {
+            if (target.exists() && target.length() > 0L) {
+                deleteLegacyAppFile(context, name)
+                return target
             }
-        }
-    }
-
-    private fun readFromPublicMediaStore(context: Context): String? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val queryUris = listOf(
-                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                MediaStore.Files.getContentUri("external")
-            )
-            for (queryUri in queryUris) {
-                try {
-                    val resolver = context.contentResolver
-                    val projection = arrayOf(MediaStore.MediaColumns._ID)
-                    val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
-                    val selectionArgs = arrayOf("metadata_overrides_backup.json")
-
-                    resolver.query(queryUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                        if (cursor.moveToFirst()) {
-                            val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                            val uri = ContentUris.withAppendedId(queryUri, id)
-                            resolver.openInputStream(uri)?.use { input ->
-                                val text = input.bufferedReader(Charsets.UTF_8).readText()
-                                if (text.isNotBlank()) return text
-                            }
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.d("MetadataBackupUtils", "MediaStore public backup read attempt failed: ${e.message}")
+            val legacyDir = try { context.getExternalFilesDir(null) } catch (_: Exception) { null }
+                ?: return target
+            val legacy = File(legacyDir, name)
+            if (!legacy.exists() || legacy.length() == 0L) return target
+            val raw = legacy.readText()
+            val plain = if (KeystoreSecretBox.isEncrypted(raw)) KeystoreSecretBox.decrypt(raw) else raw
+            if (!plain.isNullOrBlank()) {
+                writePrivateText(target, plain)
+                if (target.exists() && target.length() > 0L) {
+                    try { legacy.delete() } catch (_: Exception) {}
                 }
             }
+        } catch (e: Exception) {
+            Log.d("MetadataBackupUtils", "Legacy app file migration failed for $name: ${e.message}")
         }
-        return null
+        return target
     }
 
     @Synchronized
     fun saveOverrideToBackup(context: Context, override: SongOverride) {
         try {
-            val appFile = getAppBackupFile(context)
-            val publicFile = getPublicBackupFile()
+            val appFile = privateFile(context, OVERRIDES_FILE)
 
             val existingList = loadOverridesFromBackup(context).toMutableList()
             existingList.removeAll { it.path == override.path }
@@ -181,9 +130,7 @@ object MetadataBackupUtils {
             }
 
             val jsonString = jsonArray.toString()
-            atomicWriteText(appFile, jsonString)
-            publicFile?.let { pub -> atomicWriteText(pub, jsonString) }
-            saveToPublicMediaStore(context, jsonString)
+            writePrivateText(appFile, jsonString)
 
             Log.d("MetadataBackupUtils", "Saved metadata override backup for ${override.path}")
         } catch (e: Exception) {
@@ -193,48 +140,9 @@ object MetadataBackupUtils {
 
     @Synchronized
     fun loadOverridesFromBackup(context: Context): List<SongOverride> {
-        val appFile = getAppBackupFile(context)
-        val publicFile = getPublicBackupFile()
-
-        var jsonText: String? = null
-
-        // 1. Try app-private external storage first (always accessible without permission issues)
-        if (try { appFile.exists() && appFile.length() > 0L } catch (_: Exception) { false }) {
-            jsonText = try {
-                appFile.readText()
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "Error reading app backup file: ${e.message}")
-                null
-            }
-        }
-
-        // 2. Try direct public File access (may fail with EACCES / FileNotFoundException on Android 10+)
-        if (jsonText.isNullOrBlank() && publicFile != null) {
-            if (try { publicFile.exists() && publicFile.length() > 0L } catch (_: Exception) { false }) {
-                jsonText = try {
-                    publicFile.readText()
-                } catch (e: Exception) {
-                    Log.d("MetadataBackupUtils", "Direct public file read failed (EACCES/Scoped Storage): ${e.message}")
-                    null
-                }
-            }
-        }
-
-        // 3. Try reading from MediaStore ContentResolver
-        if (jsonText.isNullOrBlank()) {
-            jsonText = readFromPublicMediaStore(context)
-        }
-
-        if (jsonText.isNullOrBlank()) return emptyList()
-
-        // Sync loaded content to appFile if appFile is currently empty or missing
-        if (try { !appFile.exists() || appFile.length() == 0L } catch (_: Exception) { true }) {
-            try {
-                appFile.writeText(jsonText)
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "Failed to cache loaded backup into appFile: ${e.message}")
-            }
-        }
+        // Only the app-private copy (or its one-way migration source) is read.
+        val appFile = migrateLegacyAppFile(context, OVERRIDES_FILE)
+        val jsonText = readPrivateText(appFile) ?: return emptyList()
 
         return try {
             val jsonArray = JSONArray(jsonText)
@@ -287,7 +195,7 @@ object MetadataBackupUtils {
     @Synchronized
     fun savePreEditSnapshots(context: Context, snapshots: List<com.music.myusiq.ui.viewmodels.PendingTrackEdit>) {
         try {
-            val snapshotFile = File(context.getExternalFilesDir(null), "pre_edit_snapshots.json")
+            val snapshotFile = privateFile(context, SNAPSHOTS_FILE)
             val jsonArray = JSONArray()
             snapshots.forEach { edit ->
                 val obj = JSONObject().apply {
@@ -309,7 +217,8 @@ object MetadataBackupUtils {
                 }
                 jsonArray.put(obj)
             }
-            atomicWriteText(snapshotFile, jsonArray.toString())
+            writePrivateText(snapshotFile, jsonArray.toString())
+            deleteLegacyAppFile(context, SNAPSHOTS_FILE)
             Log.d("MetadataBackupUtils", "Saved pre-edit snapshots for ${snapshots.size} tracks")
         } catch (e: Exception) {
             Log.e("MetadataBackupUtils", "Failed to save pre-edit snapshots", e)
@@ -318,10 +227,10 @@ object MetadataBackupUtils {
 
     fun loadPreEditSnapshots(context: Context): List<com.music.myusiq.ui.viewmodels.PendingTrackEdit> {
         return try {
-            val snapshotFile = File(context.getExternalFilesDir(null), "pre_edit_snapshots.json")
-            if (!snapshotFile.exists() || snapshotFile.length() == 0L) return emptyList()
+            val snapshotFile = migrateLegacyAppFile(context, SNAPSHOTS_FILE)
+            val jsonText = readPrivateText(snapshotFile) ?: return emptyList()
 
-            val jsonArray = JSONArray(snapshotFile.readText())
+            val jsonArray = JSONArray(jsonText)
             val list = mutableListOf<com.music.myusiq.ui.viewmodels.PendingTrackEdit>()
             for (i in 0 until jsonArray.length()) {
                 val obj = jsonArray.getJSONObject(i)
@@ -357,7 +266,7 @@ object MetadataBackupUtils {
 
     fun hasPreEditSnapshots(context: Context): Boolean {
         return try {
-            val snapshotFile = File(context.getExternalFilesDir(null), "pre_edit_snapshots.json")
+            val snapshotFile = migrateLegacyAppFile(context, SNAPSHOTS_FILE)
             snapshotFile.exists() && snapshotFile.length() > 0L
         } catch (_: Exception) {
             false
@@ -366,93 +275,19 @@ object MetadataBackupUtils {
 
     fun clearPreEditSnapshots(context: Context) {
         try {
-            val snapshotFile = File(context.getExternalFilesDir(null), "pre_edit_snapshots.json")
+            val snapshotFile = privateFile(context, SNAPSHOTS_FILE)
             if (snapshotFile.exists()) snapshotFile.delete()
+            deleteLegacyAppFile(context, SNAPSHOTS_FILE)
         } catch (_: Exception) {}
     }
 
-    private fun getPublicHistoryFile(): File? {
-        val dirs = listOfNotNull(
-            try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS) } catch (_: Exception) { null },
-            try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS) } catch (_: Exception) { null },
-            try { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC) } catch (_: Exception) { null }
-        )
-        for (dir in dirs) {
-            try {
-                val myusiqDir = File(dir, ".myusiq_backup")
-                if (!myusiqDir.exists()) {
-                    try { myusiqDir.mkdirs() } catch (_: Exception) {}
-                }
-                val file = File(myusiqDir, "track_edit_history.json")
-                if (file.exists() || myusiqDir.canWrite()) return file
-            } catch (_: Exception) {}
-        }
-        return null
-    }
-
-    private fun getAppHistoryFile(context: Context): File {
-        return File(context.getExternalFilesDir(null), "track_edit_history.json")
-    }
-
-    private fun saveHistoryToPublicMediaStore(context: Context, jsonString: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val resolver = context.contentResolver
-                val contentValues = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, "track_edit_history.json")
-                    put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/.myusiq_backup")
-                }
-
-                val projection = arrayOf(MediaStore.MediaColumns._ID)
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"
-                val selectionArgs = arrayOf("track_edit_history.json", "%${Environment.DIRECTORY_DOWNLOADS}/.myusiq_backup%")
-                val queryUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-
-                var existingUri: Uri? = null
-                resolver.query(queryUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                        existingUri = ContentUris.withAppendedId(queryUri, id)
-                    }
-                }
-
-                val targetUri = existingUri ?: resolver.insert(queryUri, contentValues)
-                if (targetUri != null) {
-                    resolver.openOutputStream(targetUri, "rwt")?.use { output ->
-                        output.write(jsonString.toByteArray(Charsets.UTF_8))
-                        output.flush()
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "MediaStore public history save failed: ${e.message}")
-            }
-        }
-    }
-
-    private fun readHistoryFromPublicMediaStore(context: Context): String? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val resolver = context.contentResolver
-                val projection = arrayOf(MediaStore.MediaColumns._ID)
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} = ?"
-                val selectionArgs = arrayOf("track_edit_history.json")
-                val queryUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
-
-                resolver.query(queryUri, projection, selection, selectionArgs, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID))
-                        val uri = ContentUris.withAppendedId(queryUri, id)
-                        resolver.openInputStream(uri)?.use { input ->
-                            return input.bufferedReader(Charsets.UTF_8).readText()
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.d("MetadataBackupUtils", "MediaStore public history read failed: ${e.message}")
-            }
-        }
-        return null
+    /** Removes the old app-specific external copy, if one was left behind. */
+    private fun deleteLegacyAppFile(context: Context, name: String) {
+        try {
+            val legacyDir = context.getExternalFilesDir(null) ?: return
+            val legacy = File(legacyDir, name)
+            if (legacy.exists()) legacy.delete()
+        } catch (_: Exception) {}
     }
 
     @Synchronized
@@ -512,8 +347,7 @@ object MetadataBackupUtils {
     @Synchronized
     fun saveTrackEditHistory(context: Context, history: List<TrackEditHistoryItem>) {
         try {
-            val historyFile = getAppHistoryFile(context)
-            val publicFile = getPublicHistoryFile()
+            val historyFile = privateFile(context, HISTORY_FILE)
             val jsonArray = JSONArray()
             history.take(100).forEach { h ->
                 val obj = JSONObject().apply {
@@ -548,9 +382,8 @@ object MetadataBackupUtils {
                 jsonArray.put(obj)
             }
             val jsonString = jsonArray.toString()
-            atomicWriteText(historyFile, jsonString)
-            publicFile?.let { atomicWriteText(it, jsonString) }
-            saveHistoryToPublicMediaStore(context, jsonString)
+            writePrivateText(historyFile, jsonString)
+            deleteLegacyAppFile(context, HISTORY_FILE)
         } catch (e: Exception) {
             Log.e("MetadataBackupUtils", "Failed to save track edit history", e)
         }
@@ -558,27 +391,9 @@ object MetadataBackupUtils {
 
     @Synchronized
     fun loadTrackEditHistory(context: Context): List<TrackEditHistoryItem> {
-        val appFile = getAppHistoryFile(context)
-        val publicFile = getPublicHistoryFile()
-        var jsonText: String? = null
-
-        if (try { appFile.exists() && appFile.length() > 0L } catch (_: Exception) { false }) {
-            jsonText = try { appFile.readText() } catch (_: Exception) { null }
-        }
-        if (jsonText.isNullOrBlank() && publicFile != null) {
-            if (try { publicFile.exists() && publicFile.length() > 0L } catch (_: Exception) { false }) {
-                jsonText = try { publicFile.readText() } catch (_: Exception) { null }
-            }
-        }
-        if (jsonText.isNullOrBlank()) {
-            jsonText = readHistoryFromPublicMediaStore(context)
-        }
-
-        if (jsonText.isNullOrBlank()) return emptyList()
-
-        if (try { !appFile.exists() || appFile.length() == 0L } catch (_: Exception) { true }) {
-            try { appFile.writeText(jsonText) } catch (_: Exception) {}
-        }
+        // Only the app-private copy (or its one-way migration source) is read.
+        val appFile = migrateLegacyAppFile(context, HISTORY_FILE)
+        val jsonText = readPrivateText(appFile) ?: return emptyList()
 
         return try {
             val jsonArray = JSONArray(jsonText)
@@ -627,12 +442,13 @@ object MetadataBackupUtils {
     @Synchronized
     fun clearTrackEditHistory(context: Context) {
         try {
-            val appFile = getAppHistoryFile(context)
-            val publicFile = getPublicHistoryFile()
+            val appFile = privateFile(context, HISTORY_FILE)
             if (appFile.exists()) appFile.delete()
-            if (publicFile != null && publicFile.exists()) publicFile.delete()
-            // The history is also mirrored to Downloads/.myusiq_backup through
-            // MediaStore. Delete those rows too, or the next load brings them back.
+            deleteLegacyAppFile(context, HISTORY_FILE)
+            // Older builds also mirrored the history to Downloads/.myusiq_backup
+            // through MediaStore. Remove those legacy rows too so an old copy
+            // does not stay exposed in shared storage. New builds never write
+            // or read them.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val resolver = context.contentResolver
                 val queryUri = MediaStore.Downloads.EXTERNAL_CONTENT_URI
