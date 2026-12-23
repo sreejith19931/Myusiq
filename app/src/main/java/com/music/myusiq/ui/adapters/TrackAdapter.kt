@@ -329,17 +329,28 @@ class TrackAdapter(
                 // without a swipe. It uses the queue's own removal path.
                 btnTrackOptions.visibility = View.VISIBLE
                 btnTrackOptions.setOnClickListener { v ->
-                    if (onQueueRemove == null) {
+                    if (onQueueRemove == null && onOptionSelected == null) {
                         return@setOnClickListener
                     }
                     val popup = PopupMenu(v.context, v)
-                    popup.menu.add(Menu.NONE, QUEUE_REMOVE_ITEM_ID, 0, v.context.getString(R.string.queue_remove_track))
+                    if (onOptionSelected != null) {
+                        // Trim Audio is offered from the queue too (same menu id as the track list).
+                        popup.menu.add(Menu.NONE, R.id.action_trim_audio, 0, v.context.getString(R.string.trim_audio))
+                    }
+                    if (onQueueRemove != null) {
+                        popup.menu.add(Menu.NONE, QUEUE_REMOVE_ITEM_ID, 1, v.context.getString(R.string.queue_remove_track))
+                    }
                     popup.setOnMenuItemClickListener { menuItem ->
-                        if (menuItem.itemId == QUEUE_REMOVE_ITEM_ID) {
-                            onQueueRemove.invoke(song)
-                            true
-                        } else {
-                            false
+                        when (menuItem.itemId) {
+                            QUEUE_REMOVE_ITEM_ID -> {
+                                onQueueRemove?.invoke(song)
+                                true
+                            }
+                            R.id.action_trim_audio -> {
+                                onOptionSelected?.invoke(song, menuItem.itemId)
+                                true
+                            }
+                            else -> false
                         }
                     }
                     popup.show()

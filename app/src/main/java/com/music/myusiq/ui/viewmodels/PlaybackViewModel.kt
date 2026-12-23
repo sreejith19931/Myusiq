@@ -676,6 +676,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var pendingTrackEditData: PendingTrackEdit? = null
     private var pendingBulkTrackEditData: List<PendingTrackEdit>? = null
+    /** Set when the audio trimmer asks for a MediaStore write grant and retries its own save. */
+    private var pendingTrimmerRetry: (() -> Unit)? = null
     
     /**
      * Player page state that must survive a rotation: the face, the lyric
@@ -762,6 +764,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         _pendingWriteIntent.value = null
         pendingTrackEditData = null
         pendingBulkTrackEditData = null
+        pendingTrimmerRetry = null
         finishBulkUpdate()
     }
 
@@ -1313,6 +1316,16 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             _pendingWriteIntent.value = IntentSenderRequest.Builder(intent.intentSender).build()
         }
+    }
+
+    /**
+     * Asks for a MediaStore write grant on behalf of the audio trimmer. After
+     * the user allows it, [onGranted] runs the trim again instead of the
+     * metadata-edit path, which has no data for a trimmer save.
+     */
+    fun requestTrimmerWriteRetry(intent: PendingIntent, onGranted: () -> Unit) {
+        pendingTrimmerRetry = onGranted
+        _pendingWriteIntent.value = IntentSenderRequest.Builder(intent.intentSender).build()
     }
 
     fun consumePendingDeleteIntent() { 
@@ -2005,6 +2018,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         syncServiceStateWithLiveData()
     }
 
+
     fun playNextSong() {
         mediaController?.let {
             if (it.hasNextMediaItem()) it.seekToNextMediaItem()
@@ -2670,6 +2684,13 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun executePendingWrite(context: Context) {
+        val trimmerRetry = pendingTrimmerRetry
+        if (trimmerRetry != null) {
+            pendingTrimmerRetry = null
+            consumePendingWriteIntent()
+            trimmerRetry()
+            return
+        }
         metadataUpdateUseCase.executePendingWrite(context, pendingTrackEditData, pendingBulkTrackEditData, metadataUpdateListener) {
             consumePendingWriteIntent()
         }
@@ -2679,6 +2700,13 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         _pendingWriteIntent.value = null
         pendingTrackEditData = null
         pendingBulkTrackEditData = null
+        pendingTrimmerRetry = null
+    }
+
+    /** Resumes the main player after the trimmer paused it on entry. */
+    fun resumePlayback() {
+        mediaController?.play()
+        syncServiceStateWithLiveData()
     }
 
     override fun onCleared() {

@@ -27,7 +27,16 @@ object WaveformExtractor {
 
     private const val WINDOW_COUNT = 400
 
-    suspend fun extractWaveform(context: Context, uri: Uri): String? {
+    /** Higher window count used by the trimmer for deep zoom detail. */
+    const val TRIMMER_WINDOW_COUNT = 2000
+
+    suspend fun extractWaveform(
+        context: Context,
+        uri: Uri,
+        windowCount: Int = WINDOW_COUNT,
+        allowSyntheticFallback: Boolean = true,
+    ): String? {
+        val windows = windowCount.coerceIn(100, 8000)
         return withContext(Dispatchers.IO) {
             val extractor = MediaExtractor()
             var decoder: MediaCodec? = null
@@ -60,8 +69,8 @@ object WaveformExtractor {
                 // RMS (not peak) is used because modern loud masters clip
                 // near full scale in every window, which makes peak
                 // envelopes quasi-saturated and dynamics-free.
-                val windowSumSq = DoubleArray(WINDOW_COUNT)
-                val windowCounts = IntArray(WINDOW_COUNT)
+                val windowSumSq = DoubleArray(windows)
+                val windowCounts = IntArray(windows)
                 val info = MediaCodec.BufferInfo()
                 var inputDone = false
                 var outputDone = false
@@ -101,10 +110,10 @@ object WaveformExtractor {
                         val out = decoder.getOutputBuffer(outIndex)
                         if (out != null && info.size > 0) {
                             val windowIndex = if (durationUs > 0) {
-                                ((info.presentationTimeUs * WINDOW_COUNT) / durationUs)
-                                    .toInt().coerceIn(0, WINDOW_COUNT - 1)
+                                ((info.presentationTimeUs * windows) / durationUs)
+                                    .toInt().coerceIn(0, windows - 1)
                             } else {
-                                (windowCounts.count { it > 0 }.coerceAtMost(WINDOW_COUNT - 1))
+                                (windowCounts.count { it > 0 }.coerceAtMost(windows - 1))
                             }
                             // BufferInfo.offset/size describe the valid PCM bytes;
                             // reading from position 0 included stale bytes from the
@@ -162,12 +171,12 @@ object WaveformExtractor {
                 }
 
                 if (!sawPcm) {
-                    return@withContext syntheticFallback(uri)
+                    return@withContext if (allowSyntheticFallback) syntheticFallback(uri, windows) else null
                 }
                 // Float PCM samples are already in -1..1. Short PCM uses the
                 // signed 16-bit range, so it keeps the /32768 scale.
                 val pcmScale = if (sawFloatPcm) 1f else 32768f
-                val amplitudeList = (0 until WINDOW_COUNT).map { i ->
+                val amplitudeList = (0 until windows).map { i ->
                     if (windowCounts[i] == 0) 0f
                     else (sqrt(windowSumSq[i] / windowCounts[i]).toFloat() / pcmScale).coerceIn(0f, 1f)
                 }
@@ -185,10 +194,10 @@ object WaveformExtractor {
     }
 
     /** Deterministic shape used only when decoding fails outright. */
-    private fun syntheticFallback(uri: Uri): String {
+    private fun syntheticFallback(uri: Uri, windows: Int): String {
         val hash = uri.toString().hashCode()
         val list = mutableListOf<Float>()
-        for (i in 0 until WINDOW_COUNT) {
+        for (i in 0 until windows) {
             val pseudoVal = (sin(i * 0.3 + hash) * 0.5 + 0.5).toFloat()
             val noise = ((i * 37) % 10) / 20f
             list.add((pseudoVal * 0.7f + noise * 0.3f).coerceIn(0.08f, 1f))

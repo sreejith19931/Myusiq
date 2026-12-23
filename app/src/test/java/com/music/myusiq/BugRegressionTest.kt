@@ -42,9 +42,12 @@ class BugRegressionTest {
     }
 
     @Test fun bug02_trimmerReplaceKeepsRollbackAndRejectsFades() {
-        val f = src("ui/AudioTrimmerFragment.kt")
+        val m = src("utils/TrimmerSaveManager.kt")
         val u = src("utils/AudioTrimmerUtil.kt")
-        assertTrue(has(f, "replaceBackup", "replaceBackup?.let", "fade in/out is not supported"))
+        val s = src("utils/TrimmerSafety.kt")
+        // Replace now keeps a persistent backup until the new file is checked.
+        assertTrue(has(m, "TrimmerBackupStore", "markCommitted", "restoreRecord", "recoverPending"))
+        assertTrue(has(s, "isTrustedReplaceRow", "listPending"))
         assertTrue(has(u, "copyOriginalMp3Tags", "Unsupported trim format", "MUXER_OUTPUT"))
     }
 
@@ -397,8 +400,9 @@ class BugRegressionTest {
     @Test fun bug47_trimmerDisablesFadesAndPreservesFormat() {
         val f = src("ui/AudioTrimmerFragment.kt")
         val u = src("utils/AudioTrimmerUtil.kt")
-        assertTrue(has(f, "switchFadeIn.isEnabled = false", "switchFadeOut.isEnabled = false"))
-        assertTrue(has(u, "copyOriginalMp3Tags"))
+        // Fades are implemented now (WAV path), and the switches are active.
+        assertTrue(has(f, "switchFadeIn", "switchFadeOut"))
+        assertTrue(has(u, "decodeToWav", "copyOriginalMp3Tags"))
         assertTrue(u.contains("MUXER_OUTPUT") && (u.contains("when") || u.contains("MIME")))
     }
 

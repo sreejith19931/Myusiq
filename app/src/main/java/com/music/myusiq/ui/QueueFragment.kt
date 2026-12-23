@@ -76,6 +76,10 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
                     viewModel.deleteTrackFromQueue(index)
                     updateQueueDisplay()
                 }
+            },
+            // Trim Audio is reachable from the queue as well as the track lists.
+            onOptionSelected = { song, id ->
+                if (id == R.id.action_trim_audio) navigateToTrimmer(song)
             }
         )
 
@@ -104,6 +108,20 @@ class QueueFragment : Fragment(R.layout.fragment_queue) {
         }
         
         setupQueueTouchActions()
+    }
+
+    private fun navigateToTrimmer(song: com.music.myusiq.domain.models.Song) {
+        val fragment = AudioTrimmerFragment().apply {
+            arguments = android.os.Bundle().apply {
+                putLong("songId", song.id)
+            }
+        }
+        parentFragmentManager.beginTransaction()
+            .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
+            .add(R.id.navHostFragment, fragment)
+            .hide(this)
+            .addToBackStack(null)
+            .commit()
     }
 
     override fun onResume() {
