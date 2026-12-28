@@ -435,24 +435,37 @@ class PlaylistDetailsFragment : Fragment(R.layout.fragment_tracks) {
         }
         imageView.imageTintList = null
         val ctx = requireContext()
-        val cached = ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album)
-        val model: Any = cached
+        val cached = ArtworkUtils.getQuickArtworkFile(ctx, song.id, song.path, song.album, song.albumArtist)
+        val signature = com.bumptech.glide.signature.ObjectKey(
+            ArtworkUtils.artworkSignature(cached, song.path, song.id)
+        )
+        val albumArtUri = if (song.albumId > 0L) {
+            ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), song.albumId)
+        } else null
+        val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+        val primary: Any = cached
             ?: song.path.takeIf { it.startsWith("content://") }?.let { Uri.parse(it) }
-            ?: song.path.takeIf { it.isNotBlank() && File(it).exists() }?.let { File(it) }
-            ?: if (song.albumId > 0L) {
-                ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/albumart"),
-                    song.albumId,
-                )
-            } else {
-                ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
-            }
-        Glide.with(this)
+            ?: song.path.takeIf { it.isNotBlank() }?.let { File(it) }
+            ?: albumArtUri
+            ?: trackUri
+        val fallback: Any? = if (cached == null) (albumArtUri ?: trackUri).takeIf { it != primary } else null
+        val request = Glide.with(this)
             .asBitmap()
-            .load(model)
+            .load(primary)
+            .signature(signature)
             .placeholder(R.drawable.ic_playlist)
-            .error(R.drawable.ic_playlist)
-            .into(imageView)
+        if (fallback != null) {
+            request.error(
+                Glide.with(this)
+                    .asBitmap()
+                    .load(fallback)
+                    .signature(signature)
+                    .error(R.drawable.ic_playlist)
+            )
+        } else {
+            request.error(R.drawable.ic_playlist)
+        }
+        request.into(imageView)
         startPostponedEnterTransition()
     }
 

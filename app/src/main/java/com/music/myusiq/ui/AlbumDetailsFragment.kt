@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.transition.TransitionInflater
 import com.bumptech.glide.Glide
+import com.bumptech.glide.signature.ObjectKey
 import com.music.myusiq.R
 import com.music.myusiq.domain.models.Song
 import com.music.myusiq.ui.adapters.TrackAdapter
@@ -34,6 +35,8 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
     private var favoriteTrackIds: Set<String> = emptySet()
     private var currentAlbumSongs: List<Song> = emptyList()
     private var headerSongId: Long? = null
+    /** Content-aware signature of the header cover; changes when the file is rewritten. */
+    private var headerArtSignature: String = ""
 
     companion object {
         const val ARG_ALBUM_NAME = "album_name"
@@ -139,26 +142,7 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
 
                         // Load header art through the shared artwork resolver so
                         // cached, custom and hash-id/SAF artwork all work.
-                        val firstSong = currentAlbumSongs.firstOrNull()
-                        if (firstSong == null) {
-                            ivHeaderArt?.imageTintList = null
-                            ivHeaderArt?.setImageResource(R.drawable.ic_music_note_2)
-                            startPostponedEnterTransition()
-                        } else if (firstSong.id != headerSongId) {
-                            headerSongId = firstSong.id
-                            val ctx = context ?: return@collect
-                            val model: Any = artworkModel(ctx, firstSong)
-                            if (ivHeaderArt != null) {
-                                ivHeaderArt.imageTintList = null
-                                Glide.with(this@AlbumDetailsFragment)
-                                    .asBitmap()
-                                    .load(model)
-                                    .placeholder(R.drawable.ic_music_note_2)
-                                    .error(R.drawable.ic_music_note_2)
-                                    .into(ivHeaderArt)
-                            }
-                            startPostponedEnterTransition()
-                        }
+                        refreshHeaderArt()
                     }
                 }
 
@@ -171,24 +155,76 @@ class AlbumDetailsFragment : Fragment(R.layout.fragment_tracks) {
 
                 launch { viewModel.currentPlayingSong.collect { updateAdapterItems() } }
                 launch { viewModel.isPlaying.collect { updateAdapterItems() } }
-                launch { viewModel.artworkRefreshSignatures.collect { updateAdapterItems() } }
+                launch {
+                    viewModel.artworkRefreshSignatures.collect {
+                        updateAdapterItems()
+                        // The cover file is replaced in place after a fix, so
+                        // reload the header art even though the song id is unchanged.
+                        refreshHeaderArt()
+                    }
+                }
                 launch { viewModel.currentPosition.collect { updateProgressOnly() } }
             }
         }
     }
 
-    private fun artworkModel(context: android.content.Context, song: Song): Any {
-        ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)?.let { return it }
-        if (song.path.startsWith("content://")) return Uri.parse(song.path)
-        if (song.albumId > 0L) {
-            return ContentUris.withAppendedId(
-                Uri.parse("content://media/external/audio/albumart"),
-                song.albumId,
-            )
+    /** Loads the album header cover when the song or its artwork file changed. */
+    private fun refreshHeaderArt() {
+        if (!isAdded) return
+        val ivHeaderArt = view?.findViewById<ImageView?>(R.id.ivHeaderArt)
+        val firstSong = currentAlbumSongs.firstOrNull()
+        if (firstSong == null) {
+            ivHeaderArt?.imageTintList = null
+            ivHeaderArt?.setImageResource(R.drawable.ic_music_note_2)
+            startPostponedEnterTransition()
+            return
         }
-        val file = File(song.path)
-        if (file.exists()) return file
-        return ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id)
+        val ctx = context?.applicationContext ?: return
+        val signatures = viewModel.artworkRefreshSignatures.value
+        val normPath = PlatformUtils.normalizePath(firstSong.path)
+        val stamp = signatures[normPath] ?: signatures[firstSong.id.toString()]
+            ?: ArtworkUtils.refreshStampFor(firstSong.path, firstSong.id)
+        viewLifecycleOwner.lifecycleScope.launch {
+            // Resolve/extract the cover away from the main thread, then apply
+            // only if this album header is still the current request.
+            val (artSignature, model) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val cached = ArtworkUtils.getArtworkFile(
+                    ctx, firstSong.id, firstSong.path, firstSong.album, firstSong.albumArtist,
+                )
+                val sig = ArtworkUtils.artworkSignature(cached, stamp)
+                val mdl: Any = cached
+                    ?: firstSong.path.takeIf { it.startsWith("content://") }?.let { Uri.parse(it) }
+                    ?: if (firstSong.albumId > 0L) {
+                        ContentUris.withAppendedId(
+                            Uri.parse("content://media/external/audio/albumart"),
+                            firstSong.albumId,
+                        )
+                    } else {
+                        File(firstSong.path).takeIf { it.exists() }
+                            ?: ContentUris.withAppendedId(
+                                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                firstSong.id,
+                            )
+                    }
+                sig to mdl
+            }
+            if (!isAdded) return@launch
+            if (firstSong.id != headerSongId || artSignature != headerArtSignature) {
+                headerSongId = firstSong.id
+                headerArtSignature = artSignature
+                if (ivHeaderArt != null) {
+                    ivHeaderArt.imageTintList = null
+                    Glide.with(this@AlbumDetailsFragment)
+                        .asBitmap()
+                        .load(model)
+                        .signature(ObjectKey(artSignature))
+                        .placeholder(R.drawable.ic_music_note_2)
+                        .error(R.drawable.ic_music_note_2)
+                        .into(ivHeaderArt)
+                }
+                startPostponedEnterTransition()
+            }
+        }
     }
 
     private fun updateProgressOnly() {

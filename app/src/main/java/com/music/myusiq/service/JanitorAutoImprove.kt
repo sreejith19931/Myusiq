@@ -20,7 +20,7 @@ object JanitorAutoImprove {
     fun isEnabled(context: Context): Boolean =
         MyusiqPrefs.isAutoImproveEnabled(context)
 
-    /** Enqueues the daily pass when the setting is on. Existing work is kept. */
+    /** Enqueues the daily pass when the setting is on, updating its schedule. */
     fun ensureScheduled(context: Context) {
         if (!isEnabled(context)) return
         val appContext = context.applicationContext
@@ -31,12 +31,14 @@ object JanitorAutoImprove {
         val request = PeriodicWorkRequestBuilder<JanitorBackgroundWorker>(
             24,
             TimeUnit.HOURS,
+            6,
+            TimeUnit.HOURS,
         )
             .setConstraints(constraints)
             .build()
         WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
     }

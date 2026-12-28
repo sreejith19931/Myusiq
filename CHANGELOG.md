@@ -2,10 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
-## [2.0.9] - 2026-12-21
+## [2.0.9] - 2026-12-25
 
 ### Fixed
 - **Player quality badge takes the album art colour**: the file type and bitrate text (for example "MPEG • 320 kbps") and its icon now take the same album art colour as the other player controls, checked for readability against the badge surface with the theme colour as the fail-safe. When adaptive colours are off, they return to the theme colour at once. The badge stays at full strength when the player is open, so the text keeps its contrast.
+- **Portrait player fits on first open**: the bottom utility row (volume, sleep timer, driving mode, More Like This, speed and favourite) stays above the navigation bar without scrolling. The cover shrinks automatically when the window is short or the font is large, and scrolling remains for extreme window sizes.
+- **Security and reliability audit fixes**: the exported playback service rejects unsigned stop, dismiss and control intents from other apps; launcher shortcuts use a signed per-install token; backup export and restore use an explicit allowlist for settings and equaliser values; the restore password is cleared from memory when restoring ends; two finger gestures and widget actions stay internal.
+- **Artwork stays correct**: removed artwork no longer comes back from shared storage after clearing the cache; album covers are keyed by album artist; covers refresh after metadata edits on every screen; selected screens no longer read artwork files on the main thread.
+- **Janitor review is safer**: dismissed rows stay dismissed; online bulk search selects a hit only when its preview audio is verified and leaves uncertain matches unchecked; secondary album searches run only when there is evidence of a mismatch; the acoustic auto-ID button explains when it is unavailable; the review card gives the filename more room.
+- **Backups and playback**: scheduled backups stop retrying permanent configuration failures; the saved queue and position follow the active player while casting; notification status bursts are throttled; the watch receives artwork that arrives after the track changes.
+- **Landscape and talkback fixes**: the landscape player time row uses the same readable tap targets as portrait; the now-unused title focus and marquee code is gone; driving mode captures the application context safely.
+
+### Improved
+- **CI and release checks**: branch builds compile and test the sideload flavour and run minified debug-signed release builds to catch keep-rule mistakes before a tag; the release metadata check warns when the website still points at an older version; the local release script checks the next version code before creating the tag.
 
 ## [2.0.8] - 2026-12-20
 
@@ -25,6 +34,7 @@ All notable changes to this project will be documented in this file.
 - **Privacy page and README match the new switches**: they describe Offline only, the mood lookup switch, the Janitor offline badge and Retry.
 - **Release docs match the release**: README download links point at 2.0.7; CI fails a tag when the changelog or README is out of date.
 - **Legacy release script marked deprecated**: scripts/release.sh now says the GitHub workflow owns releases.
+
 ## [2.0.7] - 2026-12-18
 
 ### Added

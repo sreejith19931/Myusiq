@@ -24,16 +24,24 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.myusiq.R
 import com.music.myusiq.domain.models.JanitorUpdateItem
+import com.music.myusiq.domain.models.Song
 import com.music.myusiq.domain.usecase.JanitorDryRun
 import com.music.myusiq.domain.usecase.MetadataEditMerger
 import com.music.myusiq.domain.usecase.MetadataFixPlanner
 import com.music.myusiq.domain.usecase.MetadataSource
+import com.music.myusiq.domain.usecase.RemotePreviewWaveformLoader
+import com.music.myusiq.domain.usecase.WaveformMatch
+import com.music.myusiq.domain.usecase.WaveformVerdict
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.utils.ArtworkUtils
 import com.music.myusiq.utils.GenreNormalizer
@@ -42,8 +50,27 @@ import com.music.myusiq.utils.CloudMetadata
 import com.music.myusiq.utils.OfflineGate
 import com.music.myusiq.utils.applyAppTypographyToChildren
 import com.music.myusiq.utils.CloudMetadataResolver
+import com.music.myusiq.utils.YouTubeTitleCleaner
+import com.music.myusiq.utils.findActivity
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
+
+/** One row of a bulk online search; captured before IO so the sheet can detach safely. */
+private data class BulkSearchTarget(
+    val songId: String,
+    val song: Song,
+    val query: String,
+    val cleanTitle: String,
+    val cleanArtist: String,
+)
+
+/** A bulk-search result, flagged with whether its preview audio was verified. */
+private data class BulkSearchHit(
+    val meta: CloudMetadata,
+    val artUri: android.net.Uri?,
+    val waveformVerified: Boolean,
+)
 
 class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
 
@@ -113,27 +140,36 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
 
         var candidateItems: List<JanitorUpdateItem> = emptyList()
         var reviewAdapter: JanitorReviewAdapter? = null
+        var refreshFilteredList: (() -> Unit)? = null
+        var onlineSearchJob: Job? = null
+        var onlineSearchGeneration = 0
 
-        // Persists "this track was reviewed" to the public .myusiq_backup
-        // record: selected items under their NEW (fixed) metadata, unselected
-        // items under their CURRENT metadata.
+        // Persists "this track was reviewed" to the app record: rows whose
+        // write actually reached disk use the real post-write path/metadata and
+        // file stats; everything else uses the current metadata on file.
         fun markAllReviewed() {
             if (candidateItems.isEmpty()) return
-            lifecycleScope.launch(Dispatchers.IO) {
+            val appCtx = requireContext().applicationContext
+            val itemsSnapshot = candidateItems.toList()
+            val fixedEdits = viewModel.bulkFixedEdits.value
+            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                 try {
-                    val fingerprints = candidateItems.map { item ->
-                        if (item.isSelected) {
-                            com.music.myusiq.utils.JanitorProcessedCache.fingerprintOf(
-                                item.song.path,
-                                item.proposedEdit.title,
-                                item.proposedEdit.artist,
-                                item.proposedEdit.album
+                    val fingerprints = itemsSnapshot.map { item ->
+                        val applied = if (item.isSelected) fixedEdits[item.song.id] else null
+                        if (applied != null) {
+                            com.music.myusiq.utils.JanitorProcessedCache.fingerprintOfFile(
+                                applied.path.ifBlank { item.song.path },
+                                applied.title,
+                                applied.artist,
+                                applied.album,
+                                applied.year,
+                                applied.genre,
                             )
                         } else {
                             com.music.myusiq.utils.JanitorProcessedCache.fingerprint(item.song)
                         }
                     }
-                    com.music.myusiq.utils.JanitorProcessedCache.markProcessedFingerprints(requireContext(), fingerprints)
+                    com.music.myusiq.utils.JanitorProcessedCache.markProcessedFingerprints(appCtx, fingerprints)
                 } catch (_: Exception) {}
             }
         }
@@ -192,6 +228,7 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
             btnCancel.setOnClickListener {
                 isCancelledByUser = true
                 viewModel.cancelBulkUpdate()
+                viewModel.clearPendingWriteIntent()
                 Toast.makeText(requireContext(), R.string.i18n_janitor_stopped_partial, Toast.LENGTH_LONG).show()
                 viewModel.clearJanitorScanState()
                 dismiss()
@@ -226,36 +263,62 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
             }
 
             viewLifecycleOwner.lifecycleScope.launch {
-                while (!viewModel.isBulkUpdating.value && viewModel.pendingWriteIntent.value == null && !isCancelledByUser) {
-                    kotlinx.coroutines.delay(50.milliseconds)
-                }
-                while ((viewModel.isBulkUpdating.value || viewModel.pendingWriteIntent.value != null) && !isCancelledByUser) {
-                    kotlinx.coroutines.delay(100.milliseconds)
+                // A finished run is marked by a report plus no pending write
+                // intent. Waiting on both avoids missing a very fast finish and
+                // hangs when the write prompt is declined.
+                val finished = withTimeoutOrNull(15.minutes) {
+                    while (!isCancelledByUser) {
+                        val report = viewModel.bulkFixReport.value
+                        val idle = !viewModel.isBulkUpdating.value && viewModel.pendingWriteIntent.value == null
+                        if (report != null && idle) return@withTimeoutOrNull true
+                        delay(50.milliseconds)
+                    }
+                    false
                 }
                 progressJob.cancel()
                 permissionJob.cancel()
 
-                if (!isCancelledByUser) {
-                    markAllReviewed()
-                    val report = viewModel.bulkFixReport.value
+                if (isCancelledByUser) {
+                    viewModel.clearJanitorScanState()
+                    dismiss()
+                    return@launch
+                }
+                if (finished != true) {
+                    // Timed out waiting for the run: stop it and leave the rows
+                    // unreviewed so nothing gets hidden by mistake.
+                    isCancelledByUser = true
+                    viewModel.cancelBulkUpdate()
+                    viewModel.clearPendingWriteIntent()
                     tvTitle.text = getString(R.string.janitor_sheet_applied_title)
-                    tvSub.text = if (report != null) {
-                        getString(
-                            if (report.stopped) R.string.janitor_fix_stopped else R.string.janitor_fix_report,
-                            report.fixed,
-                            report.skipped,
-                            report.failed,
-                        )
-                    } else {
-                        getString(R.string.janitor_sheet_applied_sub, selectedEdits.size)
-                    }
+                    tvSub.text = getString(R.string.i18n_janitor_stopped_partial)
                     layoutProgress.isVisible = false
+                    btnCancel.isEnabled = true
                     btnCancel.text = getString(R.string.done)
                     btnCancel.setOnClickListener {
                         viewModel.clearJanitorScanState()
                         dismiss()
                     }
+                    return@launch
+                }
+                markAllReviewed()
+                // The rows were applied or reviewed: stale cached proposals
+                // must not reopen later.
+                viewModel.persistJanitorResults(emptyList())
+                val report = viewModel.bulkFixReport.value
+                tvTitle.text = getString(R.string.janitor_sheet_applied_title)
+                tvSub.text = if (report != null) {
+                    getString(
+                        if (report.stopped) R.string.janitor_fix_stopped else R.string.janitor_fix_report,
+                        report.fixed,
+                        report.skipped,
+                        report.failed,
+                    )
                 } else {
+                    getString(R.string.janitor_sheet_applied_sub, selectedEdits.size)
+                }
+                layoutProgress.isVisible = false
+                btnCancel.text = getString(R.string.done)
+                btnCancel.setOnClickListener {
                     viewModel.clearJanitorScanState()
                     dismiss()
                 }
@@ -296,47 +359,139 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
                 Toast.makeText(requireContext(), R.string.janitor_offline_badge, Toast.LENGTH_SHORT).show()
                 return
             }
+            // Capture ids and context before IO: the sheet may be detached or
+            // rows dismissed while the search runs, and results are applied to
+            // the current rows by id on the main thread.
+            val ctx = requireContext().applicationContext
+            val targets = itemsToSearch.map { item ->
+                val split = YouTubeTitleCleaner.cleanAndSplit(item.song.title)
+                val cleanTitle = split.second.ifBlank {
+                    YouTubeTitleCleaner.cleanTitle(item.song.title)
+                }.ifBlank { File(item.song.path).nameWithoutExtension }
+                val cleanArtist = if (!YouTubeTitleCleaner.isGenericArtistName(item.song.artist)) {
+                    YouTubeTitleCleaner.cleanArtist(item.song.artist)
+                } else if (split.first != "Unknown Artist" &&
+                    !YouTubeTitleCleaner.isGenericArtistName(split.first)
+                ) {
+                    split.first
+                } else ""
+                val cleanAlbum = YouTubeTitleCleaner.cleanAlbum(item.song.album)
+                    .takeIf { !YouTubeTitleCleaner.isGenericAlbumName(it) }.orEmpty()
+                val baseQuery = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim()
+                    .ifBlank { File(item.song.path).nameWithoutExtension }
+                // An audio-mismatch row's title/artist are the wrong tags the
+                // scan already distrusted; search by its album context instead.
+                val query = if (item.audioMismatch && cleanAlbum.isNotBlank()) cleanAlbum else baseQuery
+                BulkSearchTarget(
+                    songId = item.songId,
+                    song = item.song,
+                    query = query,
+                    cleanTitle = cleanTitle,
+                    cleanArtist = cleanArtist,
+                )
+            }
+            val generation = ++onlineSearchGeneration
+            onlineSearchJob?.cancel()
             btnBulkSearch.isEnabled = false
             btnRetryFailed.isEnabled = false
             btnBulkSearch.text = getString(R.string.janitor_sheet_searching)
             showShapeLoading(JanitorLoadingType.BARS, getString(R.string.i18n_janitor_searching_online))
-            lifecycleScope.launch(Dispatchers.IO) {
-                var foundCount = 0
-                val failed = mutableListOf<JanitorUpdateItem>()
-                val ctx = requireContext().applicationContext
-                for (item in itemsToSearch) {
-                    try {
-                        val query = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim().ifBlank { File(item.song.path).nameWithoutExtension }
-                        val results = CloudMetadataResolver.searchMultiple(query, item.song.title, item.song.artist)
-                        if (results.isNotEmpty()) {
-                            val top = CloudMetadataResolver.enrich(results.first(), item.song.title, item.song.artist)
+            onlineSearchJob = viewLifecycleOwner.lifecycleScope.launch {
+                val (found, failedIds) = withContext(Dispatchers.IO) {
+                    val foundMap = mutableMapOf<String, BulkSearchHit>()
+                    val failedSet = mutableSetOf<String>()
+                    val matcher = com.music.myusiq.domain.usecase.MatchSearchUseCase()
+                    for (target in targets) {
+                        val songId = target.songId
+                        val song = target.song
+                        try {
+                            // resolveWaveform reuses its decoded-waveform cache,
+                            // so repeated scans/searches do not re-decode the file.
+                            val waveform = com.music.myusiq.domain.usecase.AudioFingerprintingUseCase()
+                                .resolveWaveform(song, ctx)
+                            // Same audio-identity process as the scan: keyword
+                            // results plus album/artist catalog recall, verified
+                            // with spectral chroma against the local file.
+                            val results = matcher.searchByIdentity(
+                                ctx,
+                                song,
+                                target.query,
+                                waveform,
+                            )
+                            if (results.isEmpty()) {
+                                failedSet.add(songId)
+                                continue
+                            }
+                            val top = results.first()
+                            if (top.foundTitle.isNullOrBlank()) {
+                                failedSet.add(songId)
+                                continue
+                            }
+                            // An unverified keyword hit still needs a matching
+                            // length; audio-verified hits already passed the
+                            // tighter identity duration gate.
+                            val candidateMs = top.durationMs
+                            if (!top.audioVerified && song.duration > 0 &&
+                                candidateMs != null && candidateMs > 0L &&
+                                !com.music.myusiq.domain.usecase.MatchSearchUseCase.durationMatches(
+                                    song.duration.toLong(), candidateMs
+                                )
+                            ) {
+                                failedSet.add(songId)
+                                continue
+                            }
+                            // A bulk hit is only auto-selected when chroma
+                            // positively confirms the recording; keyword-only
+                            // matches stay visible but unchecked for review.
+                            val waveformVerified = top.audioVerified
                             val uri = top.artworkUrl?.let { viewModel.downloadImageToCache(ctx, it) }
-                            val updated = MetadataEditMerger.applyOnline(item.proposedEdit, top, uri)
-                            item.proposedEdit = updated
-                            item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
-                            item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
-                            item.isSelected = true
-                            foundCount++
-                        } else {
-                            failed.add(item)
+                            foundMap[songId] = BulkSearchHit(top, uri, waveformVerified)
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            failedSet.add(songId)
                         }
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        failed.add(item)
                     }
+                    foundMap to failedSet
                 }
                 withContext(Dispatchers.Main) {
-                    if (isAdded) {
-                        failedOnlineItems = failed
-                        layoutProgress.isVisible = false
-                        btnBulkSearch.isEnabled = true
-                        btnBulkSearch.text = getString(R.string.janitor_search_all_online)
-                        reviewAdapter?.notifyItemRangeChanged(0, reviewAdapter?.itemCount ?: 0)
-                        updateApplyButtonText()
-                        updateRetryButton()
-                        btnRetryFailed.isEnabled = true
-                        Toast.makeText(requireContext(), getString(R.string.i18n_janitor_found_online_matches, foundCount), Toast.LENGTH_SHORT).show()
+                    if (generation != onlineSearchGeneration) return@withContext
+                    if (!isAdded || view == null) return@withContext
+                    var foundCount = 0
+                    val failed = mutableListOf<JanitorUpdateItem>()
+                    val targetIds = targets.map { it.songId }.toSet()
+                    for (item in candidateItems) {
+                        if (item.songId !in targetIds) continue
+                        val hit = found[item.songId]
+                        if (hit == null) {
+                            if (item.songId in failedIds) failed.add(item)
+                            continue
+                        }
+                        val updated = MetadataEditMerger.applyOnline(item.proposedEdit, hit.meta, hit.artUri)
+                        item.proposedEdit = updated
+                        item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
+                        item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
+                        // Keep the mismatch badge until audio actually confirms
+                        // the replacement; clear it only on a verified hit.
+                        item.audioMismatch = item.audioMismatch && !hit.waveformVerified
+                        item.audioIdentified = false
+                        if (hit.waveformVerified) {
+                            item.isSelected = true
+                        } else {
+                            item.isSelected = false
+                        }
+                        foundCount++
                     }
+                    failedOnlineItems = failed
+                    layoutProgress.isVisible = false
+                    btnBulkSearch.isEnabled = true
+                    btnBulkSearch.text = getString(R.string.janitor_search_all_online)
+                    refreshFilteredList?.invoke()
+                        ?: reviewAdapter?.notifyItemRangeChanged(0, reviewAdapter?.itemCount ?: 0)
+                    updateApplyButtonText()
+                    updateRetryButton()
+                    btnRetryFailed.isEnabled = true
+                    viewModel.persistJanitorResults(candidateItems)
+                    Toast.makeText(ctx, getString(R.string.i18n_janitor_found_online_matches, foundCount), Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -386,7 +541,39 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
                                 val tvNoMatches = view.findViewById<TextView>(R.id.tvNoMatches)
 
                                 if (reviewAdapter == null) {
-                                    reviewAdapter = JanitorReviewAdapter(emptyList()) { updateApplyButtonText() }
+                                    val appCtx = requireContext().applicationContext
+                                    reviewAdapter = JanitorReviewAdapter(
+                                        items = emptyList(),
+                                        onItemSelectionChanged = { updateApplyButtonText() },
+                                        onItemDismissed = { dismissed ->
+                                            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+                                                try {
+                                                    com.music.myusiq.utils.JanitorResultsCache.recordDismissed(
+                                                        appCtx, listOf(dismissed)
+                                                    )
+                                                } catch (_: Exception) {}
+                                            }
+                                            candidateItems = candidateItems.filterNot { it.songId == dismissed.songId }
+                                            viewModel.persistJanitorResults(candidateItems)
+                                            if (candidateItems.isEmpty()) {
+                                                tvTitle.text = getString(R.string.janitor_sheet_no_updates_title)
+                                                tvSub.text = getString(R.string.janitor_sheet_no_updates_sub)
+                                                view.findViewById<View>(R.id.scrollFilterChips).isVisible = false
+                                                layoutSelectAll.isVisible = false
+                                                frameContainer.isVisible = false
+                                                btnBulkSearch.isVisible = false
+                                                btnApply.isVisible = false
+                                                layoutProgress.isVisible = false
+                                                updateApplyButtonText()
+                                            } else {
+                                                refreshFilteredList?.invoke()
+                                            }
+                                        },
+                                        onItemChanged = {
+                                            viewModel.persistJanitorResults(candidateItems)
+                                            refreshFilteredList?.invoke()
+                                        },
+                                    )
                                     rvReview.layoutManager = LinearLayoutManager(requireContext())
                                     rvReview.adapter = reviewAdapter
                                 }
@@ -397,7 +584,9 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
                                         // currentArtworkUri is null on every row.
                                         R.id.chipFilterMissingArt -> candidateItems.filter { !it.hasArtwork }
                                         R.id.chipFilterUnknownArtist -> candidateItems.filter { it.song.artist.isBlank() || it.song.artist.equals("<unknown>", true) || it.song.artist.equals("unknown artist", true) }
-                                        R.id.chipFilterMessy -> candidateItems.filter { it.song.title.contains("_") || it.song.title.endsWith(".mp3", true) }
+                                        R.id.chipFilterMessy -> candidateItems.filter {
+                                            com.music.myusiq.domain.usecase.JanitorTrackPolicy.isMessyOrUnknownTrack(it.song)
+                                        }
                                         else -> candidateItems
                                     }
                                     reviewAdapter?.submit(filtered)
@@ -412,6 +601,8 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
                                     updateApplyButtonText()
                                     syncSelectAllCheckbox(cbSelectAll)
                                 }
+
+                                refreshFilteredList = { updateFilteredList() }
 
                                 chipGroupFilter.setOnCheckedStateChangeListener { _, _ ->
                                     updateFilteredList()
@@ -442,20 +633,49 @@ class JanitorReviewBottomSheet : ThemedBottomSheetDialogFragment() {
         sheet?.layoutParams?.height = ViewGroup.LayoutParams.MATCH_PARENT
     }
 
+    override fun onDismiss(dialog: android.content.DialogInterface) {
+        super.onDismiss(dialog)
+        try {
+            // The Janitor page refreshes its counts and undo card when the
+            // review closes, even if nothing was written (e.g. declined).
+            parentFragmentManager.setFragmentResult(RESULT_REFRESH, Bundle.EMPTY)
+        } catch (_: Exception) {}
+    }
+
     private enum class JanitorLoadingType { PULSE, BARS, WRITING, CIRCULAR }
 
     companion object {
         const val TAG = "JanitorReviewBottomSheet"
+        const val RESULT_REFRESH = "janitor_review_closed"
         fun newInstance() = JanitorReviewBottomSheet()
     }
 }
 
 class JanitorReviewAdapter(
     items: List<JanitorUpdateItem>,
-    private val onItemSelectionChanged: () -> Unit
+    private val onItemSelectionChanged: () -> Unit,
+    private val onItemDismissed: (JanitorUpdateItem) -> Unit = {},
+    private val onItemChanged: (JanitorUpdateItem) -> Unit = {},
 ) : RecyclerView.Adapter<JanitorReviewAdapter.ViewHolder>() {
 
     private var items: List<JanitorUpdateItem> = items
+
+    /** Dialog currently shown by this adapter (edit / manual search). */
+    private var activeDialog: AlertDialog? = null
+    private var manualSearchJob: Job? = null
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        // The sheet was dismissed or its view destroyed: close any dialog the
+        // adapter opened so it cannot leak a window or update dead views.
+        try {
+            manualSearchJob?.cancel()
+            manualSearchJob = null
+            activeDialog?.dismiss()
+        } catch (_: Exception) {
+        }
+        activeDialog = null
+    }
 
     /** Swap the backing list with animated add/remove diffs (filter chip changes). */
     fun submit(newItems: List<JanitorUpdateItem>) {
@@ -476,6 +696,7 @@ class JanitorReviewAdapter(
         val tvTrackPath: TextView = view.findViewById(R.id.tvTrackPath)
         val btnSearchOnlineTrack: android.widget.ImageButton? = view.findViewById(R.id.btnSearchOnlineTrack)
         val btnEditProposed: android.widget.ImageButton = view.findViewById(R.id.btnEditProposed)
+        val btnDismissTrack: android.widget.ImageButton? = view.findViewById(R.id.btnDismissTrack)
         val ivCurrentArt: ImageView = view.findViewById(R.id.ivCurrentArt)
         val tvCurrentTitle: TextView = view.findViewById(R.id.tvCurrentTitle)
         val tvCurrentArtist: TextView = view.findViewById(R.id.tvCurrentArtist)
@@ -519,15 +740,17 @@ class JanitorReviewAdapter(
         ).joinToString(" • ")
         holder.tvCurrentYearGenre.text = currentYrGenre.ifBlank { "—" }
 
-        val currentArtUri = item.currentArtworkUri ?: if (item.hasArtwork) {
-            ArtworkUtils.getArtworkFile(context, item.song.id, item.song.path, item.song.album)
-                ?.takeIf { it.exists() && it.length() > 0 }
-                ?.let { android.net.Uri.fromFile(it) }
-        } else {
-            null
-        }
+        val currentArtFile = if (item.currentArtworkUri == null && item.hasArtwork) {
+            ArtworkUtils.getQuickArtworkFile(
+                context, item.song.id, item.song.path, item.song.album, item.song.albumArtist
+            )?.takeIf { it.exists() && it.length() > 0 }
+        } else null
+        val currentArtUri = item.currentArtworkUri ?: currentArtFile?.let { android.net.Uri.fromFile(it) }
+        val currentSignature = com.bumptech.glide.signature.ObjectKey(
+            ArtworkUtils.artworkSignature(currentArtFile, item.song.path, item.song.id)
+        )
         if (currentArtUri != null) {
-            Glide.with(context).load(currentArtUri).placeholder(R.drawable.ic_music_note_2).error(R.drawable.ic_music_note_2).into(holder.ivCurrentArt)
+            Glide.with(context).load(currentArtUri).signature(currentSignature).placeholder(R.drawable.ic_music_note_2).error(R.drawable.ic_music_note_2).into(holder.ivCurrentArt)
         } else {
             Glide.with(context).load(R.drawable.ic_music_note_2).into(holder.ivCurrentArt)
         }
@@ -536,10 +759,12 @@ class JanitorReviewAdapter(
         holder.tvFoundTitle.text = item.proposedEdit.title
         holder.tvFoundArtist.text = item.proposedEdit.artist
         holder.tvFoundAlbum.text = item.proposedEdit.album
-        val matchLabel = if (item.proposedEdit.matchConfidence > 0) {
-            context.getString(R.string.cloud_match_percent, item.proposedEdit.matchConfidence)
-        } else {
-            context.getString(R.string.janitor_no_online_match)
+        val matchLabel = when {
+            item.audioIdentified -> context.getString(R.string.janitor_audio_identified_label)
+            item.audioMismatch -> context.getString(R.string.janitor_audio_mismatch_label)
+            item.proposedEdit.matchConfidence > 0 ->
+                context.getString(R.string.cloud_match_percent, item.proposedEdit.matchConfidence)
+            else -> context.getString(R.string.janitor_no_online_match)
         }
         // A genre that came from the online match only is marked, so the user
         // knows to check it before applying.
@@ -553,6 +778,8 @@ class JanitorReviewAdapter(
         val plan = item.fixPlan
         holder.tvFixSummary.text = when {
             plan == null -> ""
+            item.audioMismatch && plan.changed.isEmpty() && plan.missing.isEmpty() ->
+                context.getString(R.string.janitor_audio_mismatch_summary)
             plan.changed.isEmpty() && plan.missing.isEmpty() ->
                 context.getString(R.string.janitor_fix_summary_none)
             else -> listOfNotNull(
@@ -577,19 +804,42 @@ class JanitorReviewAdapter(
                 return
             }
             showManualSearchDialog(context, item, position) { candidate ->
-                val activity = context as? FragmentActivity
+                val activity = context.findActivity() as? FragmentActivity
                 if (activity != null) {
+                    val appContext = activity.applicationContext
+                    val song = item.song
+                    val baseEdit = item.proposedEdit
                     activity.lifecycleScope.launch {
-                        val vm = ViewModelProvider(activity)[PlaybackViewModel::class.java]
-                        val enriched = CloudMetadataResolver.enrich(candidate, item.song.title, item.song.artist)
-                        val uri = enriched.artworkUrl?.let { vm.downloadImageToCache(context, it) }
-                        val updated = MetadataEditMerger.applyOnline(item.proposedEdit, enriched, uri)
-                        item.proposedEdit = updated
-                        item.fixPlan = MetadataFixPlanner.planForEdit(item.song, updated, item.hasArtwork)
-                        item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
-                        item.isSelected = true
-                        notifyItemChanged(position)
-                        onItemSelectionChanged()
+                        try {
+                            val vm = ViewModelProvider(activity)[PlaybackViewModel::class.java]
+                            val (enriched, uri) = withContext(Dispatchers.IO) {
+                                val e = CloudMetadataResolver.enrich(candidate, song.title, song.artist)
+                                val u = e.artworkUrl?.let { vm.downloadImageToCache(appContext, it) }
+                                e to u
+                            }
+                            if (activity.isFinishing || activity.isDestroyed) return@launch
+                            if (items.none { it.songId == item.songId }) return@launch
+                            val updated = MetadataEditMerger.applyOnline(baseEdit, enriched, uri)
+                            item.proposedEdit = updated
+                            item.fixPlan = MetadataFixPlanner.planForEdit(song, updated, item.hasArtwork)
+                            item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
+                            item.audioMismatch = false
+                            item.audioIdentified = false
+                            item.isSelected = true
+                            notifyItemChanged(position)
+                            onItemSelectionChanged()
+                            onItemChanged(item)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(
+                                    appContext,
+                                    R.string.update_pending_scan,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        }
                     }
                 }
             }
@@ -610,6 +860,10 @@ class JanitorReviewAdapter(
         }
         holder.btnEditProposed.setOnClickListener {
             showInlineEditDialog(context, item, position)
+        }
+        holder.btnDismissTrack?.setOnClickListener {
+            if (items.none { it.songId == item.songId }) return@setOnClickListener
+            onItemDismissed(item)
         }
     }
 
@@ -634,11 +888,11 @@ class JanitorReviewAdapter(
             return tiet
         }
 
-        val etTitle = createInput("Title", item.proposedEdit.title)
-        val etArtist = createInput("Artist", item.proposedEdit.artist)
-        val etAlbum = createInput("Album", item.proposedEdit.album)
-        val etYear = createInput("Year", item.proposedEdit.year)
-        val etGenre = createInput("Genre", item.proposedEdit.genre)
+        val etTitle = createInput(context.getString(R.string.field_title), item.proposedEdit.title)
+        val etArtist = createInput(context.getString(R.string.field_artist), item.proposedEdit.artist)
+        val etAlbum = createInput(context.getString(R.string.field_album), item.proposedEdit.album)
+        val etYear = createInput(context.getString(R.string.field_year), item.proposedEdit.year)
+        val etGenre = createInput(context.getString(R.string.field_genre), item.proposedEdit.genre)
 
         val btnSearchOnline = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = context.getString(R.string.search_online)
@@ -654,14 +908,29 @@ class JanitorReviewAdapter(
                     etGenre.setText(GenreNormalizer.normalize(candidate.genre) ?: item.proposedEdit.genre)
 
                     candidate.artworkUrl?.let { url ->
-                        val activity = context as? FragmentActivity
+                        val activity = context.findActivity() as? FragmentActivity
                         if (activity != null) {
+                            val appContext = activity.applicationContext
                             activity.lifecycleScope.launch {
-                                val vm = ViewModelProvider(activity)[PlaybackViewModel::class.java]
-                                val uri = vm.downloadImageToCache(context, url)
-                                if (uri != null) {
-                                    item.proposedEdit = item.proposedEdit.copy(artworkUri = uri)
-                                    notifyItemChanged(position)
+                                try {
+                                    val vm = ViewModelProvider(activity)[PlaybackViewModel::class.java]
+                                    val uri = withContext(Dispatchers.IO) {
+                                        vm.downloadImageToCache(appContext, url)
+                                    }
+                                    if (activity.isFinishing || activity.isDestroyed) return@launch
+                                    if (items.none { it.songId == item.songId }) return@launch
+                                    if (uri != null) {
+                                        item.proposedEdit = item.proposedEdit.copy(artworkUri = uri)
+                                        item.fixPlan = MetadataFixPlanner.planForEdit(
+                                            item.song, item.proposedEdit, item.hasArtwork
+                                        )
+                                        item.genreGuessed = item.fixPlan?.genre?.source == MetadataSource.ONLINE
+                                        notifyItemChanged(position)
+                                        onItemChanged(item)
+                                    }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
                                 }
                             }
                         }
@@ -671,7 +940,7 @@ class JanitorReviewAdapter(
         }
         layout.addView(btnSearchOnline)
 
-        MaterialAlertDialogBuilder(context)
+        val editDialog = MaterialAlertDialogBuilder(context)
             .setTitle(R.string.i18n_janitor_edit_fix_title)
             .setView(layout)
             .setPositiveButton(R.string.save) { _, _ ->
@@ -682,15 +951,24 @@ class JanitorReviewAdapter(
                     year = etYear.text?.toString()?.trim().orEmpty(),
                     genre = etGenre.text?.toString()?.trim().orEmpty()
                 )
-                items[position].proposedEdit = updatedEdit
-                items[position].fixPlan = MetadataFixPlanner.planForEdit(item.song, updatedEdit, item.hasArtwork)
-                items[position].genreGuessed = items[position].fixPlan?.genre?.source == MetadataSource.ONLINE
-                items[position].isSelected = true
-                notifyItemChanged(position)
+                val target = items.firstOrNull { it.songId == item.songId } ?: return@setPositiveButton
+                target.proposedEdit = updatedEdit
+                target.fixPlan = MetadataFixPlanner.planForEdit(item.song, updatedEdit, item.hasArtwork)
+                target.genreGuessed = target.fixPlan?.genre?.source == MetadataSource.ONLINE
+                target.audioMismatch = false
+                target.audioIdentified = false
+                target.isSelected = true
+                val currentPosition = items.indexOfFirst { it.songId == item.songId }
+                if (currentPosition >= 0) notifyItemChanged(currentPosition)
                 onItemSelectionChanged()
+                onItemChanged(target)
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+            .create()
+        editDialog.setOnDismissListener { if (activeDialog === editDialog) activeDialog = null }
+        activeDialog?.dismiss()
+        activeDialog = editDialog
+        editDialog.show()
     }
 
     private fun showManualSearchDialog(
@@ -709,7 +987,22 @@ class JanitorReviewAdapter(
         val progress = dialogView.findViewById<android.widget.ProgressBar>(R.id.progressManualSearch)
         val rvResults = dialogView.findViewById<RecyclerView>(R.id.rvManualSearchResults)
 
-        val initialQuery = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim().ifBlank { File(item.song.path).nameWithoutExtension }
+        val split = YouTubeTitleCleaner.cleanAndSplit(item.song.title)
+        val cleanTitle = split.second.ifBlank {
+            YouTubeTitleCleaner.cleanTitle(item.song.title)
+        }.ifBlank { File(item.song.path).nameWithoutExtension }
+        val cleanArtist = if (!YouTubeTitleCleaner.isGenericArtistName(item.song.artist)) {
+            YouTubeTitleCleaner.cleanArtist(item.song.artist)
+        } else if (split.first != "Unknown Artist" &&
+            !YouTubeTitleCleaner.isGenericArtistName(split.first)
+        ) {
+            split.first
+        } else ""
+        val cleanAlbum = YouTubeTitleCleaner.cleanAlbum(item.song.album)
+            .takeIf { !YouTubeTitleCleaner.isGenericAlbumName(it) }.orEmpty()
+        val baseQuery = "${item.proposedEdit.artist} ${item.proposedEdit.title}".trim()
+            .ifBlank { File(item.song.path).nameWithoutExtension }
+        val initialQuery = if (item.audioMismatch && cleanAlbum.isNotBlank()) cleanAlbum else baseQuery
         etQuery.setText(initialQuery)
 
         rvResults.layoutManager = LinearLayoutManager(context)
@@ -724,7 +1017,10 @@ class JanitorReviewAdapter(
                 artworkUrl = match.suggestedArtUri,
                 foundArtist = match.suggestedArtist,
                 foundTitle = match.suggestedTitle,
-                matchConfidence = match.confidenceScore.toDouble()
+                matchConfidence = match.confidenceScore.toDouble(),
+                durationMs = match.durationMs,
+                previewUrl = match.previewUrl,
+                audioVerified = match.audioReplacement,
             )
         }
 
@@ -735,37 +1031,72 @@ class JanitorReviewAdapter(
             }
         }
 
+        val appContext = context.applicationContext
         fun doSearch() {
             val q = etQuery.text?.toString()?.trim().orEmpty()
             if (q.isBlank()) return
+            val shownDialog = dialog
+            if (shownDialog == null || !shownDialog.isShowing) return
+            if (!OfflineGate.networkAllowed()) {
+                Toast.makeText(appContext, R.string.janitor_offline_badge, Toast.LENGTH_SHORT).show()
+                return
+            }
             progress.isVisible = true
             rvResults.isVisible = false
-
-            (context as? androidx.lifecycle.LifecycleOwner)?.lifecycleScope?.launch(Dispatchers.IO) {
-                val results = CloudMetadataResolver.searchMultiple(q, item.song.title, item.song.artist)
-                withContext(Dispatchers.Main) {
-                    progress.isVisible = false
-                    rvResults.isVisible = true
-                    if (results.isNotEmpty()) {
-                        rvResults.adapter = CandidateResultsAdapter(results) { selectedCandidate ->
-                            onSelected(selectedCandidate)
-                            dialog?.dismiss()
+            manualSearchJob?.cancel()
+            manualSearchJob = (context.findActivity() as? androidx.lifecycle.LifecycleOwner)
+                ?.lifecycleScope?.launch(Dispatchers.IO) {
+                    try {
+                        val waveform = com.music.myusiq.domain.usecase.AudioFingerprintingUseCase()
+                            .resolveWaveform(item.song, appContext)
+                        // Same audio-identity process as the scan: keyword
+                        // results plus album/artist catalog recall, verified
+                        // with spectral chroma against the local file.
+                        val results = com.music.myusiq.domain.usecase.MatchSearchUseCase()
+                            .searchByIdentity(appContext, item.song, q, waveform)
+                        withContext(Dispatchers.Main) {
+                            val shown = dialog
+                            if (shown == null || !shown.isShowing) return@withContext
+                            progress.isVisible = false
+                            rvResults.isVisible = true
+                            if (results.isNotEmpty()) {
+                                rvResults.adapter = CandidateResultsAdapter(results) { selectedCandidate ->
+                                    onSelected(selectedCandidate)
+                                    dialog?.dismiss()
+                                }
+                            } else {
+                                Toast.makeText(appContext, R.string.i18n_janitor_no_online_matches, Toast.LENGTH_SHORT).show()
+                            }
                         }
-                    } else {
-                        Toast.makeText(context, R.string.i18n_janitor_no_online_matches, Toast.LENGTH_SHORT).show()
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        withContext(Dispatchers.Main) {
+                            val shown = dialog
+                            if (shown != null && shown.isShowing) {
+                                progress.isVisible = false
+                                rvResults.isVisible = true
+                                Toast.makeText(appContext, R.string.i18n_janitor_no_online_matches, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
                 }
-            }
         }
 
         btnSearch.setOnClickListener { doSearch() }
 
-        dialog =         MaterialAlertDialogBuilder(context)
+        val searchDialog = MaterialAlertDialogBuilder(context)
             .setView(dialogView)
             .setNegativeButton(R.string.cancel, null)
             .create()
-
-        dialog.show()
+        searchDialog.setOnDismissListener {
+            manualSearchJob?.cancel()
+            manualSearchJob = null
+            if (activeDialog === searchDialog) activeDialog = null
+        }
+        dialog = searchDialog
+        activeDialog?.dismiss()
+        activeDialog = searchDialog
+        searchDialog.show()
         doSearch()
     }
 

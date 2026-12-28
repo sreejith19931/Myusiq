@@ -101,16 +101,18 @@ class JanitorBackgroundWorker(
             if (results.isNotEmpty()) {
                 // Persist so tapping the notification opens the review sheet
                 // directly instead of re-running the entire network scan.
-                com.music.myusiq.utils.JanitorResultsCache.save(context, results)
+                com.music.myusiq.utils.JanitorResultsCache.save(
+                    context,
+                    results,
+                    scopedSongs.map { it.id.toString() }.toSet(),
+                )
                 showJanitorNotification(results.size)
             } else {
                 Log.i(TAG, "Background janitor scan finished with nothing to review")
             }
 
-            // A Janitor pass deletes and rewrites rows; without a VACUUM the
-            // file keeps the space of every row it removed.
-            com.music.myusiq.DatabaseProvider.vacuum(applicationContext)
-
+            // The background scan is read-only: it proposes fixes and never
+            // deletes rows, so it must not pay for a full database VACUUM.
             ListenableWorker.Result.success()
         } catch (e: Exception) {
             // A failure used to vanish without a trace; log it so the reason
@@ -139,48 +141,19 @@ class JanitorBackgroundWorker(
     /** Deletes artwork files left behind by older versions or a killed run. */
     private fun removeStaleTempArt() {
         try {
-            context.cacheDir.listFiles()?.forEach { file ->
-                if (file.isFile && (file.name.startsWith(TEMP_ART_PREFIX) || file.name == TEMP_ART_NAME)) {
-                    if (!file.delete()) Log.w(TAG, "Could not delete ${file.name}")
-                }
+            // Keep fresh temp art: an open review sheet may still show it.
+            com.music.myusiq.domain.usecase.ArtworkDownloader.cleanupStaleTempArt(context)
+            val legacy = File(context.cacheDir, TEMP_ART_NAME)
+            if (legacy.isFile && legacy.lastModified() < System.currentTimeMillis() - 24L * 60 * 60 * 1000) {
+                legacy.delete()
             }
         } catch (e: Exception) {
             Log.w(TAG, "Could not clean the artwork cache", e)
         }
     }
 
-    private suspend fun downloadAndCacheImage(context: Context, imageUrl: String): Uri? {
-        return withContext(Dispatchers.IO) {
-            var connection: HttpURLConnection? = null
-            // Unique file per download: two scans run in parallel and used to
-            // overwrite one shared file, showing the same cover for every track.
-            val tempFile = File(
-                context.cacheDir,
-                "${TEMP_ART_PREFIX}${System.nanoTime()}_${Thread.currentThread().id}.jpg",
-            )
-            try {
-                val url = URL(imageUrl)
-                connection = url.openConnection() as HttpURLConnection
-                connection.connectTimeout = 5000
-                connection.readTimeout = 5000
-                connection.inputStream.use { input ->
-                    tempFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                Uri.fromFile(tempFile)
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not download artwork: $imageUrl", e)
-                try {
-                    if (tempFile.exists()) tempFile.delete()
-                } catch (_: Exception) {
-                }
-                null
-            } finally {
-                connection?.disconnect()
-            }
-        }
-    }
+    private suspend fun downloadAndCacheImage(context: Context, imageUrl: String): Uri? =
+        com.music.myusiq.domain.usecase.ArtworkDownloader.download(context, imageUrl)
 
     private fun canPostNotifications(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
@@ -217,7 +190,7 @@ class JanitorBackgroundWorker(
 
         val intent = Intent(context, MainActivity::class.java).apply {
             putExtra("auto_start_janitor", true)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
         val pendingIntent = PendingIntent.getActivity(
@@ -236,7 +209,7 @@ class JanitorBackgroundWorker(
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
-        notificationManager.notify(1001, notification)
+        notificationManager.notify(JANITOR_NOTIFICATION_ID, notification)
     }
 
     private companion object {
@@ -244,5 +217,6 @@ class JanitorBackgroundWorker(
         const val CHANNEL_ID = "janitor_background_channel"
         const val TEMP_ART_NAME = "janitor_temp_art.jpg"
         const val TEMP_ART_PREFIX = "temp_art_"
+        const val JANITOR_NOTIFICATION_ID = 1001
     }
 }

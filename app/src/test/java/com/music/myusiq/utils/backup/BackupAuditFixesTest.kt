@@ -103,14 +103,15 @@ class BackupAuditFixesTest {
             "if (present.edits)",
             "if (present.lyrics)",
             "if (mode == RestoreMode.REPLACE && present.settings) {",
-            "applyPrefs(context, PREFS_EQ, payload.eqPrefs.orEmpty(), replace = true)",
+            "BackupPrefPolicy.restoreableEq(payload.eqPrefs.orEmpty()), replace = true,",
         ).forEach { needle ->
             assertTrue("missing: $needle", apply.contains(needle))
         }
         val replaceCalls = Regex("applyPrefs\\(").findAll(apply).count()
         assertTrue("applyPrefs must be called for app/folders/EQ", replaceCalls >= 3)
-        assertTrue(apply.contains("BackupPrefPolicy.restoreable(payload.prefs.orEmpty()), replace = true"))
-        assertTrue(apply.contains("BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()), replace = true"))
+        assertTrue(apply.contains("BackupPrefPolicy.restoreable(payload.prefs.orEmpty()), replace = true,"))
+        assertTrue(apply.contains("BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()), replace = true,"))
+        assertTrue(apply.contains("BackupPrefPolicy.restoreableEq(payload.eqPrefs.orEmpty()), replace = true,"))
     }
 
     // ----------------------------------------------------------------- H9

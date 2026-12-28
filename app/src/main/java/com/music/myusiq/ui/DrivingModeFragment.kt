@@ -13,6 +13,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.bumptech.glide.Glide
+import com.bumptech.glide.signature.ObjectKey
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.floatingactionbutton.FloatingActionButton
 import kotlinx.coroutines.flow.collectLatest
@@ -56,6 +57,9 @@ class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
             viewModel.navigateToTab(R.id.dest_tracks)
         }
 
+        // Capture the application context before the lifecycle-started collector:
+        // the fragment can detach while the collector is still resuming.
+        val appContext = requireContext().applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
@@ -63,14 +67,13 @@ class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
                         btnOpenLibrary.visibility = if (song == null) View.VISIBLE else View.GONE
                         if (song == null) {
                             tvTitle.text = getString(R.string.driving_nothing_playing)
-                            tvTitle.isSelected = false
                             tvArtist.text = ""
                             ivArt.setImageResource(R.drawable.ic_music_note_2)
                         } else {
                             tvTitle.text = song.title
                             tvArtist.text = song.artist
-                            val cachedArt = ArtworkUtils.getArtworkFile(
-                                requireContext(), song.id, song.path, song.album,
+                            val cachedArt = ArtworkUtils.getQuickArtworkFile(
+                                appContext, song.id, song.path, song.album, song.albumArtist,
                             )
                             val albumArtUri = if (song.albumId > 0L) {
                                 ContentUris.withAppendedId(
@@ -78,22 +81,29 @@ class DrivingModeFragment : Fragment(R.layout.fragment_driving_mode) {
                                     song.albumId,
                                 )
                             } else null
+                            val trackUri = ContentUris.withAppendedId(
+                                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                song.id,
+                            )
                             val artworkModel: Any? = cachedArt
                                 ?: song.path.takeIf { it.startsWith("content://") }?.let { Uri.parse(it) }
-                                ?: File(song.path).takeIf { it.exists() }
                                 ?: albumArtUri
-                                ?: ContentUris.withAppendedId(
-                                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
-                                    song.id,
-                                )
-                            Glide.with(this@DrivingModeFragment)
+                                ?: song.path.takeIf { it.isNotBlank() }?.let { File(it) }
+                                ?: trackUri
+                            val artSignature = ArtworkUtils.artworkSignature(
+                                cachedArt,
+                                viewModel.artworkRefreshSignatures.value[
+                                    com.music.myusiq.utils.PlatformUtils.normalizePath(song.path)
+                                ] ?: viewModel.artworkRefreshSignatures.value[song.id.toString()]
+                                    ?: ArtworkUtils.refreshStampFor(song.path, song.id),
+                            )
+                            Glide.with(appContext)
                                 .asBitmap()
                                 .load(artworkModel)
+                                .signature(ObjectKey(artSignature))
                                 .placeholder(R.drawable.ic_music_note_2)
                                 .error(R.drawable.ic_music_note_2)
                                 .into(ivArt)
-                            
-                            tvTitle.isSelected = true
                         }
                     }
                 }

@@ -520,7 +520,7 @@ class PlaybackService : MediaLibraryService() {
         positionSaveJob = serviceScope.launch {
             while (isActive) {
                 delay(15_000)
-                val playing = withContext(Dispatchers.Main) { exoPlayer.isPlaying }
+                val playing = withContext(Dispatchers.Main) { sessionPlayer().isPlaying }
                 if (playing) savePlaybackState()
             }
         }
@@ -2722,9 +2722,19 @@ class PlaybackService : MediaLibraryService() {
         return CHANNEL_PLAYBACK_STATUS
     }
 
+    private var lastStatusKey: String? = null
+    private var lastStatusPostAt = 0L
+
     /** A short, auto-cancelling message in the shade, not in the media card. */
     private fun postStatusNotification(title: String, text: String) {
         try {
+            // Collapse a burst of identical status messages so Android's
+            // notification rate limiter never drops a meaningful update.
+            val now = android.os.SystemClock.elapsedRealtime()
+            val key = "$title|$text"
+            if (key == lastStatusKey && now - lastStatusPostAt < 2_000L) return
+            lastStatusKey = key
+            lastStatusPostAt = now
             val manager = getSystemService(NotificationManager::class.java) ?: return
             val openApp = Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
@@ -3021,12 +3031,15 @@ class PlaybackService : MediaLibraryService() {
 
     private fun savePlaybackState() {
         serviceScope.launch(Dispatchers.Main) {
-            val song = exoPlayer.currentMediaItem
-            val pos = exoPlayer.currentPosition
-            val queueCount = exoPlayer.mediaItemCount
+            // Cast playback runs through the session's CastPlayer; reading the
+            // local ExoPlayer here would persist the stale local queue/position.
+            val player = sessionPlayer()
+            val song = player.currentMediaItem
+            val pos = player.currentPosition
+            val queueCount = player.mediaItemCount
             val queuePaths = mutableListOf<String>()
             for (i in 0 until queueCount) {
-                val item = exoPlayer.getMediaItemAt(i)
+                val item = player.getMediaItemAt(i)
                 val path = item.mediaMetadata.extras?.getString("path")
                     ?: item.requestMetadata.mediaUri?.path
                     ?: item.localConfiguration?.uri?.path

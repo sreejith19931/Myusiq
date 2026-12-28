@@ -87,13 +87,25 @@ class V2UiPortContractTest {
             "buttons.plain(btnDrivingMode)",
             "buttons.plain(btnMoreLikeThis)",
             "buttons.toggle(btnPlaybackSpeed, speed != 1.0f)",
+            "buttons.toggle(btnEqToggle, com.music.myusiq.service.EqualizerManager.isEqualizerEnabled.value)",
             "buttons.badge(cardQualityBadge, tvQualityText)",
-            "forEach { buttons.toggle(it, true) }",
-            "buttons.plain(btnLyricsPoster)",
             "buttons.plain(it)",
+            "val lyricsButtons = PlayerButtonStyler(",
+            "lyricsButtons.plain(it)",
+            "forEach { lyricsButtons.toggle(it, true) }",
+            "lyricsButtons.plain(btnLyricsPoster)",
+            "lyricsButtons.label(tvLyricsOffset)",
         ).forEach { call ->
             assertTrue("missing shared button styling: $call", tints.contains(call))
         }
+        assertFalse(
+            "lyrics tools must be checked against the dark lyrics stage, not the player page",
+            tints.contains("forEach { buttons.toggle(it, true) }"),
+        )
+        assertFalse(
+            "lyrics poster must be checked against the dark lyrics stage",
+            tints.contains("buttons.plain(btnLyricsPoster)"),
+        )
         assertFalse("play button must not use a separate fill", tints.contains("btnPlayPause.backgroundTintList = accentTint"))
         assertFalse("shuffle must not use a raw accent", tints.contains("btnShuffle.setIconTint(iconTintList)"))
         assertFalse("old per-button colour path is back", tints.contains("PlayerButtonColors.iconFor"))
@@ -160,7 +172,7 @@ class V2UiPortContractTest {
             "layoutTopInRoot(",
             "Gravity.CENTER",
         ).forEach { check -> assertTrue("mini bar alignment missing $check", animation.contains(check)) }
-        assertTrue(player.contains("tvFullTrackTitle.isSelected = animationHelper.getCurrentAlphaOffset() > 0.99f"))
+        assertTrue(player.contains("tvFullTrackTitle.isSelected = false"))
     }
 
     private fun file(path: String) = if (File(path).exists()) File(path) else File(path.removePrefix("app/"))

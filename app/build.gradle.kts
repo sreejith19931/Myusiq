@@ -112,6 +112,8 @@ android {
         resValues = true
     }
     testOptions {
+        // Unit tests run against the JVM: android.jar stubs return defaults
+        // instead of throwing "Method not mocked" for Log, Uri.parse, etc.
         unitTests.isReturnDefaultValues = true
     }
     compileOptions {

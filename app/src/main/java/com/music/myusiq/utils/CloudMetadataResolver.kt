@@ -1,12 +1,13 @@
 package com.music.myusiq.utils
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import com.music.myusiq.utils.AppLog as Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -20,7 +21,11 @@ data class CloudMetadata(
     val foundTitle: String? = null,
     val lyrics: String? = null,
     val matchConfidence: Double = 1.0,
-    val durationMs: Long? = null
+    val durationMs: Long? = null,
+    /** Provider's short audio preview, used to verify the recording's waveform. */
+    val previewUrl: String? = null,
+    /** True when spectral-chroma alignment confirmed this is the local recording. */
+    val audioVerified: Boolean = false,
 )
 
 object CloudMetadataResolver {
@@ -68,6 +73,7 @@ object CloudMetadataResolver {
             foundTitle = present(primary.foundTitle) ?: present(extra.foundTitle),
             lyrics = present(primary.lyrics) ?: present(extra.lyrics),
             durationMs = primary.durationMs ?: extra.durationMs,
+            previewUrl = present(primary.previewUrl) ?: present(extra.previewUrl),
         )
     }
 
@@ -269,6 +275,84 @@ object CloudMetadataResolver {
         return found
     }
 
+    /**
+     * Title or album text with parenthetical tags (source, language, year)
+     * and recording-version qualifiers removed, normalised to lowercase words.
+     */
+    internal fun baseTitle(text: String): String {
+        val withoutParens = text.replace(Regex("""[\(\[\{].*?[\)\]\}]"""), " ")
+        var norm = normalizeForMatching(withoutParens)
+        for ((regex, _) in VERSION_QUALIFIERS) {
+            norm = regex.replace(norm, " ")
+        }
+        return norm.replace(Regex("""\s+"""), " ").trim()
+    }
+
+    /**
+     * Loose "same song, possibly another recording version" check used only
+     * alongside a verified waveform. Compares base titles so "Alaakaa Loova
+     * Unplugged (From ...)" and "Alaakaa Loova (From ...) [Tamil]" agree,
+     * while unrelated songs still do not.
+     */
+    internal fun baseCompatible(a: String, b: String): Boolean {
+        val baseA = baseTitle(a)
+        val baseB = baseTitle(b)
+        if (baseA.isBlank() || baseB.isBlank()) return false
+        if (baseA == baseB) return true
+
+        val tokensA = baseA.split(" ").filter { it.isNotBlank() }.toSet()
+        val tokensB = baseB.split(" ").filter { it.isNotBlank() }.toSet()
+        if (tokensA.isEmpty() || tokensB.isEmpty()) return false
+        val intersection = tokensA.intersect(tokensB).size.toDouble()
+        val minSize = minOf(tokensA.size, tokensB.size).toDouble()
+        if (minSize <= 0.0) return false
+
+        // A single shared word ("Love", "Intro") is not evidence that two
+        // titles describe the same song: require at least two shared words.
+        if (intersection < 2.0) return false
+        val containment = intersection / minSize
+        val contains = baseA.length >= 4 && baseB.length >= 4 &&
+            (baseA.contains(baseB) || baseB.contains(baseA))
+        return containment >= 0.75 || contains || calculateTokenSimilarity(baseA, baseB) >= 0.45
+    }
+
+    private val LANGUAGE_MARKERS = setOf(
+        "tamil", "telugu", "hindi", "malayalam", "kannada", "english",
+        "bengali", "marathi", "punjabi", "gujarati", "odia", "urdu",
+    )
+
+    private fun languageMarkers(text: String): Set<String> =
+        normalizeForMatching(text)
+            .split(" ")
+            .filter { it in LANGUAGE_MARKERS }
+            .toSet()
+
+    /**
+     * Album context for an audio-identified replacement. The track's title
+     * may be wrong, so the album is the remaining text anchor; require a near
+     * exact album (ignoring punctuation) in the same recording version and
+     * language so a Telugu/Hindi soundtrack or another release cannot slip in.
+     */
+    internal fun sameAlbumForAudioReplacement(localAlbum: String, candidateAlbum: String?): Boolean {
+        if (localAlbum.isBlank() || ArtworkUtils.isGenericAlbum(localAlbum)) return false
+        if (candidateAlbum.isNullOrBlank() || ArtworkUtils.isGenericAlbum(candidateAlbum)) return false
+        if (languageMarkers(localAlbum) != languageMarkers(candidateAlbum)) return false
+        if (versionQualifiers(localAlbum) != versionQualifiers(candidateAlbum)) return false
+        // The title cleaner removes parentheticals such as
+        // "(Original Motion Picture Soundtrack)" from the local album before
+        // searching, while providers return the full name. Compare the album
+        // core after those tags, keeping the language/version checks above.
+        fun albumCore(text: String): String =
+            normalizeForMatching(text.replace(Regex("""[\(\[\{].*?[\)\]\}]"""), " "))
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+        val localCore = albumCore(localAlbum)
+        val candidateCore = albumCore(candidateAlbum)
+        if (localCore.isBlank() || candidateCore.isBlank()) return false
+        if (localCore == candidateCore) return true
+        return calculateTokenSimilarity(localCore, candidateCore) >= 0.85
+    }
+
     internal fun calculateTokenSimilarity(s1: String, s2: String): Double {
         val norm1 = normalizeForMatching(s1)
         val norm2 = normalizeForMatching(s2)
@@ -301,7 +385,13 @@ object CloudMetadataResolver {
         candidateTitle: String,
         candidateArtist: String,
         cleanAlbum: String = "",
-        candidateAlbum: String = ""
+        candidateAlbum: String = "",
+        /**
+         * Relaxes recording-version/album-qualifier checks. Only the Janitor's
+         * caller may set this, and only for candidates whose audio waveform
+         * has been verified against the local track.
+         */
+        ignoreVersion: Boolean = false,
     ): Boolean {
         val pureTitle = if (cleanTitle.contains(" - ")) cleanTitle.substringAfter(" - ").trim() else cleanTitle
         val pureArtist = if (cleanArtist.isBlank() && cleanTitle.contains(" - ")) cleanTitle.substringBefore(" - ").trim() else cleanArtist
@@ -313,18 +403,24 @@ object CloudMetadataResolver {
         // Different recording versions are different releases: never accept
         // an Unplugged/Live/Remix/etc. candidate for a plain title (or the
         // other way around), regardless of how similar the title text is.
-        if (versionQualifiers(pureTitle) != versionQualifiers(candidateTitle)) return false
+        if (!ignoreVersion && versionQualifiers(pureTitle) != versionQualifiers(candidateTitle)) return false
 
-        val titleScore = calculateTokenSimilarity(pureTitle, candidateTitle)
+        val strictTitleScore = calculateTokenSimilarity(pureTitle, candidateTitle)
+        val titleScore = if (ignoreVersion && baseCompatible(pureTitle, candidateTitle)) {
+            maxOf(strictTitleScore, 0.8)
+        } else {
+            strictTitleScore
+        }
         val artistScore = calculateTokenSimilarity(pureArtist, candidateArtist)
 
         val hasCleanAlbum = cleanAlbum.isNotBlank() && !ArtworkUtils.isGenericAlbum(cleanAlbum)
         val hasCandAlbum = candidateAlbum.isNotBlank() && !ArtworkUtils.isGenericAlbum(candidateAlbum)
 
         if (hasCleanAlbum && hasCandAlbum) {
-            if (versionQualifiers(cleanAlbum) != versionQualifiers(candidateAlbum)) return false
+            if (!ignoreVersion && versionQualifiers(cleanAlbum) != versionQualifiers(candidateAlbum)) return false
             val albumSim = calculateTokenSimilarity(cleanAlbum, candidateAlbum)
-            if (albumSim < 0.35) {
+            val relaxedAlbumOk = ignoreVersion && baseCompatible(cleanAlbum, candidateAlbum)
+            if (albumSim < 0.35 && !relaxedAlbumOk) {
                 return false // Album mismatch -> would attach the wrong album and artwork
             }
         }
@@ -400,6 +496,73 @@ object CloudMetadataResolver {
         }
     }
 
+    // ------------------------------------------------------ provider payloads
+    // Payloads come from public endpoints, so every field is read defensively:
+    // a missing/wrong-typed field, a non-object root or an HTML error page
+    // yields null/empty instead of throwing. Parsing is pure and internal so
+    // unit tests can feed real payloads without a network.
+
+    private const val MAX_PROVIDER_PAYLOAD_CHARS = 2_000_000
+
+    private fun parseObject(body: String): JsonObject? {
+        if (body.isBlank() || body.length > MAX_PROVIDER_PAYLOAD_CHARS) return null
+        return runCatching {
+            JsonParser.parseString(body).takeIf { it.isJsonObject }?.asJsonObject
+        }.getOrNull()
+    }
+
+    private fun JsonObject?.string(name: String): String? =
+        this?.get(name)?.takeIf { it.isJsonPrimitive }
+            ?.let { runCatching { it.asString }.getOrNull() }
+            ?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun JsonObject?.long(name: String): Long? =
+        this?.get(name)?.takeIf { it.isJsonPrimitive }
+            ?.let { runCatching { it.asLong }.getOrNull() }
+
+    private fun JsonObject?.obj(name: String): JsonObject? =
+        this?.get(name)?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun JsonObject?.array(name: String): JsonArray? =
+        this?.get(name)?.takeIf { it.isJsonArray }?.asJsonArray
+
+    private fun JsonArray?.objects(): List<JsonObject> =
+        this?.filter { it.isJsonObject }?.map { it.asJsonObject } ?: emptyList()
+
+    private fun highResArtwork(lowResArt: String?): String? =
+        lowResArt?.replace(Regex("""\d+x\d+bb"""), "1000x1000bb")
+
+    internal fun parseItunesSearch(body: String, cleanTitle: String, cleanArtist: String): CloudMetadata? {
+        val results = parseObject(body)?.array("results")?.objects() ?: return null
+        var best: CloudMetadata? = null
+        var maxScore = -1.0
+        for (item in results) {
+            val foundArtist = item.string("artistName") ?: continue
+            val foundTitle = item.string("trackName") ?: continue
+            if (!isAcceptableMatch(cleanTitle, cleanArtist, foundTitle, foundArtist)) continue
+            val titleSim = calculateTokenSimilarity(cleanTitle, foundTitle)
+            val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 1.0
+            val score = (titleSim * 0.6) + (artistSim * 0.4)
+            if (score > maxScore) {
+                maxScore = score
+                val releaseDate = item.string("releaseDate").orEmpty()
+                val year = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else null
+                best = CloudMetadata(
+                    album = item.string("collectionName"),
+                    year = year,
+                    genre = item.string("primaryGenreName"),
+                    artworkUrl = highResArtwork(item.string("artworkUrl100")),
+                    foundArtist = foundArtist,
+                    foundTitle = foundTitle,
+                    matchConfidence = score,
+                    durationMs = item.long("trackTimeMillis")?.takeIf { it > 0 },
+                    previewUrl = item.string("previewUrl"),
+                )
+            }
+        }
+        return best
+    }
+
     private fun fetchItunesMetadata(searchTerm: String, cleanTitle: String, cleanArtist: String): CloudMetadata? {
         if (searchTerm.isBlank()) return null
         enforceRateLimit(150L)
@@ -407,44 +570,43 @@ object CloudMetadataResolver {
             val query = URLEncoder.encode(searchTerm, "UTF-8").replace("+", "%20")
             val response = httpGet("https://itunes.apple.com/search?term=$query&entity=song&limit=5")
                 ?: return null
-
-            run {
-                val json = JSONObject(response)
-                val results = json.getJSONArray("results")
-
-                var bestCandidate: CloudMetadata? = null
-                var maxScore = -1.0
-
-                for (i in 0 until results.length()) {
-                    val item = results.getJSONObject(i)
-                    val foundArtist = item.optString("artistName").takeIf { it.isNotBlank() } ?: continue
-                    val foundTitle = item.optString("trackName").takeIf { it.isNotBlank() } ?: continue
-
-                    if (isAcceptableMatch(cleanTitle, cleanArtist, foundTitle, foundArtist)) {
-                        val titleSim = calculateTokenSimilarity(cleanTitle, foundTitle)
-                        val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 1.0
-                        val score = (titleSim * 0.6) + (artistSim * 0.4)
-
-                        if (score > maxScore) {
-                            maxScore = score
-                            val album = item.optString("collectionName").takeIf { it.isNotBlank() }
-                            val releaseDate = item.optString("releaseDate")
-                            val year = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else null
-                            val genre = item.optString("primaryGenreName").takeIf { it.isNotBlank() }
-                            val lowResArt = item.optString("artworkUrl100")
-                            val highResArt = if (lowResArt.isNotBlank()) lowResArt.replace(Regex("""\d+x\d+bb"""), "1000x1000bb") else null
-                            val durationMs = item.optLong("trackTimeMillis", -1L).takeIf { it > 0 }
-
-                            bestCandidate = CloudMetadata(album, year, genre, highResArt, foundArtist, foundTitle, matchConfidence = score, durationMs = durationMs)
-                        }
-                    }
-                }
-                return bestCandidate
-            }
+            parseItunesSearch(response, cleanTitle, cleanArtist)
         } catch (e: Exception) {
             Log.d("CloudMetadata", "iTunes search failed for '$searchTerm': ${e.message}")
             null
         }
+    }
+
+    internal fun parseDeezerSearch(body: String, cleanTitle: String, cleanArtist: String): CloudMetadata? {
+        val data = parseObject(body)?.array("data")?.objects() ?: return null
+        var best: CloudMetadata? = null
+        var maxScore = -1.0
+        for (item in data) {
+            val foundTitle = item.string("title") ?: continue
+            val artistObj = item.obj("artist")
+            val foundArtist = artistObj.string("name") ?: continue
+            if (!isAcceptableMatch(cleanTitle, cleanArtist, foundTitle, foundArtist)) continue
+            val titleSim = calculateTokenSimilarity(cleanTitle, foundTitle)
+            val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 1.0
+            val score = (titleSim * 0.6) + (artistSim * 0.4)
+            if (score > maxScore) {
+                maxScore = score
+                val albumObj = item.obj("album")
+                val durSec = item.long("duration") ?: -1L
+                best = CloudMetadata(
+                    album = albumObj.string("title"),
+                    year = null,
+                    genre = null,
+                    artworkUrl = albumObj.string("cover_xl") ?: albumObj.string("cover_big"),
+                    foundArtist = foundArtist,
+                    foundTitle = foundTitle,
+                    matchConfidence = score,
+                    durationMs = if (durSec > 0) durSec * 1000L else null,
+                    previewUrl = item.string("preview"),
+                )
+            }
+        }
+        return best
     }
 
     private fun fetchDeezerMetadata(searchTerm: String, cleanTitle: String, cleanArtist: String): CloudMetadata? {
@@ -454,45 +616,40 @@ object CloudMetadataResolver {
             val query = URLEncoder.encode(searchTerm, "UTF-8").replace("+", "%20")
             val response = httpGet("https://api.deezer.com/search?q=$query")
                 ?: return null
-
-            run {
-                val json = JSONObject(response)
-                val data = json.optJSONArray("data") ?: return null
-
-                var bestCandidate: CloudMetadata? = null
-                var maxScore = -1.0
-
-                for (i in 0 until data.length()) {
-                    val item = data.getJSONObject(i)
-                    val foundTitle = item.optString("title").takeIf { it.isNotBlank() } ?: continue
-                    val artistObj = item.optJSONObject("artist")
-                    val foundArtist = artistObj?.optString("name")?.takeIf { it.isNotBlank() } ?: continue
-
-                    if (isAcceptableMatch(cleanTitle, cleanArtist, foundTitle, foundArtist)) {
-                        val titleSim = calculateTokenSimilarity(cleanTitle, foundTitle)
-                        val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 1.0
-                        val score = (titleSim * 0.6) + (artistSim * 0.4)
-
-                        if (score > maxScore) {
-                            maxScore = score
-                            val albumObj = item.optJSONObject("album")
-                            val album = albumObj?.optString("title")?.takeIf { it.isNotBlank() }
-                            val highResArt = albumObj?.optString("cover_xl")
-                                ?.ifBlank { albumObj.optString("cover_big") }
-                                ?.takeIf { it.isNotBlank() }
-                            val durSec = item.optLong("duration", -1L)
-                            val durationMs = if (durSec > 0) durSec * 1000L else null
-
-                            bestCandidate = CloudMetadata(album, null, null, highResArt, foundArtist, foundTitle, matchConfidence = score, durationMs = durationMs)
-                        }
-                    }
-                }
-                return bestCandidate
-            }
+            parseDeezerSearch(response, cleanTitle, cleanArtist)
         } catch (e: Exception) {
             Log.d("CloudMetadata", "Deezer search failed for '$searchTerm': ${e.message}")
             null
         }
+    }
+
+    internal fun parseMusicBrainzSearch(body: String, cleanTitle: String, cleanArtist: String): CloudMetadata? {
+        val recordings = parseObject(body)?.array("recordings")?.objects() ?: return null
+        var best: CloudMetadata? = null
+        var maxScore = -1.0
+        for (item in recordings) {
+            val foundTitle = item.string("title") ?: continue
+            val foundArtist = item.array("artist-credit")?.objects()?.firstOrNull()?.string("name") ?: continue
+            if (!isAcceptableMatch(cleanTitle, cleanArtist, foundTitle, foundArtist)) continue
+            val titleSim = calculateTokenSimilarity(cleanTitle, foundTitle)
+            val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 1.0
+            val score = (titleSim * 0.6) + (artistSim * 0.4)
+            if (score > maxScore) {
+                maxScore = score
+                val release = item.array("releases")?.objects()?.firstOrNull()
+                val releaseDate = release.string("date").orEmpty()
+                best = CloudMetadata(
+                    album = release.string("title"),
+                    year = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else null,
+                    genre = item.array("tags")?.objects()?.firstOrNull()?.string("name"),
+                    artworkUrl = null,
+                    foundArtist = foundArtist,
+                    foundTitle = foundTitle,
+                    matchConfidence = score,
+                )
+            }
+        }
+        return best
     }
 
     private fun fetchMusicBrainzMetadata(cleanTitle: String, cleanArtist: String): CloudMetadata? {
@@ -509,63 +666,28 @@ object CloudMetadataResolver {
                 "https://musicbrainz.org/ws/2/recording?query=$query&fmt=json&limit=5",
                 headers = mapOf("User-Agent" to "MyusiqMusicPlayer/1.0 (android.app@myusiq.internal)")
             ) ?: return null
-
-            run {
-                val json = JSONObject(response)
-                val recordings = json.optJSONArray("recordings") ?: return null
-
-                var bestCandidate: CloudMetadata? = null
-                var maxScore = -1.0
-
-                for (i in 0 until recordings.length()) {
-                    val item = recordings.getJSONObject(i)
-                    val foundTitle = item.optString("title").takeIf { it.isNotBlank() } ?: continue
-                    val artistCredit = item.optJSONArray("artist-credit")
-                    val foundArtist = if (artistCredit != null && artistCredit.length() > 0) {
-                        artistCredit.getJSONObject(0).optString("name").takeIf { it.isNotBlank() }
-                    } else null
-                    if (foundArtist == null) continue
-
-                    if (isAcceptableMatch(cleanTitle, cleanArtist, foundTitle, foundArtist)) {
-                        val titleSim = calculateTokenSimilarity(cleanTitle, foundTitle)
-                        val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 1.0
-                        val score = (titleSim * 0.6) + (artistSim * 0.4)
-
-                        if (score > maxScore) {
-                            maxScore = score
-                            val releases = item.optJSONArray("releases")
-                            var album: String? = null
-                            var year: String? = null
-                            if (releases != null && releases.length() > 0) {
-                                val rel = releases.getJSONObject(0)
-                                album = rel.optString("title").takeIf { it.isNotBlank() }
-                                val relDate = rel.optString("date")
-                                if (relDate.length >= 4) year = relDate.substring(0, 4)
-                            }
-                            
-                            val tags = item.optJSONArray("tags")
-                            val genre = if (tags != null && tags.length() > 0) {
-                                tags.getJSONObject(0).optString("name").takeIf { it.isNotBlank() }
-                            } else null
-
-                            bestCandidate = CloudMetadata(
-                                album = album,
-                                year = year,
-                                genre = genre,
-                                artworkUrl = null,
-                                foundArtist = foundArtist,
-                                foundTitle = foundTitle,
-                                matchConfidence = score
-                            )
-                        }
-                    }
-                }
-                return bestCandidate
-            }
+            parseMusicBrainzSearch(response, cleanTitle, cleanArtist)
         } catch (e: Exception) {
             Log.d("CloudMetadata", "MusicBrainz search failed for '$cleanTitle': ${e.message}")
             null
         }
+    }
+
+    internal fun parseMusicBrainzRecording(body: String): CloudMetadata? {
+        val item = parseObject(body) ?: return null
+        val foundTitle = item.string("title") ?: return null
+        val foundArtist = item.array("artist-credit")?.objects()?.firstOrNull()?.string("name")
+        val release = item.array("releases")?.objects()?.firstOrNull()
+        val releaseDate = release.string("date").orEmpty()
+        return CloudMetadata(
+            album = release.string("title"),
+            year = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else null,
+            genre = item.array("tags")?.objects()?.firstOrNull()?.string("name"),
+            artworkUrl = null,
+            foundArtist = foundArtist ?: "Unknown Artist",
+            foundTitle = foundTitle,
+            matchConfidence = 0.95,
+        )
     }
 
     suspend fun fetchMusicBrainzByMbid(mbid: String): CloudMetadata? {
@@ -576,127 +698,97 @@ object CloudMetadataResolver {
                 "https://musicbrainz.org/ws/2/recording/$mbid?inc=artists+releases+tags&fmt=json",
                 headers = mapOf("User-Agent" to "MyusiqMusicPlayer/1.0 (android.app@myusiq.internal)")
             ) ?: return null
-
-            run {
-                val item = JSONObject(response)
-                val foundTitle = item.optString("title").takeIf { it.isNotBlank() } ?: return null
-                val artistCredit = item.optJSONArray("artist-credit")
-                val foundArtist = if (artistCredit != null && artistCredit.length() > 0) {
-                    artistCredit.getJSONObject(0).optString("name").takeIf { it.isNotBlank() }
-                } else null
-
-                val releases = item.optJSONArray("releases")
-                var album: String? = null
-                var year: String? = null
-                if (releases != null && releases.length() > 0) {
-                    val rel = releases.getJSONObject(0)
-                    album = rel.optString("title").takeIf { it.isNotBlank() }
-                    val relDate = rel.optString("date")
-                    if (relDate.length >= 4) year = relDate.substring(0, 4)
-                }
-
-                val tags = item.optJSONArray("tags")
-                val genre = if (tags != null && tags.length() > 0) {
-                    tags.getJSONObject(0).optString("name").takeIf { it.isNotBlank() }
-                } else null
-
-                var artworkUrl: String? = null
-                if (foundArtist != null) {
-                    val itunes = fetchItunesMetadata("$foundArtist $foundTitle", foundTitle, foundArtist)
-                    artworkUrl = itunes?.artworkUrl
-                }
-
-                return CloudMetadata(
-                    album = album,
-                    year = year,
-                    genre = genre,
-                    artworkUrl = artworkUrl,
-                    foundArtist = foundArtist ?: "Unknown Artist",
-                    foundTitle = foundTitle,
-                    matchConfidence = 0.95
-                )
+            val parsed = parseMusicBrainzRecording(response) ?: return null
+            var artworkUrl: String? = null
+            var previewUrl: String? = null
+            val artist = parsed.foundArtist
+            if (!artist.isNullOrBlank() && artist != "Unknown Artist") {
+                val itunes = fetchItunesMetadata("$artist ${parsed.foundTitle}", parsed.foundTitle.orEmpty(), artist)
+                artworkUrl = itunes?.artworkUrl
+                previewUrl = itunes?.previewUrl
             }
+            parsed.copy(artworkUrl = artworkUrl, previewUrl = previewUrl)
         } catch (e: Exception) {
             Log.d("CloudMetadata", "MusicBrainz MBID lookup failed for '$mbid': ${e.message}")
             null
         }
     }
 
-    private fun fetchLrcLibLyrics(artist: String, title: String): String? {
-        val encArtist = URLEncoder.encode(artist, "UTF-8").replace("+", "%20")
-        val encTitle = URLEncoder.encode(title, "UTF-8").replace("+", "%20")
-
-        // 1. Try exact endpoint
-        try {
-            httpGet("https://lrclib.net/api/get?artist_name=$encArtist&track_name=$encTitle")?.let { response ->
-                val json = JSONObject(response)
-                val syncedLyrics = json.optString("syncedLyrics")
-                val plainLyrics = json.optString("plainLyrics")
-                val result = syncedLyrics.ifBlank { plainLyrics }
-                if (result.isNotBlank()) return result
-            }
-        } catch (e: Exception) {
-            Log.d("CloudMetadata", "LRCLIB exact get failed for '$artist - $title': ${e.message}")
+    private val searchCache = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, List<CloudMetadata>>(128, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<CloudMetadata>>?): Boolean =
+                size > 100
         }
+    )
 
-        // 2. Fallback to search endpoint
-        return try {
-            val response = httpGet("https://lrclib.net/api/search?track_name=$encTitle&artist_name=$encArtist")
-                ?: return null
-            val array = JSONArray(response)
-            if (array.length() > 0) {
-                val first = array.getJSONObject(0)
-                val syncedLyrics = first.optString("syncedLyrics")
-                val plainLyrics = first.optString("plainLyrics")
-                syncedLyrics.ifBlank { plainLyrics }.takeIf { it.isNotBlank() }
-            } else null
-        } catch (e: Exception) {
-            Log.d("CloudMetadata", "LRCLIB search fallback failed for '$artist - $title': ${e.message}")
-            null
+    internal fun parseItunesCandidates(body: String, cleanTitle: String, cleanArtist: String): List<CloudMetadata> {
+        val results = parseObject(body)?.array("results")?.objects() ?: return emptyList()
+        return results.mapNotNull { item ->
+            val foundArtist = item.string("artistName") ?: return@mapNotNull null
+            val foundTitle = item.string("trackName") ?: return@mapNotNull null
+            val releaseDate = item.string("releaseDate").orEmpty()
+            val titleSim = if (cleanTitle.isNotBlank()) calculateTokenSimilarity(cleanTitle, foundTitle) else 0.8
+            val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 0.8
+            CloudMetadata(
+                album = item.string("collectionName"),
+                year = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else null,
+                genre = item.string("primaryGenreName"),
+                artworkUrl = highResArtwork(item.string("artworkUrl100")),
+                foundArtist = foundArtist,
+                foundTitle = foundTitle,
+                matchConfidence = (titleSim * 0.6) + (artistSim * 0.4),
+                durationMs = item.long("trackTimeMillis")?.takeIf { it > 0 },
+                previewUrl = item.string("previewUrl"),
+            )
         }
     }
 
-    private val searchCache = android.util.LruCache<String, List<CloudMetadata>>(100)
+    internal fun parseDeezerCandidates(body: String, cleanTitle: String, cleanArtist: String): List<CloudMetadata> {
+        val data = parseObject(body)?.array("data")?.objects() ?: return emptyList()
+        return data.mapNotNull { item ->
+            val foundTitle = item.string("title") ?: return@mapNotNull null
+            val artistObj = item.obj("artist")
+            val foundArtist = artistObj.string("name") ?: return@mapNotNull null
+            val albumObj = item.obj("album")
+            val durSec = item.long("duration") ?: -1L
+            val titleSim = if (cleanTitle.isNotBlank()) calculateTokenSimilarity(cleanTitle, foundTitle) else 0.8
+            val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 0.8
+            CloudMetadata(
+                album = albumObj.string("title"),
+                year = null,
+                genre = null,
+                artworkUrl = albumObj.string("cover_xl") ?: albumObj.string("cover_big"),
+                foundArtist = foundArtist,
+                foundTitle = foundTitle,
+                matchConfidence = (titleSim * 0.6) + (artistSim * 0.4),
+                durationMs = if (durSec > 0) durSec * 1000L else null,
+                previewUrl = item.string("preview"),
+            )
+        }
+    }
 
-    private fun searchiTunes(query: String, cleanTitle: String, cleanArtist: String, country: String?): List<CloudMetadata> {
-        val candidates = mutableListOf<CloudMetadata>()
-        try {
+    private fun searchiTunes(
+        query: String,
+        cleanTitle: String,
+        cleanArtist: String,
+        country: String?,
+        limit: Int = 10,
+    ): List<CloudMetadata> {
+        return try {
             val q = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
             val countryParam = country?.let { "&country=$it" } ?: ""
-            val response = httpGet("https://itunes.apple.com/search?term=$q&entity=song&limit=10$countryParam")
-                ?: return candidates
-
-            run {
-                val json = JSONObject(response)
-                val results = json.getJSONArray("results")
-
-                for (i in 0 until results.length()) {
-                    val item = results.getJSONObject(i)
-                    val foundArtist = item.optString("artistName").takeIf { it.isNotBlank() } ?: continue
-                    val foundTitle = item.optString("trackName").takeIf { it.isNotBlank() } ?: continue
-                    val album = item.optString("collectionName").takeIf { it.isNotBlank() }
-                    val releaseDate = item.optString("releaseDate")
-                    val year = if (releaseDate.length >= 4) releaseDate.substring(0, 4) else null
-                    val genre = item.optString("primaryGenreName").takeIf { it.isNotBlank() }
-                    val lowResArt = item.optString("artworkUrl100")
-                    val highResArt = if (lowResArt.isNotBlank()) lowResArt.replace(Regex("\\d+x\\d+bb"), "1000x1000bb") else null
-                    val durationMs = item.optLong("trackTimeMillis", -1L).takeIf { it > 0 }
-
-                    val titleSim = if (cleanTitle.isNotBlank()) calculateTokenSimilarity(cleanTitle, foundTitle) else 0.8
-                    val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 0.8
-                    val score = (titleSim * 0.6) + (artistSim * 0.4)
-
-                    candidates.add(CloudMetadata(album, year, genre, highResArt, foundArtist, foundTitle, matchConfidence = score, durationMs = durationMs))
-                }
-            }
-        } catch (_: Exception) {}
-        return candidates
+            val response = httpGet("https://itunes.apple.com/search?term=$q&entity=song&limit=$limit$countryParam")
+                ?: return emptyList()
+            parseItunesCandidates(response, cleanTitle, cleanArtist)
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     suspend fun searchMultiple(query: String, cleanTitle: String = "", cleanArtist: String = ""): List<CloudMetadata> {
         val cacheKey = "${query.trim().lowercase()}|${cleanTitle.trim().lowercase()}|${cleanArtist.trim().lowercase()}"
         synchronized(searchCache) {
-            searchCache.get(cacheKey)?.let { return it }
+            searchCache[cacheKey]?.let { return it }
         }
 
         return withContext(Dispatchers.IO) {
@@ -721,31 +813,8 @@ object CloudMetadataResolver {
                 try {
                     val q = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
                     val response = httpGet("https://api.deezer.com/search?q=$q")
-
                     if (response != null) {
-                        val json = JSONObject(response)
-                        val data = json.optJSONArray("data")
-                        if (data != null) {
-                            for (i in 0 until data.length()) {
-                                val item = data.getJSONObject(i)
-                                val foundTitle = item.optString("title").takeIf { it.isNotBlank() } ?: continue
-                                val artistObj = item.optJSONObject("artist")
-                                val foundArtist = artistObj?.optString("name")?.takeIf { it.isNotBlank() } ?: continue
-                                val albumObj = item.optJSONObject("album")
-                                val album = albumObj?.optString("title")?.takeIf { it.isNotBlank() }
-                                val highResArt = albumObj?.optString("cover_xl")
-                                    ?.ifBlank { albumObj.optString("cover_big") }
-                                    ?.takeIf { it.isNotBlank() }
-                                val durSec = item.optLong("duration", -1L)
-                                val durationMs = if (durSec > 0) durSec * 1000L else null
-
-                                val titleSim = if (cleanTitle.isNotBlank()) calculateTokenSimilarity(cleanTitle, foundTitle) else 0.8
-                                val artistSim = if (cleanArtist.isNotBlank()) calculateTokenSimilarity(cleanArtist, foundArtist) else 0.8
-                                val score = (titleSim * 0.6) + (artistSim * 0.4)
-
-                                candidates.add(CloudMetadata(album, null, null, highResArt, foundArtist, foundTitle, matchConfidence = score, durationMs = durationMs))
-                            }
-                        }
+                        candidates += parseDeezerCandidates(response, cleanTitle, cleanArtist)
                     }
                 } catch (_: Exception) {}
             }
@@ -762,7 +831,73 @@ object CloudMetadataResolver {
 
             if (enriched.isNotEmpty()) {
                 synchronized(searchCache) {
-                    searchCache.put(cacheKey, enriched)
+                    searchCache[cacheKey] = enriched
+                }
+            }
+            enriched
+        }
+    }
+
+    /**
+     * Artist-only catalog recall, used when a file's title/artist tags and its
+     * audio disagree. Searching by the artist (no title) can surface the
+     * recording the file actually holds, including a different single by the
+     * same artist. Results are limited to the searched artist's context and are
+     * never auto-applied by themselves: callers must still require a matching
+     * length and a waveform-verified preview.
+     */
+    suspend fun searchCatalogByArtist(artist: String): List<CloudMetadata> {
+        val cleanArtist = artist.trim()
+        if (cleanArtist.isBlank() || !OfflineGate.networkAllowed()) return emptyList()
+        val normArtist = normalizeForMatching(cleanArtist)
+        if (normArtist.isBlank()) return emptyList()
+        val cacheKey = "artist|$normArtist"
+        synchronized(searchCache) {
+            searchCache[cacheKey]?.let { return it }
+        }
+        return withContext(Dispatchers.IO) {
+            val candidates = mutableListOf<CloudMetadata>()
+            // Fetch a wide window from both storefronts: the Indian catalogue
+            // often appends the wanted single after the US results, so keeping
+            // only the first 25 raw hits silently dropped real recordings.
+            try {
+                enforceRateLimit(150L)
+                candidates += searchiTunes(cleanArtist, "", cleanArtist, country = null, limit = 50)
+            } catch (_: Exception) {}
+            try {
+                enforceRateLimit(150L)
+                candidates += searchiTunes(cleanArtist, "", cleanArtist, country = "IN", limit = 50)
+            } catch (_: Exception) {}
+            if (candidates.size < 5) {
+                try {
+                    val q = URLEncoder.encode(cleanArtist, "UTF-8").replace("+", "%20")
+                    val response = httpGet("https://api.deezer.com/search?q=$q")
+                    if (response != null) {
+                        candidates += parseDeezerCandidates(response, "", cleanArtist)
+                    }
+                } catch (_: Exception) {}
+            }
+            val onArtist = candidates.filter { meta ->
+                val name = meta.foundArtist?.trim().orEmpty()
+                val normName = normalizeForMatching(name)
+                if (normName.isBlank()) return@filter false
+                normName.contains(normArtist) || normArtist.contains(normName) ||
+                    calculateTokenSimilarity(cleanArtist, name) >= 0.35
+            }.distinctBy {
+                "${it.foundTitle?.trim()?.lowercase()}|${it.foundArtist?.trim()?.lowercase()}|${it.durationMs ?: 0L}"
+            }
+            // Cap only after the artist filter; callers still apply their own
+            // duration and audio checks, so do not pre-truncate by provider rank.
+            val enriched = onArtist.take(60).mapIndexed { index, meta ->
+                if (index < 8 && needsEnrichment(meta)) {
+                    enrichBlocking(meta, meta.foundTitle.orEmpty(), cleanArtist)
+                } else {
+                    meta
+                }
+            }
+            if (enriched.isNotEmpty()) {
+                synchronized(searchCache) {
+                    searchCache[cacheKey] = enriched
                 }
             }
             enriched

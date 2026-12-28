@@ -60,6 +60,8 @@ class WearSyncDelegate(
         val artworkUri: Uri?,
         val songId: Long,
         val songPath: String,
+        val songAlbum: String,
+        val songAlbumArtist: String,
     )
 
     private val lock = Any()
@@ -160,6 +162,8 @@ class WearSyncDelegate(
             artworkUri = metadata?.artworkUri,
             songId = extras?.getLong("id") ?: -1L,
             songPath = extras?.getString("path") ?: "",
+            songAlbum = extras?.getString("album") ?: "",
+            songAlbumArtist = extras?.getString("albumArtist") ?: "",
         )
     }
 
@@ -177,7 +181,9 @@ class WearSyncDelegate(
             }
         }
         if (state.songId != -1L || state.songPath.isNotEmpty()) {
-            val artFile = ArtworkUtils.getArtworkFile(context, state.songId, state.songPath)
+            val artFile = ArtworkUtils.getArtworkFile(
+                context, state.songId, state.songPath, state.songAlbum, state.songAlbumArtist,
+            )
             if (artFile != null && artFile.exists()) {
                 try {
                     return artFile.readBytes()
@@ -221,7 +227,9 @@ class WearSyncDelegate(
                     if (trackChanged || artworkNotYetSent) {
                         artBytes = readArtwork(state)
                     }
-                    val sendArtwork = trackChanged && artBytes != null &&
+                    // Artwork can resolve a moment after the track change; keep
+                    // sending it on later syncs until the watch has the cover.
+                    val sendArtwork = (trackChanged || artworkNotYetSent) && artBytes != null &&
                         WearSyncPolicy.artworkAllowed(artBytes.size)
 
                     val putDataMapReq = PutDataMapRequest.create("/myusiq/state").apply {

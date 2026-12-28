@@ -41,8 +41,6 @@ class SetupActivity : AppCompatActivity() {
 
     private var setupRestoreDialog: androidx.appcompat.app.AlertDialog? = null
     @Volatile private var setupRestoreCancelled = false
-    /** Only one setup restore may run at a time; cleared when it finishes. */
-    @Volatile private var setupRestoreInFlight = false
     private var hasPermission = false
     private var selectedFolders = listOf<Uri>()
     private var chosenThemeMode = "system"
@@ -320,9 +318,11 @@ class SetupActivity : AppCompatActivity() {
     /** Fresh-install restore with its own file progress bar and password prompt. */
     private fun startSetupRestore(uri: Uri, password: String? = null) {
         // Single-flight: a second tap or a recreated activity must not start a
-        // concurrent restore against the same database.
+        // concurrent restore against the same database. The guard is
+        // process-wide so a rotation while the old job is winding down still
+        // blocks a new restore.
         if (setupRestoreInFlight) return
-        setupRestoreInFlight = true
+        if (!setupRestoreGuard.compareAndSet(false, true)) return
         setupRestoreCancelled = false
         val fileName = uri.lastPathSegment ?: "myusiq_backup.json"
         val content = layoutInflater.inflate(R.layout.dialog_transfer_progress, null)
@@ -396,10 +396,21 @@ class SetupActivity : AppCompatActivity() {
                     if (setupRestoreDialog === dialog) setupRestoreDialog = null
                 }
             } finally {
-                setupRestoreInFlight = false
+                setupRestoreGuard.set(false)
             }
         }
     }
+
+    private companion object {
+        /**
+         * Only one setup restore may run in the process at a time. The guard is
+         * process-wide so a recreated activity cannot start a second restore
+         * while the old job is still winding down.
+         */
+        val setupRestoreGuard = java.util.concurrent.atomic.AtomicBoolean(false)
+    }
+
+    private val setupRestoreInFlight: Boolean get() = setupRestoreGuard.get()
 
     private fun askSetupRestorePassword(uri: Uri) {
         val density = resources.displayMetrics.density

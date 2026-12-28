@@ -14,7 +14,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
 import android.os.Bundle
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -33,6 +32,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import com.music.myusiq.utils.AppLog as Log
+import com.music.myusiq.utils.InternalIntentGuard
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.ActivityResultLauncher
@@ -574,15 +574,20 @@ class MainActivity : AppCompatActivity(), SensorEventListener {
 
     /**
      * App shortcuts (long-press icon): myusiq://action/shuffle_all and
-     * myusiq://action/play. Only the app's own explicit shortcuts reach here:
-     * the public BROWSABLE filter was removed from the manifest, so the
-     * activity never receives these URIs as an implicit deep link.
+     * myusiq://action/play. MainActivity is exported, so any app can send an
+     * explicit intent with this URI, and launch attribution is stale on a warm
+     * onNewIntent(). Only the dynamic shortcuts this app publishes carry the
+     * per-install action token (AppShortcuts / InternalIntentGuard).
      * On a cold start the controller is not connected yet; the ViewModel keeps
      * the toggle request and runs it once the connection is up.
      */
     private fun handleShortcutIntent(intent: Intent?) {
         val data = intent?.data ?: return
         if (data.scheme != "myusiq" || data.host != "action") return
+        if (!InternalIntentGuard.isAuthorized(this, intent)) {
+            Log.w("MainActivity", "Ignoring shortcut URI without a valid app token")
+            return
+        }
         when (data.lastPathSegment) {
             "shuffle_all" -> {
                 // Library may still be loading — wait briefly, then start the mix

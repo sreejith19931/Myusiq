@@ -24,10 +24,12 @@ class JanitorStorageTest {
 
     @Test
     fun `the resolver fetches no lyrics`() {
-        // One mention is the function itself; a second one would be the call.
+        // The unused lyrics fetch was removed completely; any mention would
+        // mean the download path came back.
         val calls = Regex("fetchLrcLibLyrics\\s*\\(").findAll(resolver).count()
-        assertTrue("the resolver calls the lyrics fetch again", calls == 1)
+        assertTrue("the resolver still mentions the lyrics fetch", calls == 0)
         assertFalse(resolver.contains("metadata.copy(lyrics"))
+        assertFalse("the resolver must not call lrclib", resolver.contains("lrclib.net"))
     }
 
     private fun file(path: String) = if (File(path).exists()) File(path) else File("../$path")

@@ -55,6 +55,12 @@ data class TrackFixInput(
     val onlineGenre: String? = null,
     val hasArtwork: Boolean = false,
     val onlineArtwork: Boolean = false,
+    /**
+     * Trust the online match ahead of existing tags/file names. Used only when
+     * the audio itself identified the candidate, so the old tags are known to
+     * be wrong (for example a different song's title/artist).
+     */
+    val preferOnline: Boolean = false,
 )
 
 /**
@@ -108,35 +114,55 @@ object MetadataFixPlanner {
     )
 
     fun plan(input: TrackFixInput): MetadataFixPlan {
-        val title = choose(
-            usable(input.tagTitle),
-            usable(input.fileNameTitle),
-            usable(input.onlineTitle),
-            usable(input.currentTitle),
-        )
-        val artist = choose(
-            usable(input.tagArtist),
-            usable(input.fileNameArtist),
-            usable(input.onlineArtist),
-            usable(input.currentArtist),
-        )
-        val album = choose(
-            usable(input.tagAlbum),
-            usable(input.folderAlbum),
-            usable(input.onlineAlbum),
-            usable(input.currentAlbum),
-        )
-        val year = chooseYear(
-            input.tagYear,
-            input.folderYear,
-            input.onlineYear,
-            input.currentYear,
-        )
-        val genre = chooseGenre(
-            input.tagGenre,
-            input.onlineGenre,
-            input.currentGenre,
-        )
+        val title = if (input.preferOnline) {
+            chooseOnlineFirst(input.onlineTitle, input.tagTitle, input.fileNameTitle, input.currentTitle)
+        } else {
+            choose(
+                usable(input.tagTitle),
+                usable(input.fileNameTitle),
+                usable(input.onlineTitle),
+                usable(input.currentTitle),
+            )
+        }
+        val artist = if (input.preferOnline) {
+            chooseOnlineFirst(input.onlineArtist, input.tagArtist, input.fileNameArtist, input.currentArtist)
+        } else {
+            choose(
+                usable(input.tagArtist),
+                usable(input.fileNameArtist),
+                usable(input.onlineArtist),
+                usable(input.currentArtist),
+            )
+        }
+        val album = if (input.preferOnline) {
+            chooseOnlineFirst(input.onlineAlbum, input.tagAlbum, input.folderAlbum, input.currentAlbum)
+        } else {
+            choose(
+                usable(input.tagAlbum),
+                usable(input.folderAlbum),
+                usable(input.onlineAlbum),
+                usable(input.currentAlbum),
+            )
+        }
+        val year = if (input.preferOnline) {
+            chooseYearOnlineFirst(input.onlineYear, input.tagYear, input.folderYear, input.currentYear)
+        } else {
+            chooseYear(
+                input.tagYear,
+                input.folderYear,
+                input.onlineYear,
+                input.currentYear,
+            )
+        }
+        val genre = if (input.preferOnline) {
+            chooseGenreOnlineFirst(input.onlineGenre, input.tagGenre, input.currentGenre)
+        } else {
+            chooseGenre(
+                input.tagGenre,
+                input.onlineGenre,
+                input.currentGenre,
+            )
+        }
 
         val artwork = when {
             input.hasArtwork -> FieldValue(null, MetadataSource.NONE)
@@ -207,11 +233,23 @@ object MetadataFixPlanner {
         )
     }
 
-    /** A value that carries information, or null. Never "Unknown" and never "0". */
+    private val MESSY_GENERIC_TITLE = Regex("(?i)^(track|audio|sound|recording|song)[_\\s\\-]+\\d+$")
+    private val MESSY_FILE_EXTENSION = Regex("(?i)\\.(mp3|m4a|flac|wav|aac|ogg|opus|wma)$")
+    private val MESSY_URL = Regex("(?i)\\b(www\\.|https?://)?[a-z0-9\\-]+\\.(com|net|org|io|me|co|info|biz)\\b")
+    private val MESSY_VIDEO_TAG = Regex(
+        "(?i)[(\\[{].*?(official|music\\s+video|official\\s+audio|lyric\\s+video|hd\\s+1080p|4k|visualizer|y2mate|ytmp3).*?[)\\]}]"
+    )
+
+    /** A value that carries information, or null. Never "Unknown"/"0"/junk. */
     fun usable(raw: String?): String? {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty()) return null
         if (text.lowercase() in PLACEHOLDERS) return null
+        // Filename/generic clutter must not win over a verified online match.
+        if (MESSY_FILE_EXTENSION.containsMatchIn(text)) return null
+        if (MESSY_GENERIC_TITLE.matches(text)) return null
+        if (MESSY_URL.containsMatchIn(text)) return null
+        if (MESSY_VIDEO_TAG.containsMatchIn(text)) return null
         return text
     }
 
@@ -238,6 +276,22 @@ object MetadataFixPlanner {
             if (genre != null) return FieldValue(genre, sourceAt(index))
         }
         return FieldValue(null, MetadataSource.NONE)
+    }
+
+    /** Online value wins when usable, otherwise the normal tag/name order. */
+    private fun chooseOnlineFirst(online: String?, tag: String?, name: String?, current: String?): FieldValue {
+        usable(online)?.let { return FieldValue(it, MetadataSource.ONLINE) }
+        return choose(usable(tag), usable(name), usable(current))
+    }
+
+    private fun chooseYearOnlineFirst(online: String?, tag: String?, folder: String?, current: String?): FieldValue {
+        YearParser.parse(online)?.let { return FieldValue(it.toString(), MetadataSource.ONLINE) }
+        return chooseYear(tag, folder, current)
+    }
+
+    private fun chooseGenreOnlineFirst(online: String?, tag: String?, current: String?): FieldValue {
+        GenreNormalizer.normalize(online)?.let { return FieldValue(it, MetadataSource.ONLINE) }
+        return chooseGenre(tag, current)
     }
 
     /** 0 = tag, 1 = file or folder name, 2 = online, 3 = the value already stored. */

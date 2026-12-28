@@ -19,6 +19,7 @@ import io.mockk.*
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.*
 import org.junit.After
@@ -87,6 +88,16 @@ class PlaybackViewModelTest {
         // them before the main dispatcher is reset, or they resume after the
         // test on a missing Main dispatcher and fail the next test class.
         created.forEach { runCatching { it.viewModelScope.cancel() } }
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            testDispatcher.scheduler.runCurrent()
+            val allDone = created.all {
+                it.viewModelScope.coroutineContext[Job]?.isCompleted != false
+            }
+            if (allDone) break
+            Thread.sleep(10)
+        }
+        testDispatcher.scheduler.runCurrent()
         created.clear()
         Dispatchers.resetMain()
         unmockkAll()

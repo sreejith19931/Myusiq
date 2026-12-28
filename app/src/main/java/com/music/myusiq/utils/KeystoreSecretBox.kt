@@ -16,8 +16,9 @@ import javax.crypto.spec.GCMParameterSpec
  *
  * The stored value is `ke1:` + base64(iv (12) | ciphertext + 128-bit tag).
  * The key material never leaves the Keystore. Every call fails soft: [encrypt]
- * returns null when the Keystore is unavailable so callers can fall back, and
- * [decrypt] returns null when the value cannot be opened.
+ * returns null when the Keystore is unavailable so callers can decide (they
+ * must not silently store plaintext), and [decrypt] returns null when the
+ * value cannot be opened.
  */
 object KeystoreSecretBox {
 
@@ -65,6 +66,8 @@ object KeystoreSecretBox {
         }
     }
 
+    /** Key lookups/creation are serialized: two first-use calls must not race generation. */
+    @Synchronized
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
         (keyStore.getKey(ALIAS, null) as? SecretKey)?.let { return it }

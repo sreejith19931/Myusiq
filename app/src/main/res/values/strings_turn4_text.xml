@@ -45,6 +45,9 @@
     <string name="cloud_unknown_artist">Unknown artist</string>
     <string name="cloud_match_percent">%1$d%% match</string>
     <string name="janitor_no_online_match">No online match. Tap to search</string>
+    <string name="janitor_audio_mismatch_label">Tags may not match audio</string>
+    <string name="janitor_audio_mismatch_summary">Tags may not match the audio. Tap to search.</string>
+    <string name="janitor_audio_identified_label">Identified from audio</string>
     <string name="janitor_found_needing_fix">Found %1$d tracks that need metadata or artwork.</string>
     <string name="janitor_found_mixed">Found %1$d automatic fixes and %2$d tracks that need a manual search.</string>
     <string name="janitor_found_auto">Found %1$d suggested fixes. Choose which tracks to update.</string>

@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Only the files the app actually shares are exposed:
+     - generated lyric posters and bug reports in the app cache,
+     - temporary equalizer preset exports in the cache root,
+     - trimmed clips written to Music/Trimmed on Android 9 and below.
+     The previous external-path "." grant exposed all of shared storage. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="shared_images" path="images/" />
     <cache-path name="bug_reports" path="bug_reports/" />
+    <cache-path name="cache_root" path="." />
     <external-cache-path name="external_shared_images" path="images/" />
-    <external-path name="external_root" path="." />
-    <external-path name="external_download" path="Download/" />
-    <external-files-path name="external_files" path="." />
+    <external-path name="music_trimmed" path="Music/Trimmed/" />
 </paths>

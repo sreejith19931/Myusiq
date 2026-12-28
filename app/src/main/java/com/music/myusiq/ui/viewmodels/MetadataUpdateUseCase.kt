@@ -26,12 +26,21 @@ import com.music.myusiq.utils.LyricsFileRegistry
 import com.music.myusiq.utils.MoveOutcome
 import com.music.myusiq.utils.PlatformUtils
 import com.music.myusiq.utils.ArtworkUtils
+import com.music.myusiq.domain.usecase.ArtworkDownloader
+import com.music.myusiq.domain.usecase.AudioMatcherUseCase
+import com.music.myusiq.domain.usecase.JanitorTrackPolicy
+import com.music.myusiq.service.JanitorAutoImprove
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 
 class MetadataUpdateUseCase(
@@ -47,7 +56,16 @@ class MetadataUpdateUseCase(
         fun onBulkFinished() {}
         /** What the last bulk fix did: fixed, skipped and failed counts. */
         fun onBulkReport(report: com.music.myusiq.domain.usecase.FixReport) {}
-        fun onUpdateFinished(data: PendingTrackEdit, refreshLibrary: Boolean)
+        fun onUpdateFinished(data: PendingTrackEdit, refreshLibrary: Boolean, success: Boolean)
+
+        /** Emitted when a background matcher replaces a track's artwork. */
+        fun onArtworkUpdated(path: String, songId: Long) {}
+        /** Android 11+ consent prompt before restoring pre-edit snapshots. */
+        fun onPendingRevertWriteIntent(
+            intent: IntentSenderRequest,
+            snapshots: List<PendingTrackEdit>,
+            onComplete: (Int) -> Unit,
+        ) {}
         fun getOriginalTrackList(): List<Song>
         fun getCurrentPlayingSong(): Song?
     }
@@ -183,8 +201,8 @@ class MetadataUpdateUseCase(
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
+                            listener.onUpdateFinished(data, refreshLibrary, false)
                         }
-                        listener.onUpdateFinished(data, refreshLibrary)
                         return false
                     }
                     // Auto-embed and save fetched lyrics if available
@@ -200,7 +218,7 @@ class MetadataUpdateUseCase(
                                 LyricsFileRegistry.forApp(context).record(lrcFile.absolutePath)
                             } catch (_: Exception) {}
                         }
-                        val appLyricsDir = File(context.getExternalFilesDir(null), "lyrics")
+                        val appLyricsDir = context.getExternalFilesDir(null)?.let { File(it, "lyrics") }
                         if (appLyricsDir != null) {
                             if (!appLyricsDir.exists()) appLyricsDir.mkdirs()
                             try {
@@ -223,7 +241,7 @@ class MetadataUpdateUseCase(
                     if (oldBase.isNotBlank() && newBase.isNotBlank() && !oldBase.equals(newBase, ignoreCase = true)) {
                         val lyricsDir = File(parentDir, "lyrics")
                         if (!lyricsDir.exists()) lyricsDir.mkdirs()
-                        val appLyricsDir = File(context.getExternalFilesDir(null), "lyrics")
+                        val appLyricsDir = context.getExternalFilesDir(null)?.let { File(it, "lyrics") }
                         val registry = LyricsFileRegistry.forApp(context)
                         val recorded = registry.recorded()
                         var migratedLyrics: String? = null
@@ -256,15 +274,32 @@ class MetadataUpdateUseCase(
 
                     com.music.myusiq.utils.ArtworkUtils.copyArtworkCache(context, data.songId, data.path, newFilePath)
 
+                    if (originalSong != null &&
+                        (originalSong.album != data.album || originalSong.albumArtist != data.albumArtist)
+                    ) {
+                        // An album/album-artist edit leaves the old album key
+                        // behind; remove it so old tracks don't keep old art.
+                        com.music.myusiq.utils.ArtworkUtils.clearAlbumArtworkCache(
+                            context, originalSong.album, originalSong.albumArtist,
+                        )
+                    }
                     if (data.artworkUri != null) {
-                        com.music.myusiq.utils.ArtworkUtils.saveArtworkCache(context, data.songId, newFilePath, data.artworkUri, data.album)
+                        com.music.myusiq.utils.ArtworkUtils.saveArtworkCache(
+                            context, data.songId, newFilePath, data.artworkUri, data.album, data.albumArtist,
+                        )
                         if (data.path != newFilePath) {
-                            com.music.myusiq.utils.ArtworkUtils.saveArtworkCache(context, data.songId, data.path, data.artworkUri, data.album)
+                            com.music.myusiq.utils.ArtworkUtils.saveArtworkCache(
+                                context, data.songId, data.path, data.artworkUri, data.album, data.albumArtist,
+                            )
                         }
                     } else {
-                        com.music.myusiq.utils.ArtworkUtils.clearArtworkCache(context, data.songId, data.path, data.album)
+                        com.music.myusiq.utils.ArtworkUtils.clearArtworkCache(
+                            context, data.songId, data.path, data.album, data.albumArtist,
+                        )
                         if (data.path != newFilePath) {
-                            com.music.myusiq.utils.ArtworkUtils.clearArtworkCache(context, data.songId, newFilePath, data.album)
+                            com.music.myusiq.utils.ArtworkUtils.clearArtworkCache(
+                                context, data.songId, newFilePath, data.album, data.albumArtist,
+                            )
                         }
                     }
 
@@ -293,7 +328,7 @@ class MetadataUpdateUseCase(
                         if (showToast) {
                             Toast.makeText(context, R.string.update_pending_scan, Toast.LENGTH_LONG).show()
                         }
-                        listener.onUpdateFinished(data, refreshLibrary)
+                        listener.onUpdateFinished(data, refreshLibrary, false)
                     }
                     return false
                 }
@@ -372,18 +407,31 @@ class MetadataUpdateUseCase(
                 listener.onUpdateProgress(data.songId, data.title, data.artist, data.album)
             }
 
-            // 3. Scan the files to ensure MediaStore is fully synced
+            // 3. Scan the files to ensure MediaStore is fully synced. Wait for
+            // the scan callback (with a short cap) before reporting finish, so
+            // bulk runs cannot complete before the last track's result arrives.
             val scanPaths = if (newFilePath != data.path) arrayOf(newFilePath, data.path) else arrayOf(data.path)
-            MediaScannerConnection.scanFile(context, scanPaths, null) { _, _ ->
-                scope.launch(Dispatchers.Main) {
-                    listener.onUpdateFinished(data.copy(path = newFilePath), refreshLibrary)
+            withTimeoutOrNull(2000L) {
+                suspendCancellableCoroutine<Unit> { continuation ->
+                    try {
+                        MediaScannerConnection.scanFile(context, scanPaths, null) { _, _ ->
+                            if (continuation.isActive) continuation.resume(Unit)
+                        }
+                    } catch (_: Exception) {
+                        if (continuation.isActive) continuation.resume(Unit)
+                    }
                 }
             }
+            withContext(Dispatchers.Main) {
+                listener.onUpdateFinished(data.copy(path = newFilePath), refreshLibrary, true)
+            }
             return true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("MetadataUpdateUseCase", "Error in executeMediaStoreUpdate", e)
             withContext(Dispatchers.Main) {
-                listener.onUpdateFinished(data, refreshLibrary)
+                listener.onUpdateFinished(data, refreshLibrary, false)
             }
             return false
         }
@@ -413,68 +461,37 @@ class MetadataUpdateUseCase(
     ) {
         scope.launch(Dispatchers.IO) {
             var repairedCount = 0
-            
+            val matcher = AudioMatcherUseCase(context) { path, id ->
+                listener.onArtworkUpdated(path, id)
+            }
+            val currentPlayingId = listener.getCurrentPlayingSong()?.id
+
             songs.forEachIndexed { index, song ->
                 withContext(Dispatchers.Main) {
                     onProgress(index + 1, songs.size, song.title)
                 }
-                
-                // Clean title using YouTubeTitleCleaner to remove junk
-                val (extractedArtist, extractedTitle) = com.music.myusiq.utils.YouTubeTitleCleaner.cleanAndSplit(song.title)
-                val cleanTitle = extractedTitle.ifBlank { com.music.myusiq.utils.YouTubeTitleCleaner.cleanTitle(song.title) }
-                val cleanArtist = if (!CloudMetadataResolver.isGenericArtist(song.artist)) song.artist else if (extractedArtist != "Unknown Artist") extractedArtist else ""
-
-                val metadata = CloudMetadataResolver.resolve(cleanTitle, cleanArtist)
-                if (metadata != null) {
-                    val artworkUri = metadata.artworkUrl?.let { downloadImageToCache(context, it) }
-                    val proposedTitle = metadata.foundTitle ?: cleanTitle
-                    val proposedArtist = metadata.foundArtist ?: if (cleanArtist.isNotBlank()) cleanArtist else song.artist
-                    val proposedAlbum = metadata.album ?: if (song.album.equals("<unknown>", true)) "Unknown Album" else song.album
-
-                    val edit = PendingTrackEdit(
-                        songId = song.id,
-                        title = proposedTitle,
-                        artist = proposedArtist,
-                        album = proposedAlbum,
-                        year = metadata.year ?: "",
-                        genre = metadata.genre ?: "",
-                        artworkUri = artworkUri,
-                        path = song.path
-                    )
-                    executeMediaStoreUpdate(context, edit, refreshLibrary = false, showToast = false, listener = listener)
+                // Use the reviewed, gated matcher instead of writing the first
+                // unverified provider answer directly.
+                if (matcher.matchAndHealSong(song, currentPlayingId)) {
                     repairedCount++
                 }
                 delay(1000.milliseconds) // Rate limiting for API
             }
-            
-            withContext(Dispatchers.Main) { 
+
+            withContext(Dispatchers.Main) {
                 onComplete(repairedCount)
             }
         }
     }
 
-    fun isMessyOrUnknownTrack(song: Song): Boolean {
-        val artist = song.artist.trim()
-        val title = song.title.trim()
-        val album = song.album.trim()
-
-        val isUnknownArtist = CloudMetadataResolver.isGenericArtist(artist)
-        val isUnknownAlbum = ArtworkUtils.isGenericAlbum(album)
-        val hasFileExtension = Regex("(?i)\\.(mp3|m4a|flac|wav|aac|ogg|wma)$").containsMatchIn(title)
-        val isGenericTitle = Regex("(?i)^(track|audio|sound|recording|song)[_\\s\\-]*\\d*$").matches(title) || title.isBlank()
-        
-        val hasClutter = title.contains("_") ||
-                         Regex("""(?i)\b(www\.|https?://)?[a-z0-9\-]+\.(com|net|org|io|me|co|info|biz)\b""").containsMatchIn(title) ||
-                         Regex("""(?i)[(\[{].*?(official|music\s+video|official\s+audio|lyric\s+video|hd\s+1080p|4k|visualizer|y2mate|ytmp3).*?[)\]}]""").containsMatchIn(title)
-
-        return isUnknownArtist || isUnknownAlbum || hasFileExtension || isGenericTitle || hasClutter
-    }
+    fun isMessyOrUnknownTrack(song: Song): Boolean =
+        JanitorTrackPolicy.isMessyOrUnknownTrack(song)
 
     private val processedAutoImproveTrackIds = java.util.Collections.synchronizedSet(HashSet<Long>())
 
     fun startAutoMetadataImprovement(listener: MetadataUpdateListener) {
-        if (!com.music.myusiq.utils.MyusiqPrefs.isAutoImproveMetadataEnabled(application)) return
-        
+        if (!JanitorAutoImprove.isEnabled(application)) return
+
         scope.launch(Dispatchers.IO) {
             val currentPlayingId = listener.getCurrentPlayingSong()?.id
             val originalTrackList = listener.getOriginalTrackList()
@@ -482,80 +499,33 @@ class MetadataUpdateUseCase(
                 .isJanitorInitialScanDone(application)
 
             val toImprove = originalTrackList.asSequence().filter { song ->
+                val artFile = com.music.myusiq.utils.ArtworkUtils
+                    .getArtworkFile(application, song.id, song.path, song.album, song.albumArtist)
+                val hasArt = artFile != null && artFile.exists() && artFile.length() > 0L
                 val needsCheck = if (!initialScanDone) {
                     true
                 } else {
-                    isMessyOrUnknownTrack(song) || com.music.myusiq.utils.ArtworkUtils.getArtworkFile(application, song.id, song.path, song.album) == null
+                    isMessyOrUnknownTrack(song) || !hasArt
                 }
                 song.id != currentPlayingId && !processedAutoImproveTrackIds.contains(song.id) && needsCheck
             }.take(3).toList()
-            
+
             if (toImprove.isEmpty()) return@launch
 
+            val matcher = AudioMatcherUseCase(application) { path, id ->
+                listener.onArtworkUpdated(path, id)
+            }
             toImprove.forEach { song ->
                 processedAutoImproveTrackIds.add(song.id)
-
-                val (extractedArtist, extractedTitle) = com.music.myusiq.utils.YouTubeTitleCleaner.cleanAndSplit(song.title)
-                val cleanTitle = extractedTitle.ifBlank { com.music.myusiq.utils.YouTubeTitleCleaner.cleanTitle(song.title) }
-                val cleanArtist = if (!CloudMetadataResolver.isGenericArtist(song.artist)) song.artist else if (extractedArtist != "Unknown Artist") extractedArtist else ""
-
-                val metadata = CloudMetadataResolver.resolve(cleanTitle, cleanArtist)
-                if (metadata != null) {
-                    val artworkUri = metadata.artworkUrl?.let { downloadImageToCache(application, it) }
-                    val proposedTitle = metadata.foundTitle ?: cleanTitle
-                    val proposedArtist = metadata.foundArtist ?: if (cleanArtist.isNotBlank()) cleanArtist else song.artist
-                    val proposedAlbum = metadata.album ?: if (song.album.equals("<unknown>", true)) "Unknown Album" else song.album
-
-                    val edit = PendingTrackEdit(
-                        songId = song.id,
-                        title = proposedTitle,
-                        artist = proposedArtist,
-                        album = proposedAlbum,
-                        year = metadata.year ?: "",
-                        genre = metadata.genre ?: "",
-                        artworkUri = artworkUri,
-                        path = song.path
-                    )
-                    executeMediaStoreUpdate(application, edit, refreshLibrary = false, showToast = false, listener = listener)
-                }
+                matcher.matchAndHealSong(song, currentPlayingId)
                 delay(2000.milliseconds)
             }
             com.music.myusiq.utils.MyusiqPrefs.setJanitorInitialScanDone(application)
         }
     }
 
-    suspend fun downloadImageToCache(context: Context, imageUrl: String): Uri? {
-        return withContext(Dispatchers.IO) {
-            try {
-                val client = okhttp3.OkHttpClient.Builder()
-                    .connectTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                    .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
-                    .followRedirects(true)
-                    .followSslRedirects(true)
-                    .build()
-                val request = okhttp3.Request.Builder()
-                    .url(imageUrl)
-                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-                    .build()
-                val response = client.newCall(request).execute()
-                if (response.isSuccessful) {
-                    val body = response.body
-                    if (body != null) {
-                        val tempFile = File(context.cacheDir, "temp_art_${System.currentTimeMillis()}.jpg")
-                        tempFile.outputStream().use { output ->
-                            body.byteStream().copyTo(output)
-                        }
-                        if (tempFile.exists() && tempFile.length() > 0) {
-                            return@withContext Uri.fromFile(tempFile)
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e("MetadataUpdateUseCase", "Error downloading image: $imageUrl", e)
-            }
-            null
-        }
-    }
+    suspend fun downloadImageToCache(context: Context, imageUrl: String): Uri? =
+        ArtworkDownloader.download(context, imageUrl)
 
     private fun savePreEditSnapshotsIfAvailable(context: Context, updates: List<PendingTrackEdit>, listener: MetadataUpdateListener) {
         try {
@@ -563,7 +533,7 @@ class MetadataUpdateUseCase(
             val snapshots = updates.mapNotNull { edit ->
                 val song = originalTrackMap[edit.songId]
                 if (song != null) {
-                    val existingArt = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
+                    val existingArt = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
                     val artUri = if (existingArt != null && existingArt.exists() && existingArt.length() > 0) Uri.fromFile(existingArt) else null
                     val existingLyrics = FileTagEditor.extractLyrics(File(song.path))
                     PendingTrackEdit(
@@ -593,13 +563,13 @@ class MetadataUpdateUseCase(
         }
     }
 
+    @Volatile
     private var isBulkCancelled = false
     private var activeBulkJob: kotlinx.coroutines.Job? = null
 
+    /** Cooperative stop: the current track finishes, the rest are skipped. */
     fun cancelBulkUpdate() {
         isBulkCancelled = true
-        activeBulkJob?.cancel()
-        activeBulkJob = null
     }
 
     fun requestBulkMetadataUpdate(context: Context, updates: List<PendingTrackEdit>, listener: MetadataUpdateListener, onIntent: (IntentSenderRequest) -> Unit) {
@@ -607,9 +577,8 @@ class MetadataUpdateUseCase(
         isBulkCancelled = false
         activeBulkJob = scope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
-                listener.onBulkProgress(0, updates.size, "Preparing updates...")
+                listener.onBulkProgress(0, updates.size, application.getString(R.string.i18n_janitor_preparing_updates))
             }
-            savePreEditSnapshotsIfAvailable(context, updates, listener)
             // One job per track: the plan says whether anything changes, and
             // the runner counts fixed, skipped and failed tracks.
             val songsById = listener.getOriginalTrackList().associateBy { it.id }
@@ -618,27 +587,52 @@ class MetadataUpdateUseCase(
                     songsById[edit.songId], edit
                 )
             }
+            val changedJobs = jobs.filter { (edit, plan) ->
+                plan.hasChanges && songsById[edit.songId] != null
+            }
             val runner = com.music.myusiq.domain.usecase.FixRunner<
                 Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>(
-                needsFix = { it.second.hasChanges },
+                needsFix = { (edit, plan) -> plan.hasChanges && songsById[edit.songId] != null },
                 apply = { (edit, _) ->
                     executeMediaStoreUpdate(
                         context, edit, refreshLibrary = false, showToast = false, listener = listener
                     )
                 },
             )
+            if (changedJobs.isEmpty()) {
+                // Nothing to write: report the skipped rows without asking for
+                // write permission or saving an undo snapshot.
+                runFixJobs(runner, jobs, listener)
+                return@launch
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
-                    val uris = updates.map { ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.songId) }
+                    if (isBulkCancelled) {
+                        runFixJobs(runner, jobs, listener)
+                        return@launch
+                    }
+                    // Ask only for the rows that will actually be written, and
+                    // only for tracks that still exist in the library.
+                    val uris = changedJobs.map { (edit, _) ->
+                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, edit.songId)
+                    }
                     val intent = MediaStore.createWriteRequest(context.contentResolver, uris)
                     withContext(Dispatchers.Main) {
                         onIntent(IntentSenderRequest.Builder(intent.intentSender).build())
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     Log.e("MetadataUpdateUseCase", "Failed to create write request for bulk updates", e)
+                    if (!isBulkCancelled) {
+                        savePreEditSnapshotsIfAvailable(context, changedJobs.map { it.first }, listener)
+                    }
                     runFixJobs(runner, jobs, listener)
                 }
             } else {
+                if (!isBulkCancelled) {
+                    savePreEditSnapshotsIfAvailable(context, changedJobs.map { it.first }, listener)
+                }
                 runFixJobs(runner, jobs, listener)
             }
         }
@@ -651,32 +645,51 @@ class MetadataUpdateUseCase(
         jobs: List<Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>,
         listener: MetadataUpdateListener,
     ) {
-        val report = runner.run(
-            items = jobs,
-            isStopped = { isBulkCancelled },
-            onProgress = { current, total ->
-                val title = jobs.getOrNull(current - 1)?.first?.title.orEmpty()
-                withContext(Dispatchers.Main) {
-                    listener.onBulkProgress(current, total, title)
-                }
-            },
-        )
-        withContext(Dispatchers.Main) {
-            listener.onBulkReport(report)
-            listener.onBulkFinished()
+        var report = com.music.myusiq.domain.usecase.FixReport()
+        try {
+            report = runner.run(
+                items = jobs,
+                isStopped = { isBulkCancelled },
+                onProgress = { current, total ->
+                    val title = jobs.getOrNull(current - 1)?.first?.title.orEmpty()
+                    withContext(Dispatchers.Main) {
+                        listener.onBulkProgress(current, total, title)
+                    }
+                },
+            )
+        } catch (e: CancellationException) {
+            report = report.copy(stopped = true)
+            throw e
+        } catch (e: Exception) {
+            Log.e("MetadataUpdateUseCase", "Bulk fix run failed", e)
+            report = com.music.myusiq.domain.usecase.FixReport(
+                failed = jobs.count { it.second.hasChanges },
+                stopped = isBulkCancelled,
+            )
+        } finally {
+            withContext(Dispatchers.Main + NonCancellable) {
+                listener.onBulkReport(report)
+                listener.onBulkFinished()
+            }
         }
     }
 
     fun executePendingWrite(context: Context, pendingTrackEditData: PendingTrackEdit?, pendingBulkTrackEditData: List<PendingTrackEdit>?, listener: MetadataUpdateListener, onConsume: () -> Unit) {
-        isBulkCancelled = false
         activeBulkJob = scope.launch(Dispatchers.IO) {
+            var reported = false
             try {
                 Log.d("MetadataUpdateUseCase", "Executing pending write. data=$pendingTrackEditData, bulk=$pendingBulkTrackEditData")
-                
+
                 val bulkList = pendingBulkTrackEditData ?: listOfNotNull(pendingTrackEditData)
                 val isBulk = bulkList.size > 1
-
-                savePreEditSnapshotsIfAvailable(context, bulkList, listener)
+                if (bulkList.isEmpty()) {
+                    withContext(Dispatchers.Main + NonCancellable) {
+                        listener.onBulkReport(com.music.myusiq.domain.usecase.FixReport())
+                        listener.onBulkFinished()
+                    }
+                    reported = true
+                    return@launch
+                }
 
                 // The same runner as the other paths, so a run stopped here
                 // still reports fixed, skipped and failed counts.
@@ -686,9 +699,17 @@ class MetadataUpdateUseCase(
                         songsById[edit.songId], edit
                     )
                 }
+                val changedJobs = jobs.filter { (edit, plan) ->
+                    plan.hasChanges && songsById[edit.songId] != null
+                }
+                if (!isBulkCancelled && changedJobs.isNotEmpty()) {
+                    // Permission has now been granted; snapshot only at the
+                    // point writes can really happen.
+                    savePreEditSnapshotsIfAvailable(context, changedJobs.map { it.first }, listener)
+                }
                 val runner = com.music.myusiq.domain.usecase.FixRunner<
                     Pair<PendingTrackEdit, com.music.myusiq.domain.usecase.MetadataFixPlan>>(
-                    needsFix = { it.second.hasChanges },
+                    needsFix = { (edit, plan) -> plan.hasChanges && songsById[edit.songId] != null },
                     apply = { (edit, _) ->
                         executeMediaStoreUpdate(
                             context, edit, refreshLibrary = false, showToast = !isBulk, listener = listener
@@ -696,17 +717,54 @@ class MetadataUpdateUseCase(
                     },
                 )
                 runFixJobs(runner, jobs, listener)
+                reported = true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.e("MetadataUpdateUseCase", "Crash in executePendingWrite", e)
-                withContext(Dispatchers.Main) {
-                    listener.onBulkFinished()
+                if (!reported) {
+                    withContext(Dispatchers.Main + NonCancellable) {
+                        listener.onBulkReport(
+                            com.music.myusiq.domain.usecase.FixReport(
+                                failed = pendingBulkTrackEditData?.size
+                                    ?: if (pendingTrackEditData != null) 1 else 0,
+                                stopped = isBulkCancelled,
+                            )
+                        )
+                        listener.onBulkFinished()
+                    }
                 }
             } finally {
-                withContext(Dispatchers.Main) {
+                withContext(Dispatchers.Main + NonCancellable) {
                     onConsume()
                 }
             }
         }
+    }
+
+    private suspend fun executeRevertSnapshots(
+        context: Context,
+        snapshots: List<PendingTrackEdit>,
+        listener: MetadataUpdateListener,
+    ): Int {
+        val failed = mutableListOf<PendingTrackEdit>()
+        var restored = 0
+        snapshots.forEachIndexed { index, snapshot ->
+            withContext(Dispatchers.Main) {
+                listener.onBulkProgress(index + 1, snapshots.size, snapshot.title)
+            }
+            val ok = executeMediaStoreUpdate(
+                context, snapshot, refreshLibrary = false, showToast = false, listener = listener
+            )
+            if (ok) restored++ else failed.add(snapshot)
+        }
+
+        if (failed.isEmpty()) {
+            com.music.myusiq.utils.MetadataBackupUtils.clearPreEditSnapshots(context)
+        } else {
+            com.music.myusiq.utils.MetadataBackupUtils.savePreEditSnapshots(context, failed)
+        }
+        return restored
     }
 
     fun revertLastMetadataFix(
@@ -720,26 +778,56 @@ class MetadataUpdateUseCase(
                 withContext(Dispatchers.Main) { onComplete(0) }
                 return@launch
             }
-
-            val failed = mutableListOf<PendingTrackEdit>()
-            var restored = 0
-            snapshots.forEachIndexed { index, snapshot ->
-                withContext(Dispatchers.Main) {
-                    listener.onBulkProgress(index + 1, snapshots.size, snapshot.title)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                try {
+                    val uris = snapshots.map {
+                        ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, it.songId)
+                    }
+                    val intent = MediaStore.createWriteRequest(context.contentResolver, uris)
+                    withContext(Dispatchers.Main) {
+                        listener.onPendingRevertWriteIntent(
+                            IntentSenderRequest.Builder(intent.intentSender).build(),
+                            snapshots,
+                            onComplete,
+                        )
+                    }
+                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("MetadataUpdateUseCase", "Failed to create write request for revert", e)
                 }
-                val ok = executeMediaStoreUpdate(context, snapshot, refreshLibrary = false, showToast = false, listener = listener)
-                if (ok) restored++ else failed.add(snapshot)
             }
-
-            if (failed.isEmpty()) {
-                com.music.myusiq.utils.MetadataBackupUtils.clearPreEditSnapshots(context)
-            } else {
-                com.music.myusiq.utils.MetadataBackupUtils.savePreEditSnapshots(context, failed)
-            }
-
+            val restored = executeRevertSnapshots(context, snapshots, listener)
             withContext(Dispatchers.Main) {
                 listener.onBulkFinished()
                 onComplete(restored)
+            }
+        }
+    }
+
+    /** Restores snapshots after the Android 11+ write-consent prompt succeeded. */
+    fun executePendingRevert(
+        context: Context,
+        snapshots: List<PendingTrackEdit>,
+        listener: MetadataUpdateListener,
+        onComplete: (Int) -> Unit,
+    ) {
+        scope.launch(Dispatchers.IO) {
+            try {
+                val restored = executeRevertSnapshots(context, snapshots, listener)
+                withContext(Dispatchers.Main) {
+                    listener.onBulkFinished()
+                    onComplete(restored)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("MetadataUpdateUseCase", "Pending revert failed", e)
+                withContext(Dispatchers.Main) {
+                    listener.onBulkFinished()
+                    onComplete(0)
+                }
             }
         }
     }
@@ -758,9 +846,16 @@ class MetadataUpdateUseCase(
                 val file = File(song.path)
                 if (!file.exists()) throw Exception("File not found")
 
+                val ext = com.music.myusiq.domain.usecase.RingtoneFormat.normalizeExtension(file.extension)
+                val mime = com.music.myusiq.domain.usecase.RingtoneFormat.mimeType(ext)
+                val displayName = com.music.myusiq.domain.usecase.RingtoneFormat.displayName(
+                    song.title,
+                    file.nameWithoutExtension,
+                    ext,
+                )
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, song.title)
-                    put(MediaStore.MediaColumns.MIME_TYPE, "audio/mp3")
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_RINGTONES)
                     put(MediaStore.Audio.Media.IS_RINGTONE, true)
                 }

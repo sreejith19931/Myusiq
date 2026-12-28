@@ -187,8 +187,8 @@ class ParametricEqRouteTest {
         assertTrue(service.contains("com.music.myusiq.audio.ParametricEqStore.load(this)"))
         val backup = source("app/src/main/java/com/music/myusiq/utils/BackupManager.kt")
         assertTrue(backup.contains("PREFS_EQ = \"music_player_equalizer_settings\""))
-        assertTrue(backup.contains("eqPrefs = readPrefs(context, PREFS_EQ)"))
-        assertTrue(backup.contains("applyPrefs(context, PREFS_EQ, payload.eqPrefs.orEmpty(), replace = true)"))
+        assertTrue(backup.contains("BackupPrefPolicy.exportableEq(readPrefs(context, PREFS_EQ))"))
+        assertTrue(backup.contains("BackupPrefPolicy.restoreableEq(payload.eqPrefs.orEmpty())"))
     }
 
     private fun source(path: String): String {

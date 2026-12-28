@@ -181,6 +181,23 @@ class TrackInfoBottomSheet : ThemedBottomSheetDialogFragment() {
                     0xFF757575.toInt(),
                 )
                 var currentRating = rating
+                // Tell TalkBack which star is the current rating, not just
+                // "Rate N stars" for every button.
+                starButtons.forEachIndexed { index, button ->
+                    androidx.core.view.ViewCompat.setAccessibilityDelegate(
+                        button,
+                        object : androidx.core.view.AccessibilityDelegateCompat() {
+                            override fun onInitializeAccessibilityNodeInfo(
+                                host: View,
+                                info: androidx.core.view.accessibility.AccessibilityNodeInfoCompat,
+                            ) {
+                                super.onInitializeAccessibilityNodeInfo(host, info)
+                                info.isCheckable = true
+                                info.isChecked = index < currentRating
+                            }
+                        },
+                    )
+                }
                 fun renderRating(value: Int) {
                     currentRating = value
                     tvRatingValue.text = if (value <= 0) {
@@ -300,7 +317,7 @@ class TrackInfoBottomSheet : ThemedBottomSheetDialogFragment() {
 
     /** Album art for a track: the cached file first, then the audio tag. */
     private fun loadArtwork(context: Context, song: Song): Bitmap? {
-        val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
+        val artFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
         if (artFile != null && artFile.exists() && artFile.length() > 0) {
             return BitmapFactory.decodeFile(artFile.absolutePath)
         }
@@ -448,6 +465,7 @@ class TrackInfoBottomSheet : ThemedBottomSheetDialogFragment() {
         val btnSearchOnline = MaterialButton(context, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
             text = context.getString(R.string.search_online_fix_metadata)
             setIconResource(R.drawable.ic_search)
+            visibility = if (com.music.myusiq.utils.OfflineGate.networkAllowed()) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = 16
             }
@@ -754,11 +772,22 @@ class TrackInfoBottomSheet : ThemedBottomSheetDialogFragment() {
         fun doSearch() {
             val q = etQuery.text?.toString()?.trim().orEmpty()
             if (q.isBlank()) return
+            if (!com.music.myusiq.utils.OfflineGate.networkAllowed()) {
+                Toast.makeText(context, R.string.janitor_offline_badge, Toast.LENGTH_SHORT).show()
+                return
+            }
             progress.visibility = View.VISIBLE
             rvResults.visibility = View.GONE
 
             viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                val results = com.music.myusiq.utils.CloudMetadataResolver.searchMultiple(q, song.title, song.artist)
+                // Same audio-identity process as the scan: keyword hits are
+                // checked against the local file's waveform/chroma and the
+                // album/artist catalogs are searched for the real recording.
+                val appCtx = context.applicationContext
+                val waveform = com.music.myusiq.domain.usecase.AudioFingerprintingUseCase()
+                    .resolveWaveform(song, appCtx)
+                val results = com.music.myusiq.domain.usecase.MatchSearchUseCase()
+                    .searchByIdentity(appCtx, song, q, waveform)
                 withContext(Dispatchers.Main) {
                     if (!isAdded) return@withContext
                     progress.visibility = View.GONE

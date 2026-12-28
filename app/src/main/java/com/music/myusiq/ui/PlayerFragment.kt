@@ -163,6 +163,8 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     /** The face currently painted, updated at the flip midpoint and at flip end. */
     private var lyricsFaceShowing: Boolean = false
     private var lastAnimatedSongId: Long = -1L
+    /** Last artwork-refresh key (song id + stamp) applied to the playing cover. */
+    private var lastArtworkRefreshKey: String = ""
     private var isShowingRemainingTime = false
     private var isBlurredModeCached: Boolean = false
     /** The adaptive colours switch, kept so the lyrics repaint at once. */
@@ -247,13 +249,17 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
     private fun updateDurationDisplay() {
         val song = viewModel.currentPlayingSong.value ?: return
         val pos = viewModel.currentPosition.value
-        if (isShowingRemainingTime) {
+        val display = if (isShowingRemainingTime) {
             // UI 24: say what the number means instead of a bare minus.
             val remaining = max(0, song.duration - pos)
-            tvTotalDuration.text = getString(R.string.player_time_left, formatTime(remaining))
+            getString(R.string.player_time_left, formatTime(remaining))
         } else {
-            tvTotalDuration.text = formatTime(song.duration)
+            formatTime(song.duration)
         }
+        tvTotalDuration.text = display
+        // The value toggles between total and remaining; expose the current
+        // state to TalkBack instead of only the raw digits.
+        androidx.core.view.ViewCompat.setStateDescription(tvTotalDuration, display)
     }
     private lateinit var audioManager: AudioManager
     private var currentLyrics: List<LyricLine> = emptyList()
@@ -358,7 +364,7 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             playerDragHandle.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = systemBars.top + (8 * resources.displayMetrics.density).toInt()
+                topMargin = systemBars.top
             }
             playerScroll?.setPadding(
                 playerScroll.paddingLeft,
@@ -367,6 +373,46 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                 baseScrollBottomPadding + systemBars.bottom,
             )
             insets
+        }
+
+        // The portrait column must fit on first open: the transport and utility
+        // rows cannot sit below the fold. Keep the cover as large as the space
+        // allows, shrinking it only when the window is short or fonts are large;
+        // the ScrollView still covers extreme split-screen sizes.
+        val portraitScroll = view?.findViewById<ScrollView>(R.id.playerScroll)
+        val portraitContent = view?.findViewById<View>(R.id.playerScrollContent)
+        val utilityControls = view?.findViewById<View>(R.id.layoutUtilityControls)
+        val coverCard = view?.findViewById<View>(R.id.layoutCardContainer)
+        if (portraitScroll != null && portraitContent != null &&
+            utilityControls != null && coverCard != null
+        ) {
+            val fitCoverToViewport = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                val main = activity as? MainActivity ?: return@OnLayoutChangeListener
+                if (main.isPlayerCollapsed()) return@OnLayoutChangeListener
+                val metrics = resources.displayMetrics
+                if (portraitScroll.height < metrics.heightPixels * 0.75f) return@OnLayoutChangeListener
+                val cardParams = coverCard.layoutParams as ViewGroup.MarginLayoutParams
+                val contentWidth = portraitContent.width
+                if (contentWidth <= 0) return@OnLayoutChangeListener
+                val maxCard = contentWidth - cardParams.leftMargin - cardParams.rightMargin
+                val availableHeight = portraitScroll.height -
+                    portraitScroll.paddingTop - portraitScroll.paddingBottom
+                val utilityParams = utilityControls.layoutParams as ViewGroup.MarginLayoutParams
+                val overhead = coverCard.top +
+                    (utilityControls.bottom + utilityParams.bottomMargin - coverCard.bottom)
+                if (maxCard <= 0 || availableHeight <= 0 || overhead <= 0) {
+                    return@OnLayoutChangeListener
+                }
+                val minCard = (160f * metrics.density).toInt().coerceAtMost(maxCard)
+                val target = (availableHeight - overhead).coerceIn(minCard, maxCard)
+                if (cardParams.width != target || cardParams.height != target) {
+                    cardParams.width = target
+                    cardParams.height = target
+                    coverCard.layoutParams = cardParams
+                }
+            }
+            portraitScroll.addOnLayoutChangeListener(fitCoverToViewport)
+            portraitContent.addOnLayoutChangeListener(fitCoverToViewport)
         }
         
         // Ensure blurred mode state is cached early
@@ -801,6 +847,27 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
                     }
                 }
                 launch { viewModel.currentPlayingSong.collectLatest { song -> updateSongUI(song) } }
+                // A metadata fix can replace the cover without changing the
+                // song id, so the id guard in updateSongUI would never reload
+                // it. Follow the artwork-refresh signal for the playing track.
+                launch {
+                    // A bulk fix changes many tracks in one burst: coalesce the
+                    // notifications so the playing cover is reloaded once.
+                    viewModel.artworkRefreshSignatures.collectLatest { signatures ->
+                        val song = viewModel.currentPlayingSong.value ?: return@collectLatest
+                        val normPath = PlatformUtils.normalizePath(song.path)
+                        val stamp = signatures[normPath]
+                            ?: signatures[song.id.toString()]
+                            ?: return@collectLatest
+                        val refreshKey = "${song.id}:$stamp"
+                        if (refreshKey != lastArtworkRefreshKey) {
+                            lastArtworkRefreshKey = refreshKey
+                            kotlinx.coroutines.delay(80)
+                            lastAnimatedSongId = -1L
+                            updateSongUI(song)
+                        }
+                    }
+                }
                 launch { viewModel.isPlaying.collectLatest { isPlaying -> 
                     btnPlayPause.setIconResource(if (isPlaying) R.drawable.ic_pause else R.drawable.ic_play)
                     // TalkBack: announce the actual state instead of the
@@ -967,10 +1034,10 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         
         tvFullTrackTitle.text = song.title
         tvFullArtistName.text = song.artist
-        // Marquee only while the full player is expanded: in the collapsed mini
-        // bar a scrolling title drifts left and breaks the horizontal alignment
-        // with the artist line below it (which stays centered).
-        tvFullTrackTitle.isSelected = animationHelper.getCurrentAlphaOffset() > 0.99f
+        // The title keeps its single-line END ellipsis in both states: a
+        // marquee on the expanded page scrolls out of the centred slot and
+        // clips the text at the screen edges instead of showing an ellipsis.
+        tvFullTrackTitle.isSelected = false
 
         val ctx = context
         if (ctx != null) {
@@ -1002,57 +1069,65 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
         
         if (song.id != lastAnimatedSongId) {
             loadLyrics(song)
-            updateBlurredBackground(song)
             val ctx = context ?: return
-            val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album)
-            val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
-            val modelToLoad: Any = cachedArtFile ?: artworkUri
-
-            // The old cover must not stay behind a track that has no art.
-            // There is nothing to load, so show the no-art tile at once.
-            if (cachedArtFile == null && song.albumId <= 0L) {
-                lastAnimatedSongId = song.id
-                showNoArtTile()
-                return
-            }
-            val normPath = PlatformUtils.normalizePath(song.path)
-            val signature = viewModel.artworkRefreshSignatures.value[normPath] ?: viewModel.artworkRefreshSignatures.value[song.id.toString()] ?: 0L
+            val appContext = ctx.applicationContext
             val requestSongId = song.id
             val generation = ++artworkRequestGeneration
+            lastAnimatedSongId = song.id
+            updateBlurredBackground(song)
+            val normPath = PlatformUtils.normalizePath(song.path)
+            val stamp = viewModel.artworkRefreshSignatures.value[normPath]
+                ?: viewModel.artworkRefreshSignatures.value[song.id.toString()]
+                ?: com.music.myusiq.utils.ArtworkUtils.refreshStampFor(song.path, song.id)
             val isCurrentRequest = {
                 isAdded && generation == artworkRequestGeneration &&
                     viewModel.currentPlayingSong.value?.id == requestSongId
             }
-
-            Glide.with(this)
-                .asBitmap()
-                .load(modelToLoad)
-                .signature(ObjectKey(signature))
-                // No placeholder on the art itself: the old cover stays until
-                // the new one is ready, so a track change does not flash.
-                .dontAnimate()
-                .error(
-                    Glide.with(this)
-                        .asBitmap()
-                        .load(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id))
-                        .signature(ObjectKey(signature))
-                        .error(R.drawable.ic_music_note_2)
-                )
-                .into(object : CustomTarget<Bitmap>() {
-                    override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
-                        if (!isCurrentRequest()) return
-                        ivFullAlbumArt.setImageBitmap(resource)
-                        Palette.from(resource).generate { palette ->
-                            if (isCurrentRequest()) palette?.let { applyPaletteToPlayer(it) }
+            viewLifecycleOwner.lifecycleScope.launch {
+                // Cover extraction reads tags/files; keep it off the main thread.
+                val cachedArtFile = withContext(Dispatchers.IO) {
+                    com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
+                        appContext, song.id, song.path, song.album, song.albumArtist,
+                    )
+                }
+                if (!isCurrentRequest()) return@launch
+                val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
+                val modelToLoad: Any = cachedArtFile ?: artworkUri
+                // The old cover must not stay behind a track that has no art.
+                if (cachedArtFile == null && song.albumId <= 0L) {
+                    showNoArtTile()
+                    return@launch
+                }
+                val signature = com.music.myusiq.utils.ArtworkUtils.artworkSignature(cachedArtFile, stamp)
+                Glide.with(this@PlayerFragment)
+                    .asBitmap()
+                    .load(modelToLoad)
+                    .signature(ObjectKey(signature))
+                    // No placeholder on the art itself: the old cover stays until
+                    // the new one is ready, so a track change does not flash.
+                    .dontAnimate()
+                    .error(
+                        Glide.with(this@PlayerFragment)
+                            .asBitmap()
+                            .load(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, song.id))
+                            .signature(ObjectKey(signature))
+                            .error(R.drawable.ic_music_note_2)
+                    )
+                    .into(object : CustomTarget<Bitmap>() {
+                        override fun onResourceReady(resource: Bitmap, transition: Transition<in Bitmap>?) {
+                            if (!isCurrentRequest()) return
+                            ivFullAlbumArt.setImageBitmap(resource)
+                            Palette.from(resource).generate { palette ->
+                                if (isCurrentRequest()) palette?.let { applyPaletteToPlayer(it) }
+                            }
                         }
-                    }
-                    override fun onLoadCleared(placeholder: Drawable?) {}
-                    override fun onLoadFailed(errorDrawable: Drawable?) {
-                        if (!isCurrentRequest()) return
-                        showNoArtTile()
-                    }
-                })
-            lastAnimatedSongId = song.id
+                        override fun onLoadCleared(placeholder: Drawable?) {}
+                        override fun onLoadFailed(errorDrawable: Drawable?) {
+                            if (!isCurrentRequest()) return
+                            showNoArtTile()
+                        }
+                    })
+            }
         }
     }
 
@@ -1071,12 +1146,20 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             }
             
             val artworkUri = ContentUris.withAppendedId("content://media/external/audio/albumart".toUri(), song.albumId)
-            val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
-                ctx, song.id, song.path, song.album,
-            )
+            val cachedArtFile = withContext(Dispatchers.IO) {
+                com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
+                    ctx.applicationContext, song.id, song.path, song.album, song.albumArtist,
+                )
+            }
+            if (!isCurrentRequest()) return@launch
             val modelToLoad: Any = cachedArtFile ?: artworkUri
             val normPath = PlatformUtils.normalizePath(song.path)
-            val signature = viewModel.artworkRefreshSignatures.value[normPath] ?: 0L
+            val signature = com.music.myusiq.utils.ArtworkUtils.artworkSignature(
+                cachedArtFile,
+                viewModel.artworkRefreshSignatures.value[normPath]
+                    ?: viewModel.artworkRefreshSignatures.value[song.id.toString()]
+                    ?: com.music.myusiq.utils.ArtworkUtils.refreshStampFor(song.path, song.id),
+            )
 
             Glide.with(this@PlayerFragment)
                 .asBitmap()
@@ -1578,15 +1661,32 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             (view?.findViewById<TintedMediaRouteButton>(R.id.mediaRouteButton))
                 ?.setIndicatorTint(ColorStateList.valueOf(buttons.iconColor()))
 
-            // The lyrics face carries tools on the same page, so they follow the
-            // same cover colour instead of the theme colour.
-            view?.findViewById<MaterialButton>(R.id.btnLyricsRetry)?.let { buttons.plain(it) }
-            view?.findViewById<MaterialButton>(R.id.btnLyricsSearchManual)?.let { buttons.plain(it) }
+            // The lyrics face sits on its own dark stage, so its tools are checked
+            // against the stage rather than the player page behind the card.
+            val lyricsStage = if (lyricsStageColor == Color.TRANSPARENT) {
+                resolveLyricsStageColor()
+            } else {
+                lyricsStageColor
+            }
+            val lyricsButtons = PlayerButtonStyler(
+                useAdaptive = useAdaptive,
+                swatch = artButtonColor,
+                surface = lyricsStage,
+                themeTint = colorPrimary,
+                themeText = themeText,
+                themeIcon = themeIcon,
+                badgeBackground = themeBadgeBackground,
+                badgeText = themeBadgeText,
+                badgeIcon = themeIcon,
+            )
+            view?.findViewById<MaterialButton>(R.id.btnLyricsRetry)?.let { lyricsButtons.plain(it) }
+            view?.findViewById<MaterialButton>(R.id.btnLyricsSearchManual)?.let { lyricsButtons.plain(it) }
             listOf(
                 btnLyricsPlus, btnLyricsMinus,
                 btnLyricsTransliterate, btnLyricsEdit, btnLyricsResetSearch,
-            ).forEach { buttons.toggle(it, true) }
-            buttons.plain(btnLyricsPoster)
+            ).forEach { lyricsButtons.toggle(it, true) }
+            lyricsButtons.plain(btnLyricsPoster)
+            lyricsButtons.label(tvLyricsOffset)
 
             waveformSeekBar.setColors(accent, ColorUtils.setAlphaComponent(accent, 60))
             buttons.badge(cardQualityBadge, tvQualityText)
@@ -1627,14 +1727,17 @@ class PlayerFragment : Fragment(R.layout.fragment_player) {
             btnLyricsPoster.isEnabled = currentLyrics.isNotEmpty()
             btnLyricsPoster.alpha = if (currentLyrics.isNotEmpty()) 1.0f else 0.38f
 
-            buttons.label(tvLyricsOffset)
-
             // Update utility buttons background to a translucent accent
             val translucentAccent = ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 40))
 
-            // Sync Lyrics Pill Container background & stroke
-            (layoutLyricsControls as? MaterialCardView)?.setCardBackgroundColor(translucentAccent)
-            (layoutLyricsControls as? MaterialCardView)?.strokeColor = ColorUtils.setAlphaComponent(accent, 80)
+            // Sync Lyrics Pill Container background & stroke. The pill sits on the
+            // lyrics stage, so its tint comes from the stage-checked accent.
+            val lyricsAccent = lyricsButtons.accentColor()
+            (layoutLyricsControls as? MaterialCardView)?.setCardBackgroundColor(
+                ColorStateList.valueOf(ColorUtils.setAlphaComponent(lyricsAccent, 40))
+            )
+            (layoutLyricsControls as? MaterialCardView)?.strokeColor =
+                ColorUtils.setAlphaComponent(lyricsAccent, 96)
 
             // Sync Volume Slider popup colors
             sbVolume.progressTintList = accentTint

@@ -30,6 +30,7 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -108,14 +109,22 @@ class PlaybackQueueWindowTest {
 
     @After
     fun tearDown() {
+        // The view model's init launches IO work that resumes on the test
+        // Main dispatcher. Wait for those coroutines to complete while that
+        // dispatcher is still installed; otherwise a slow IO resume lands
+        // after resetMain() and fails the next test.
         created.forEach { runCatching { it.viewModelScope.cancel() } }
-        created.clear()
-        // The view model's init loads recent searches on Dispatchers.IO. Let
-        // that continuation resume while the test Main dispatcher is still
-        // installed, instead of after resetMain() when it would try to start
-        // the real Android Main dispatcher and fail in a later test.
-        Thread.sleep(50)
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            testDispatcher.scheduler.runCurrent()
+            val allDone = created.all {
+                it.viewModelScope.coroutineContext[Job]?.isCompleted != false
+            }
+            if (allDone) break
+            Thread.sleep(10)
+        }
         testDispatcher.scheduler.runCurrent()
+        created.clear()
         Dispatchers.resetMain()
         unmockkAll()
     }

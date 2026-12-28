@@ -148,20 +148,28 @@ jobs:
           echo "Building Official Release variant..."
           ./gradlew assembleRelease test --build-cache --parallel --configuration-cache
         fi
-        # Lint gates a tag too: a release must not ship with errors that the
-        # main-branch run would have caught.
-        ./gradlew :app:lintSideloadRelease --build-cache --parallel --configuration-cache
+        # Lint gates a tag too, on every artifact that ships: both phone
+        # channels and the watch app.
+        ./gradlew :app:lintPlayRelease :app:lintSideloadRelease :wear:lint --build-cache --parallel --configuration-cache
 
     - name: Build Debug APK, Run Unit Tests and Lint
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      run: ./gradlew assembleDebug testPlayDebugUnitTest testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache
+      # One flavor per branch push: the two channels differ only by manifest
+      # and updater. Tags run `test` for both channels; branches still lint both.
+      run: ./gradlew :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:compileSideloadDebugKotlin :app:testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache
 
     # R8 only ran on a tag, so a keep-rule mistake was first found during a
-    # release. This build is minified, signed with the debug key and never
-    # uploaded: it only proves the shrinker still keeps what the app needs.
-    - name: Minified build, debug-signed (keep-rule check)
+    # release. These builds are minified, signed with the debug key and never
+    # uploaded: they only prove the shrinker still keeps what each APK needs.
+    - name: Minified builds, debug-signed (keep-rule check)
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      run: ./gradlew :app:assemblePlayRelease -PciDebugSigning=true --build-cache --parallel --configuration-cache
+      run: ./gradlew :app:assemblePlayRelease :app:assembleSideloadRelease :wear:assembleRelease -PciDebugSigning=true --build-cache --parallel --configuration-cache
+
+    # The site has no runtime GitHub calls, so docs/release.json is the only
+    # source for the download buttons. Keep its fields internally consistent on
+    # every run; the tag sync step below checks it against the tag itself.
+    - name: Check docs/release.json is internally consistent
+      run: python scripts/check_release_json.py
 
     - name: Prepare APKs for Release
       if: startsWith(github.ref, 'refs/tags/v')
@@ -249,18 +257,35 @@ jobs:
         set -euo pipefail
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        git fetch origin main
-        git checkout -B site-release FETCH_HEAD
-        python scripts/update_website.py "$GITHUB_REF_NAME" \
-          --apk "release-output/Myusiq-${GITHUB_REF_NAME}.apk" \
-          --wear-apk "release-output/Myusiq-Wear-${GITHUB_REF_NAME}.apk"
-        if git diff --quiet -- docs; then
-          echo "Website already shows ${GITHUB_REF_NAME}."
-        else
+        # `main` can advance while the release builds. If the push loses the
+        # race, re-fetch, re-apply the site update on top of the new `main` and
+        # try again instead of leaving the site stale after the release.
+        for attempt in 1 2 3 4 5; do
+          git fetch origin main
+          git checkout -B site-release FETCH_HEAD
+          python scripts/update_website.py "$GITHUB_REF_NAME" \
+            --apk "release-output/Myusiq-${GITHUB_REF_NAME}.apk" \
+            --wear-apk "release-output/Myusiq-Wear-${GITHUB_REF_NAME}.apk"
+          if git diff --quiet -- docs; then
+            echo "Website already shows ${GITHUB_REF_NAME}."
+            break
+          fi
           git add docs
           git commit -m "chore(site): point the website at ${GITHUB_REF_NAME}"
-          git push origin HEAD:main
-        fi
+          if git push origin HEAD:main; then
+            echo "Website synced to ${GITHUB_REF_NAME} on attempt ${attempt}."
+            break
+          fi
+          if [ "${attempt}" = "5" ]; then
+            echo "::error::Could not push the website sync for ${GITHUB_REF_NAME} after 5 attempts."
+            exit 1
+          fi
+          echo "Push raced with main (attempt ${attempt}); retrying..."
+          sleep 5
+        done
+        git fetch origin main
+        git checkout -B site-release FETCH_HEAD
+        python scripts/check_release_json.py --expect-tag "$GITHUB_REF_NAME"
 
     - name: Send Telegram Announcement
       if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'alpha')
@@ -274,3 +299,40 @@ jobs:
         CHANGELOG_URL: https://github.com/sreejith19931/Myusiq/blob/main/CHANGELOG.md
         WEBSITE_URL: https://myusiq.vercel.app
       run: python scripts/send_telegram_announcement.py
+
+  # The backup restore path is only exercised by the instrumented test; before
+  # this job CI never ran it, so a break reached a release tag undetected.
+  instrumented:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: set up JDK 17
+      uses: actions/setup-java@v5
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: true
+
+    - name: Grant execute permission for gradlew
+      run: chmod +x gradlew
+
+    - name: Enable KVM
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+
+    - name: Run instrumented tests on an emulator
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 34
+        target: google_apis
+        arch: x86_64
+        profile: pixel_6
+        script: ./gradlew :app:connectedPlayDebugAndroidTest --stacktrace --build-cache --parallel --configuration-cache

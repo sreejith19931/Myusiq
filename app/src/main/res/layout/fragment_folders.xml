@@ -87,8 +87,8 @@
 
         <ImageView
             android:id="@+id/btnToggleView"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:layout_marginEnd="8dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:src="@drawable/ic_grid_view"
@@ -137,7 +137,7 @@
                         android:src="@drawable/ic_folder"
                         app:tint="?attr/colorOnSurfaceVariant"
                         android:alpha="0.5"
-                        android:contentDescription="@string/app_name" />
+                        android:contentDescription="@null" />
 
                     <TextView
                         android:id="@+id/tvFoldersEmptyText"

@@ -47,10 +47,14 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault" />
 
-        <!-- Invisible target of the tile tap: sends play/pause and closes. -->
+        <!-- Invisible target of the tile tap: sends play/pause and closes.
+             The tile host (system UI) launches it explicitly, so it cannot be
+             exported=false; requiring the tile-provider permission limits who
+             can start it to the watch's tile host. -->
         <activity
             android:name=".tile.WearTileActionActivity"
             android:exported="true"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER"
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
@@ -68,6 +72,7 @@
         <service
             android:name=".complication.NowPlayingComplicationService"
             android:exported="true"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER"
             android:icon="@drawable/ic_play"
             android:label="@string/complication_label">
             <intent-filter>

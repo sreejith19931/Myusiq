@@ -23,3 +23,13 @@ myusiq-release-keys
 
 # The Wear APK the wear scripts push to the watch (download it, do not commit it)
 /tools/wear/apks/
+
+# Local debugging dumps and exported patches; never part of the project.
+/q*.bin
+/body.txt
+/rj.txt
+/tmp-load.png
+/patches/
+/artifacts/
+/build_*.log
+/50KB

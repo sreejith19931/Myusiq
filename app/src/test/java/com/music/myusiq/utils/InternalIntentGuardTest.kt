@@ -27,6 +27,8 @@ class InternalIntentGuardTest {
             "SHUFFLE",
             "UPDATE_WIDGET",
             "com.music.myusiq.ACTION_WEAR_COMMAND",
+            "com.music.myusiq.action.NOTIFICATION_DISMISSED",
+            "STOP",
         ).forEach { action ->
             assertTrue("expected control action: $action", InternalIntentGuard.isControlAction(action))
         }

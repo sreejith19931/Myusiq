@@ -181,9 +181,12 @@ class MediaCardNotificationProvider(
      * foreground service could stay alive after the card was gone.
      */
     private fun notificationDismissedIntent(): PendingIntent {
-        val intent = Intent(context, PlaybackService::class.java).apply {
-            action = DismissAction.ACTION
-        }
+        val intent = com.music.myusiq.utils.InternalIntentGuard.sign(
+            context,
+            Intent(context, PlaybackService::class.java).apply {
+                action = DismissAction.ACTION
+            },
+        )
         return PendingIntent.getService(
             context,
             1,

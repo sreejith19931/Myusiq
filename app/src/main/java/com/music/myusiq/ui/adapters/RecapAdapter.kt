@@ -41,11 +41,17 @@ class RecapAdapter(private val tracks: List<TopTrack>) : RecyclerView.Adapter<Re
         val songIdLong = track.songId.toLongOrNull() ?: 0L
         if (songIdLong != 0L) {
             val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songIdLong)
-            
             val context = holder.ivTrackArt.context
             if (!context.isActivityDestroyed()) {
+                val cached = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(
+                    context.applicationContext, songIdLong, "", ""
+                )
+                val signature = com.bumptech.glide.signature.ObjectKey(
+                    com.music.myusiq.utils.ArtworkUtils.artworkSignature(cached, "", songIdLong)
+                )
                 Glide.with(context)
-                    .load(trackUri)
+                    .load(cached ?: trackUri)
+                    .signature(signature)
                     .placeholder(R.drawable.ic_music_note_2)
                     .error(R.drawable.ic_music_note_2)
                     .transition(DrawableTransitionOptions.withCrossFade())

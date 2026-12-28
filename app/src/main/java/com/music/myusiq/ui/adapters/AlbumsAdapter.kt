@@ -18,6 +18,7 @@ import com.music.myusiq.utils.AppLog as Log
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 import com.bumptech.glide.Glide
+import com.bumptech.glide.signature.ObjectKey
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
 import com.music.myusiq.R
@@ -104,10 +105,16 @@ class AlbumsAdapter(
         if (representativeSong != null) {
             val context = holder.itemView.context
             if (!context.isActivityDestroyed()) {
-                val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(context, representativeSong.id, representativeSong.path, representativeSong.album)
+                val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(context, representativeSong.id, representativeSong.path, representativeSong.album, representativeSong.albumArtist)
                 val sArtworkUri = "content://media/external/audio/albumart".toUri()
                 val albumArtUri = ContentUris.withAppendedId(sArtworkUri, representativeSong.albumId)
                 val modelToLoad: Any = cachedArtFile ?: albumArtUri
+                val refreshStamp = com.music.myusiq.utils.ArtworkUtils.refreshStampFor(
+                    representativeSong.path, representativeSong.id
+                )
+                val artSignature = ObjectKey(
+                    com.music.myusiq.utils.ArtworkUtils.artworkSignature(cachedArtFile, refreshStamp)
+                )
 
                 if (holder is AlbumListViewHolder) {
                     listArtTargets.remove(holder)?.let { old ->
@@ -130,6 +137,7 @@ class AlbumsAdapter(
                     Glide.with(context)
                         .asBitmap()
                         .load(modelToLoad)
+                        .signature(artSignature)
                         .override(120, 120)
                         .placeholder(R.drawable.ic_music_note_2)
                         .error(R.drawable.ic_music_note_2)
@@ -137,6 +145,7 @@ class AlbumsAdapter(
                 } else {
                     Glide.with(context)
                         .load(modelToLoad)
+                        .signature(artSignature)
                         .override(300, 300)
                         .placeholder(R.drawable.ic_music_note_2)
                         .error(R.drawable.ic_music_note_2)

@@ -92,6 +92,31 @@ object BackupPrefPolicy {
     fun restoreable(entries: List<BackupPref>): List<BackupPref> =
         entries.filter { entry -> entry.key?.let(::allowsAppPref) == true }
 
+    /**
+     * Keys of the equaliser store (`music_player_equalizer_settings`) that may
+     * leave or enter a backup. The store used to be copied raw, so a
+     * hand-edited backup could inject arbitrary keys. Only the profile keys
+     * EqualizerManager actually reads are allowed.
+     */
+    private val EQ_PREF_KEY = Regex(
+        "^(" +
+            "eq_prof_\\d+_(custom_band_\\d+|bass_boost|virtualizer|reverb|loudness|active_preset)" +
+            "|eq_enabled_prof_\\d+" +
+            "|user_custom_presets_json" +
+            ")$"
+    )
+
+    /** True when the key may be exported from, and restored into, the equaliser prefs. */
+    fun allowsEqPref(key: String): Boolean = EQ_PREF_KEY.matches(key) && !isSecretKey(key)
+
+    /** Filters equaliser prefs down to the allowlist on export. */
+    fun exportableEq(entries: List<BackupPref>): List<BackupPref> =
+        entries.filter { entry -> entry.key?.let(::allowsEqPref) == true }
+
+    /** Filters an old backup's equaliser prefs down to the allowlist on restore. */
+    fun restoreableEq(entries: List<BackupPref>): List<BackupPref> =
+        entries.filter { entry -> entry.key?.let(::allowsEqPref) == true }
+
     /** Folder preferences are not credentials, but strip any secret-looking key anyway. */
     fun sanitizeFolders(entries: List<BackupPref>): List<BackupPref> =
         entries.filter { entry ->

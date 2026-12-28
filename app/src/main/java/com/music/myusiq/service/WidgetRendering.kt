@@ -81,7 +81,8 @@ object WidgetRendering {
     data class CachedArt(val key: String, val bitmap: Bitmap?)
     private val artCache = ConcurrentHashMap<Int, CachedArt>()
 
-    private fun artKey(song: Song): String = "${song.id}|${song.albumId}|${song.path}"
+    private fun artKey(song: Song): String =
+        "${song.id}|${song.albumId}|${song.path}|${com.music.myusiq.utils.ArtworkUtils.refreshStampFor(song.path, song.id)}"
 
     fun cachedArt(appWidgetId: Int, song: Song): CachedArt? {
         val entry = artCache[appWidgetId] ?: return null
@@ -291,20 +292,30 @@ object WidgetRendering {
                 onResult(null)
             }
         }
-        Glide.with(context.applicationContext)
+        val appContext = context.applicationContext
+        val cached = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(
+            appContext, song.id, song.path, song.album, song.albumArtist
+        )
+        val signature = com.bumptech.glide.signature.ObjectKey(
+            com.music.myusiq.utils.ArtworkUtils.artworkSignature(cached, song.path, song.id)
+        )
+        Glide.with(appContext)
             .asBitmap()
-            .load(trackUri)
+            .load(cached ?: trackUri)
+            .signature(signature)
             .transform(RoundedCorners(24))
             .placeholder(R.drawable.ic_music_note_2)
             .error(
-                Glide.with(context.applicationContext)
+                Glide.with(appContext)
                     .asBitmap()
-                    .load(File(song.path))
+                    .load(if (song.path.isNotBlank()) File(song.path) else albumArtUri)
+                    .signature(signature)
                     .transform(RoundedCorners(24))
                     .error(
-                        Glide.with(context.applicationContext)
+                        Glide.with(appContext)
                             .asBitmap()
                             .load(albumArtUri)
+                            .signature(signature)
                             .transform(RoundedCorners(24))
                             .error(R.drawable.ic_music_note_2)
                     ),

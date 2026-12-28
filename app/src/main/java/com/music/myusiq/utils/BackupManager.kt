@@ -370,7 +370,7 @@ object BackupManager {
             // app_prefs can never reach the plain JSON file (R4).
             prefs = if (sections.settings) BackupPrefPolicy.exportable(readPrefs(context, PREFS_APP)) else emptyList(),
             folders = if (sections.settings) readPrefs(context, PREFS_FOLDERS) else emptyList(),
-            eqPrefs = readPrefs(context, PREFS_EQ).let { if (sections.settings) it else emptyList() },
+            eqPrefs = if (sections.settings) BackupPrefPolicy.exportableEq(readPrefs(context, PREFS_EQ)) else emptyList(),
             ratings = if (sections.favorites) db.trackRatingDao().getAllSync().map(BackupMapper::rating) else emptyList(),
             bookmarks = if (sections.history) db.trackBookmarkDao().getAllSync().map(BackupMapper::bookmark) else emptyList(),
             resumePositions = if (sections.history) resumePositions.map { (path, ms) ->
@@ -829,7 +829,9 @@ object BackupManager {
             applyPrefs(
                 context, PREFS_FOLDERS, BackupPrefPolicy.sanitizeFolders(payload.folders.orEmpty()), replace = true,
             )
-            applyPrefs(context, PREFS_EQ, payload.eqPrefs.orEmpty(), replace = true)
+            applyPrefs(
+                context, PREFS_EQ, BackupPrefPolicy.restoreableEq(payload.eqPrefs.orEmpty()), replace = true,
+            )
             // The theme and typography live in DataStore, but a backup carries
             // their synchronous app_prefs cache. Copy the restored values into
             // DataStore so the next start does not overwrite them with old ones.
@@ -985,7 +987,10 @@ object BackupManager {
             val protected = setOf("scrobble", "lastfm", "listenbrainz", "secret", "token", "api_key")
             prefs.all.keys.forEach { existing ->
                 val lower = existing.lowercase()
-                val isProtected = BackupPrefPolicy.isSecretKey(existing) || protected.any { lower.contains(it) }
+                // last_backup_at is device-local (when this phone last backed up);
+                // a REPLACE restore must not reset it to the backup's timestamp.
+                val isProtected = existing == MyusiqPrefs.KEY_LAST_BACKUP_AT ||
+                    BackupPrefPolicy.isSecretKey(existing) || protected.any { lower.contains(it) }
                 if (!isProtected && existing !in payloadKeys) editor.remove(existing)
             }
         }

@@ -119,7 +119,7 @@ suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedI
             }
         }
     } catch (e: Exception) {
-        e.printStackTrace()
+        AppLog.w("TrackInfoExtensions", "Could not read audio file size", e)
     }
     
     try {
@@ -146,7 +146,7 @@ suspend fun fetchTrackDetailedInfo(context: Context, song: Song): TrackDetailedI
             retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
         )
     } catch (e: Exception) {
-        e.printStackTrace()
+        AppLog.w("TrackInfoExtensions", "Could not read track metadata", e)
     } finally {
         retriever.release()
     }
@@ -199,6 +199,8 @@ fun Song.toMediaItem(parentId: String? = null): MediaItem {
         putString("path", this@toMediaItem.path)
         putLong("albumId", this@toMediaItem.albumId)
         putInt("duration", this@toMediaItem.duration)
+        putString("album", this@toMediaItem.album)
+        putString("albumArtist", this@toMediaItem.albumArtist)
         parentId?.let { putString("parent_id", it) }
     }
 

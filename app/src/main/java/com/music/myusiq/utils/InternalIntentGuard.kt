@@ -3,6 +3,7 @@ package com.music.myusiq.utils
 import android.content.Context
 import android.content.Intent
 import android.util.Base64
+import com.music.myusiq.service.DismissAction
 import com.music.myusiq.service.PlaybackService
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -32,6 +33,13 @@ object InternalIntentGuard {
         "SHUFFLE",
         "UPDATE_WIDGET",
         PlaybackService.ACTION_WEAR_COMMAND,
+        // Destructive service actions: stopping/cancelling playback is
+        // app-internal (the media card's delete intent is signed) and must
+        // never be honoured from another app. MEDIA_PLAY_FROM_SEARCH stays
+        // open because the system assistant sends it without this token and
+        // it only starts a track from the user's own library.
+        DismissAction.ACTION,
+        "STOP",
     )
 
     /** True for actions that only this app may send to the service. */

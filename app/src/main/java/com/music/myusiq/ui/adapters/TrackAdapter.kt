@@ -374,14 +374,16 @@ class TrackAdapter(
 
             val context = itemView.context
             if (!context.isActivityDestroyed()) {
-                val currentSignature = artworkSignature ?: 0L
-                val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(context, song.id, song.path, song.album)
+                val currentSignature = artworkSignature?.takeIf { it != 0L }
+                    ?: com.music.myusiq.utils.ArtworkUtils.refreshStampFor(song.path, song.id)
+                val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
 
                 if (cachedArtFile != null) {
+                    val fileSignature = com.music.myusiq.utils.ArtworkUtils.artworkSignature(cachedArtFile, currentSignature)
                     Glide.with(context)
                         .asBitmap()
                         .load(cachedArtFile)
-                        .signature(ObjectKey(currentSignature))
+                        .signature(ObjectKey(fileSignature))
                         .placeholder(R.drawable.ic_music_note_2)
                         .error(R.drawable.ic_music_note_2)
                         .diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -397,20 +399,20 @@ class TrackAdapter(
                         Glide.with(context)
                             .asBitmap()
                             .load(it)
-                            .signature(ObjectKey(currentSignature))
+                            .signature(ObjectKey(com.music.myusiq.utils.ArtworkUtils.artworkSignature(null, currentSignature)))
                             .error(R.drawable.ic_music_note_2)
                     }
 
                     val fileRequest = Glide.with(context)
                         .asBitmap()
                         .load(File(song.path))
-                        .signature(ObjectKey(currentSignature))
+                        .signature(ObjectKey(com.music.myusiq.utils.ArtworkUtils.artworkSignature(File(song.path), currentSignature)))
                         .error(albumRequest ?: Glide.with(context).asBitmap().load(R.drawable.ic_music_note_2))
 
                     Glide.with(context)
                         .asBitmap()
                         .load(trackUri)
-                        .signature(ObjectKey(currentSignature))
+                        .signature(ObjectKey(com.music.myusiq.utils.ArtworkUtils.artworkSignature(null, currentSignature)))
                         .placeholder(R.drawable.ic_music_note_2)
                         .error(fileRequest)
                         .diskCacheStrategy(DiskCacheStrategy.ALL)

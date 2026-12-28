@@ -15,19 +15,29 @@ import org.junit.Test
 class BuildConfigContractTest {
 
     @Test
-    fun `the release script finds the APK Gradle writes`() {
+    fun `the release script is only a tag helper, not a second release route`() {
         val script = file("scripts/release.sh").readText()
-        assertFalse(script.contains("apk/release/app-release.apk"))
-        assertTrue(script.contains("find app/build/outputs/apk"))
-        assertTrue(script.contains("find wear/build/outputs/apk"))
+        // The old script hardcoded Windows signing tools, edited the removed
+        // docs/main.js, referenced an undefined $REPO and picked an APK with
+        // head -1 (which could grab the Play flavor). CI owns the build now.
+        listOf("aapt.exe", "apksigner.bat", "docs/main.js", "head -1", "\$REPO").forEach { broken ->
+            assertFalse("the deprecated release script piece is back: $broken", script.contains(broken))
+        }
+        assertTrue("the script must still push the tag for CI", script.contains("git tag -a"))
+        assertTrue("the script must not build or upload APKs itself", !script.contains("./gradlew"))
     }
 
     @Test
     fun `the app and the tests use one coroutines version`() {
         val toml = file("gradle/libs.versions.toml").readText()
-        val tests = version(toml, "coroutines")
-        val app = version(toml, "coroutinesAndroid")
-        assertEquals(tests, app)
+        // One version key now, shared by the test and runtime artifacts, so
+        // bumping one cannot leave the other behind.
+        assertFalse(toml.contains("coroutinesAndroid"))
+        assertTrue(version(toml, "coroutines").isNotBlank())
+        assertTrue(
+            Regex("kotlinx-coroutines-android\"[^\\n]*version\\.ref = \"coroutines\"")
+                .containsMatchIn(toml),
+        )
     }
 
     @Test

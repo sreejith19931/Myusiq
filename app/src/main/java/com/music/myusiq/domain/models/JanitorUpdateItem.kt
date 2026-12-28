@@ -28,5 +28,22 @@ data class JanitorUpdateItem(
      * artwork embedded in the audio file. This flag is set by the scan and
      * kept in the results cache.
      */
-    var hasArtwork: Boolean = false
+    var hasArtwork: Boolean = false,
+
+    /** Stable key for the accepted match, used when the user rejects it. */
+    var dismissKey: String = "",
+
+    /**
+     * True when the scan found evidence that the current tags do not describe
+     * the file's audio, but no alternate track could be verified. The row tells
+     * the user to search manually instead of claiming there is nothing to change.
+     */
+    var audioMismatch: Boolean = false,
+
+    /**
+     * True when the proposed edit comes from a candidate recalled by its audio
+     * evidence (length + verified preview) rather than by the file's tags.
+     * Such a row is always a user-reviewed suggestion, never auto-applied.
+     */
+    var audioIdentified: Boolean = false
 )

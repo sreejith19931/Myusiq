@@ -386,21 +386,14 @@ class AnimationHelper(
         btnPlayPause.elevation = offset * 6 * density
         progressPlayer.alpha = (1f - (offset / 0.15f)).coerceIn(0f, 1f)
         
-        if (offset > 0.99f) {
-            if (!tvFullTrackTitle.isSelected) {
-                tvFullTrackTitle.isSelected = true
-                tvFullTrackTitle.ellipsize = TextUtils.TruncateAt.MARQUEE
-            }
-        } else {
-            // Collapsed mini bar: keep both lines on one line with END ellipsis
-            // inside the art/play slot. A marquee title would scroll out of the
-            // centred slot and drift left of the artist's centre.
-            if (tvFullTrackTitle.isSelected) {
-                tvFullTrackTitle.isSelected = false
-            }
-            if (tvFullTrackTitle.ellipsize != TextUtils.TruncateAt.END) {
-                tvFullTrackTitle.ellipsize = TextUtils.TruncateAt.END
-            }
+        // Both the expanded page and the collapsed mini bar keep the title on
+        // one line with an END ellipsis: a marquee scrolls out of the centred
+        // slot and clips the text at the screen edges with no ellipsis.
+        if (tvFullTrackTitle.isSelected) {
+            tvFullTrackTitle.isSelected = false
+        }
+        if (tvFullTrackTitle.ellipsize != TextUtils.TruncateAt.END) {
+            tvFullTrackTitle.ellipsize = TextUtils.TruncateAt.END
         }
         if (tvFullArtistName.ellipsize != TextUtils.TruncateAt.END) {
             tvFullArtistName.ellipsize = TextUtils.TruncateAt.END
@@ -464,7 +457,11 @@ class AnimationHelper(
             R.id.layoutTimeInfo, R.id.btnFullShuffle, R.id.btnFullPrevious,
             R.id.btnFullRewind, R.id.btnFullForward, R.id.btnFullNext,
             R.id.btnFullRepeat, R.id.layoutUtilityControls,
-            R.id.tvAudioQualityBadge
+            R.id.tvAudioQualityBadge,
+            // Top-bar controls sit directly in playerScrollContent (not inside
+            // layoutUtilityControls); without fading them the EQ chip, cast
+            // button and help button bleed through the collapsed mini bar.
+            R.id.btnEqToggle, R.id.mediaRouteButton, R.id.btnPlayerHelp
         ).forEach { id ->
             val view = root.findViewById<View>(id) ?: return@forEach
             view.alpha = if (id == R.id.tvAudioQualityBadge) badgeAlpha else scaffoldAlpha

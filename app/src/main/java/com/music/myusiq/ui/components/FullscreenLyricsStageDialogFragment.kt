@@ -264,10 +264,27 @@ class FullscreenLyricsStageDialogFragment : DialogFragment() {
                         if (song != null) {
                             tvStageTrackTitle.text = song.title
                             tvStageArtistName.text = song.artist
-                            val artworkFile = ArtworkUtils.getArtworkFile(requireContext(), song.id, song.path, song.album)
+                            val appContext = requireContext().applicationContext
+                            val artworkFile = ArtworkUtils.getQuickArtworkFile(appContext, song.id, song.path, song.album, song.albumArtist)
+                            val albumArtUri = if (song.albumId > 0L) {
+                                android.content.ContentUris.withAppendedId(
+                                    android.net.Uri.parse("content://media/external/audio/albumart"),
+                                    song.albumId,
+                                )
+                            } else null
+                            val model: Any = artworkFile ?: albumArtUri
+                                ?: android.content.ContentUris.withAppendedId(
+                                    android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                                    song.id,
+                                )
+                            val signature = com.bumptech.glide.signature.ObjectKey(
+                                ArtworkUtils.artworkSignature(artworkFile, song.path, song.id)
+                            )
                             Glide.with(this@FullscreenLyricsStageDialogFragment)
-                                .load(artworkFile)
+                                .load(model)
+                                .signature(signature)
                                 .placeholder(R.drawable.ic_album)
+                                .error(R.drawable.ic_album)
                                 .into(ivStageArtBackground)
                             ivStageArtBackground.applyBlurEffect(30f)
 

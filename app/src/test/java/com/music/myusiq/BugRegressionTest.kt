@@ -342,7 +342,7 @@ class BugRegressionTest {
         val a = src("ui/AlbumDetailsFragment.kt")
         val p = src("ui/PlaylistDetailsFragment.kt")
         assertTrue(has(a, "ArtworkUtils.getArtworkFile"))
-        assertTrue(has(p, "ArtworkUtils.getArtworkFile", "imageTintList = null"))
+        assertTrue(has(p, "ArtworkUtils.getQuickArtworkFile", "imageTintList = null"))
     }
 
     @Test fun bug38_albumProgressBarMoves() {

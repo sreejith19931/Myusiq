@@ -32,8 +32,10 @@ object MetadataMatchMerger {
     }
 
     /** Fills blank fields of [primary] from [extra]; present fields stay. */
-    fun merge(primary: SuggestedMetadataItem, extra: SuggestedMetadataItem): SuggestedMetadataItem =
-        primary.copy(
+    fun merge(primary: SuggestedMetadataItem, extra: SuggestedMetadataItem): SuggestedMetadataItem {
+        // Never copy fields or cover art across different recordings.
+        if (!compatible(primary, extra)) return primary
+        return primary.copy(
             suggestedTitle = primary.suggestedTitle.takeIf { it.isNotBlank() } ?: extra.suggestedTitle,
             suggestedArtist = if (usableArtist(primary.suggestedArtist)) primary.suggestedArtist else extra.suggestedArtist,
             suggestedAlbum = if (usableAlbum(primary.suggestedAlbum)) primary.suggestedAlbum else extra.suggestedAlbum,
@@ -43,6 +45,19 @@ object MetadataMatchMerger {
                 ?: GenreNormalizer.normalize(extra.suggestedGenre),
             suggestedArtUri = primary.suggestedArtUri?.takeIf { it.isNotBlank() } ?: extra.suggestedArtUri,
         )
+    }
+
+    /** Same recording: same song/version AND a compatible known length. */
+    private fun compatible(a: SuggestedMetadataItem, b: SuggestedMetadataItem): Boolean {
+        if (!sameSong(a, b)) return false
+        val da = a.durationMs
+        val db = b.durationMs
+        if (da != null && da > 0L && db != null && db > 0L) {
+            val tolerance = maxOf(10_000L, maxOf(da, db) / 20)
+            if (kotlin.math.abs(da - db) > tolerance) return false
+        }
+        return true
+    }
 
     /**
      * The best candidate, with missing fields filled from the other candidates
@@ -56,12 +71,14 @@ object MetadataMatchMerger {
         )
         var best = sorted.first()
         for (other in sorted.drop(1)) {
-            if (sameSong(best, other)) best = merge(best, other)
+            if (other.confidenceScore >= best.confidenceScore - 0.12f && compatible(best, other)) {
+                best = merge(best, other)
+            }
         }
         val bestCount = completeness(best)
         if (bestCount < 6) {
             val alternative = sorted.drop(1)
-                .filter { it.confidenceScore >= best.confidenceScore - 0.12f && sameSong(best, it) }
+                .filter { it.confidenceScore >= best.confidenceScore - 0.12f && compatible(best, it) }
                 .maxByOrNull { completeness(it) * 0.05f + it.confidenceScore }
             if (alternative != null && completeness(alternative) > bestCount) {
                 best = merge(best, alternative)

@@ -277,11 +277,13 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     val isJanitorScanning: StateFlow<Boolean> = _isJanitorScanning.asStateFlow()
 
     private var activeJanitorJob: Job? = null
+    private var lastJanitorScannedIds: Set<String> = emptySet()
 
     fun startJanitorScan(tracks: List<Song>, context: Context) {
         activeJanitorJob?.cancel()
         _isJanitorScanning.value = true
         _janitorScanState.value = null
+        lastJanitorScannedIds = tracks.map { it.id.toString() }.toSet()
 
         activeJanitorJob = viewModelScope.launch {
             janitorScanUseCase.scanTracks(tracks, context.applicationContext)
@@ -289,8 +291,28 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                     _janitorScanState.value = state
                     if (state is com.music.myusiq.domain.usecase.ScanState.ScanCompleted) {
                         _isJanitorScanning.value = false
+                        // A manual scan is persisted just like the background
+                        // pass so dismissing the review sheet does not lose it.
+                        persistJanitorResults(state.results)
                     }
                 }
+        }
+    }
+
+    /**
+     * Writes the current review rows to the Janitor cache so the review sheet
+     * can be reopened after a dismissal (including selection and online edits).
+     */
+    fun persistJanitorResults(results: List<com.music.myusiq.domain.models.JanitorUpdateItem>) {
+        val snapshot = results.toList()
+        val scannedIds = lastJanitorScannedIds
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                com.music.myusiq.utils.JanitorResultsCache.save(
+                    getApplication(), snapshot, scannedIds
+                )
+            } catch (_: Exception) {
+            }
         }
     }
 
@@ -298,8 +320,12 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         _janitorScanState.value = null
     }
 
-    /** Shows previously persisted background scan results without re-scanning. */
-    fun showCachedJanitorResults(results: List<com.music.myusiq.domain.models.JanitorUpdateItem>) {
+    /** Shows previously persisted scan results without re-scanning. */
+    fun showCachedJanitorResults(
+        results: List<com.music.myusiq.domain.models.JanitorUpdateItem>,
+        scannedIds: Set<String> = emptySet(),
+    ) {
+        if (scannedIds.isNotEmpty()) lastJanitorScannedIds = scannedIds
         _janitorScanState.value = com.music.myusiq.domain.usecase.ScanState.ScanCompleted(results)
         _isJanitorScanning.value = false
     }
@@ -381,11 +407,37 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             _bulkFixReport.value = report
         }
 
-        override fun onUpdateFinished(data: PendingTrackEdit, refreshLibrary: Boolean) {
+        override fun onArtworkUpdated(path: String, songId: Long) {
+            notifyArtworkUpdated(path, songId)
+        }
+
+        override fun onPendingRevertWriteIntent(
+            intent: IntentSenderRequest,
+            snapshots: List<PendingTrackEdit>,
+            onComplete: (Int) -> Unit,
+        ) {
+            pendingTrackEditData = null
+            pendingBulkTrackEditData = null
+            pendingRevertSnapshots = snapshots
+            pendingRevertOnComplete = onComplete
+            _pendingWriteIntent.value = intent
+        }
+
+        override fun onUpdateFinished(data: PendingTrackEdit, refreshLibrary: Boolean, success: Boolean) {
+            if (!success) {
+                // The tags did not reach the disk. Do not put the proposed
+                // values into the in-memory library or queue; only end the
+                // updating state and resync if the caller asked for it.
+                finishFailedMetadataUpdate(refreshLibrary)
+                return
+            }
             // Corrected metadata invalidates the old mood classification
             viewModelScope.launch(Dispatchers.IO) {
                 try { moodEngine.invalidateProfile(data.songId.toString()) } catch (_: Exception) {}
             }
+            // Remember the actual post-write path/metadata for this track, so
+            // the review sheet fingerprints the file that really changed.
+            _bulkFixedEdits.value = _bulkFixedEdits.value + (data.songId to data)
             // Record the FIXED fingerprint so a future reinstall (data clear)
             // recognizes this track as already healed.
             viewModelScope.launch(Dispatchers.IO) {
@@ -393,8 +445,9 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                     com.music.myusiq.utils.JanitorProcessedCache.markProcessedFingerprints(
                         application,
                         listOf(
-                            com.music.myusiq.utils.JanitorProcessedCache.fingerprintOf(
-                                data.path, data.title, data.artist, data.album
+                            com.music.myusiq.utils.JanitorProcessedCache.fingerprintOfFile(
+                                data.path, data.title, data.artist, data.album,
+                                data.year, data.genre
                             )
                         )
                     )
@@ -542,6 +595,10 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private val _bulkFixReport = MutableStateFlow<com.music.myusiq.domain.usecase.FixReport?>(null)
     val bulkFixReport: StateFlow<com.music.myusiq.domain.usecase.FixReport?> = _bulkFixReport.asStateFlow()
 
+    /** Tracks whose tags actually reached disk in the current bulk run. */
+    private val _bulkFixedEdits = MutableStateFlow<Map<Long, PendingTrackEdit>>(emptyMap())
+    val bulkFixedEdits: StateFlow<Map<Long, PendingTrackEdit>> = _bulkFixedEdits.asStateFlow()
+
     fun setBulkUpdateProgress(current: Int, total: Int, title: String) {
         if (current == 0) _bulkFixReport.value = null
         _isBulkUpdating.value = true
@@ -555,8 +612,9 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         _bulkUpdateCurrentTitle.value = ""
     }
 
+    @Synchronized
     fun notifyArtworkUpdated(songPath: String, songId: Long = 0L) {
-        val newTimestamp = System.currentTimeMillis()
+        val newTimestamp = com.music.myusiq.utils.ArtworkUtils.recordArtworkRefresh(songPath, songId)
         val map = _artworkRefreshSignatures.value.toMutableMap()
         if (songPath.isNotBlank()) {
             val normPath = PlatformUtils.normalizePath(songPath)
@@ -689,6 +747,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var pendingTrackEditData: PendingTrackEdit? = null
     private var pendingBulkTrackEditData: List<PendingTrackEdit>? = null
+    private var pendingRevertSnapshots: List<PendingTrackEdit>? = null
+    private var pendingRevertOnComplete: ((Int) -> Unit)? = null
     /** Set when the audio trimmer asks for a MediaStore write grant and retries its own save. */
     private var pendingTrimmerRetry: (() -> Unit)? = null
     
@@ -773,12 +833,30 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
 
     fun navigateToTab(tabId: Int) { _navigateToTab.value = tabId }
     fun consumeNavigateToTab() { _navigateToTab.value = null }
-    fun clearPendingWriteIntent() { 
+    fun clearPendingWriteIntent() {
+        val bulkPendingCount = pendingBulkTrackEditData?.size ?: 0
+        val hadPendingWrite = pendingTrackEditData != null || pendingBulkTrackEditData != null
+        val revertCallback = pendingRevertOnComplete
         _pendingWriteIntent.value = null
         pendingTrackEditData = null
         pendingBulkTrackEditData = null
         pendingTrimmerRetry = null
+        pendingRevertSnapshots = null
+        pendingRevertOnComplete = null
         finishBulkUpdate()
+        if (revertCallback != null) {
+            // The user declined the revert prompt: keep the undo snapshots.
+            revertCallback(0)
+        } else if (hadPendingWrite) {
+            // A declined bulk/single write still reports a result. Snapshots
+            // are only saved after consent, so any that already exist belong
+            // to an earlier successful fix and must be kept for Revert.
+            if (bulkPendingCount > 0) {
+                _bulkFixReport.value = com.music.myusiq.domain.usecase.FixReport(skipped = bulkPendingCount)
+            } else {
+                _bulkFixReport.value = com.music.myusiq.domain.usecase.FixReport()
+            }
+        }
     }
 
     fun clearPlaybackHistory() {
@@ -1094,6 +1172,21 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
+    private fun finishFailedMetadataUpdate(refresh: Boolean) {
+        viewModelScope.launch(Dispatchers.Main) {
+            mediaController?.let { controller ->
+                try {
+                    val endBundle = Bundle().apply { putBoolean("ENABLED", false) }
+                    controller.sendCustomCommand(SessionCommand("SET_METADATA_UPDATING", Bundle.EMPTY), endBundle)
+                } catch (_: Exception) {}
+            }
+            isPerformingManualUpdate = false
+            if (refresh) {
+                loadSongs(force = true)
+            }
+        }
+    }
+
     private fun finishMetadataUpdate(data: PendingTrackEdit, refresh: Boolean) {
         viewModelScope.launch(Dispatchers.Main) {
             mediaController?.let { controller ->
@@ -1109,6 +1202,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 syncServiceStateWithLiveData()
             }
             
+            val previousPath = originalTrackList.firstOrNull { it.id == data.songId }?.path.orEmpty()
             // Update local originalTrackList if possible to show changes immediately
             originalTrackList = originalTrackList.map { song ->
                 if (song.id == data.songId) {
@@ -1133,11 +1227,7 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
                 } else song
             }
             
-            notifyArtworkUpdated(data.path, data.songId)
-            val newPath = data.path.ifEmpty { "" }
-            if (newPath.isNotBlank()) {
-                notifyArtworkUpdated(newPath, data.songId)
-            }
+            notifyArtworkUpdated(data.path.ifEmpty { previousPath }, data.songId)
 
             // Ensure currentSortedList is also updated by re-sorting, which also calls refreshLibraryDisplay()
             sortTracks(currentSortOrder, currentSortDirection)
@@ -2975,6 +3065,8 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun requestBulkMetadataUpdate(context: Context, updates: List<PendingTrackEdit>) {
+        _bulkFixedEdits.value = emptyMap()
+        _bulkFixReport.value = null
         metadataUpdateUseCase.requestBulkMetadataUpdate(context, updates, metadataUpdateListener) { intent ->
             _pendingWriteIntent.value = intent
             pendingBulkTrackEditData = updates
@@ -2997,16 +3089,29 @@ class PlaybackViewModel(application: Application) : AndroidViewModel(application
             trimmerRetry()
             return
         }
+        val revertSnapshots = pendingRevertSnapshots
+        if (revertSnapshots != null) {
+            val onComplete = pendingRevertOnComplete
+            pendingRevertSnapshots = null
+            pendingRevertOnComplete = null
+            consumePendingWriteIntent()
+            metadataUpdateUseCase.executePendingRevert(context, revertSnapshots, metadataUpdateListener) { count ->
+                onComplete?.invoke(count)
+            }
+            return
+        }
         metadataUpdateUseCase.executePendingWrite(context, pendingTrackEditData, pendingBulkTrackEditData, metadataUpdateListener) {
             consumePendingWriteIntent()
         }
     }
 
-    fun consumePendingWriteIntent() { 
+    fun consumePendingWriteIntent() {
         _pendingWriteIntent.value = null
         pendingTrackEditData = null
         pendingBulkTrackEditData = null
         pendingTrimmerRetry = null
+        pendingRevertSnapshots = null
+        pendingRevertOnComplete = null
     }
 
     /** Resumes the main player after the trimmer paused it on entry. */

@@ -54,6 +54,16 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
     private var isFolderGridView = false
     private var folderSearchQuery = ""
 
+    private companion object {
+        const val UI_PREFS = "ui_prefs"
+        const val KEY_FOLDER_GRID = "folders_grid_view"
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(KEY_FOLDER_GRID, isFolderGridView)
+    }
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
@@ -103,6 +113,10 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
         }
         
         val btnToggleView = view.findViewById<ImageView>(R.id.btnToggleView)
+        // The grid/list choice survives rotation and tab switches.
+        val uiPrefs = requireContext().getSharedPreferences(UI_PREFS, android.content.Context.MODE_PRIVATE)
+        isFolderGridView = savedInstanceState?.getBoolean(KEY_FOLDER_GRID)
+            ?: uiPrefs.getBoolean(KEY_FOLDER_GRID, false)
 
         folderAdapter = FolderAdapter(
             onToggleFolder = { folder, isChecked ->
@@ -129,6 +143,7 @@ class FoldersFragment : Fragment(R.layout.fragment_folders), BackPressHandler {
         updateLayoutConfiguration(btnToggleView)
         btnToggleView?.setOnClickListener {
             isFolderGridView = !isFolderGridView
+            uiPrefs.edit().putBoolean(KEY_FOLDER_GRID, isFolderGridView).apply()
             updateLayoutConfiguration(btnToggleView)
         }
 

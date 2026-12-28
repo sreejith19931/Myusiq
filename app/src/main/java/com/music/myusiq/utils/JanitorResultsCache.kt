@@ -1,11 +1,13 @@
 package com.music.myusiq.utils
 
 import android.content.Context
+import android.net.Uri
 import com.music.myusiq.domain.models.JanitorItemType
 import com.music.myusiq.domain.models.JanitorUpdateItem
 import com.music.myusiq.domain.models.PendingTrackEdit
 import com.music.myusiq.domain.models.Song
 import com.music.myusiq.domain.usecase.FieldValue
+import com.music.myusiq.domain.usecase.JanitorTrackPolicy
 import com.music.myusiq.domain.usecase.MetadataField
 import com.music.myusiq.domain.usecase.MetadataFixPlan
 import com.music.myusiq.domain.usecase.MetadataFixPlanner
@@ -22,13 +24,27 @@ import java.io.File
 object JanitorResultsCache {
     private const val FILE_NAME = "janitor_last_results.json"
     private const val MAX_AGE_MS = 72L * 60 * 60 * 1000
+    private const val SCHEMA_VERSION = 3
 
-    data class CachedResults(val timestamp: Long, val items: List<JSONObject>)
+    data class CachedResults(
+        val timestamp: Long,
+        val items: List<JSONObject>,
+        /** Track ids covered by the scan that produced [items]. */
+        val scannedIds: Set<String> = emptySet(),
+    )
 
-    fun save(context: Context, results: List<JanitorUpdateItem>) {
+    fun save(
+        context: Context,
+        results: List<JanitorUpdateItem>,
+        scannedIds: Set<String> = emptySet(),
+    ) {
         try {
             val root = JSONObject()
+            root.put("schema", SCHEMA_VERSION)
             root.put("timestamp", System.currentTimeMillis())
+            val idArray = JSONArray()
+            for (id in scannedIds) idArray.put(id)
+            root.put("scannedIds", idArray)
             val arr = JSONArray()
             for (item in results) {
                 val e = item.proposedEdit
@@ -48,6 +64,9 @@ object JanitorResultsCache {
                     // has art, so a cached scan still answers the review filters.
                     put("hasArtwork", item.hasArtwork)
                     put("genreGuessed", item.genreGuessed)
+                    put("dismissKey", item.dismissKey)
+                    put("audioMismatch", item.audioMismatch)
+                    put("audioIdentified", item.audioIdentified)
                     item.fixPlan?.let { plan -> put("plan", planToJson(plan)) }
                 })
             }
@@ -61,15 +80,28 @@ object JanitorResultsCache {
             val file = File(context.cacheDir, FILE_NAME)
             if (!file.exists()) return null
             val root = JSONObject(file.readText())
+            val schema = root.optInt("schema", 1)
+            if (schema > SCHEMA_VERSION) {
+                file.delete()
+                return null
+            }
             val ts = root.optLong("timestamp", 0)
             if (System.currentTimeMillis() - ts > MAX_AGE_MS) {
                 file.delete()
                 return null
             }
+            val scannedIds = mutableSetOf<String>()
+            root.optJSONArray("scannedIds")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }?.let { scannedIds.add(it) }
+                }
+            }
             CachedResults(ts, mutableListOf<JSONObject>().apply {
                 val arr = root.optJSONArray("items") ?: return@apply
-                for (i in 0 until arr.length()) add(arr.getJSONObject(i))
-            })
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let { add(it) }
+                }
+            }, scannedIds)
         } catch (_: Exception) {
             null
         }
@@ -82,8 +114,12 @@ object JanitorResultsCache {
     ): List<JanitorUpdateItem> {
         val cached = load(context) ?: return emptyList()
         val byId = library.associateBy { it.id.toString() }
+        val byPath = library.associateBy { PlatformUtils.normalizePath(it.path) }
         return cached.items.mapNotNull { e ->
-            val song = byId[e.optString("songId")] ?: return@mapNotNull null
+            val cachedPath = e.optString("path")
+            val song = byPath[PlatformUtils.normalizePath(cachedPath)]
+                ?: byId[e.optString("songId")]
+                ?: return@mapNotNull null
             val edit = PendingTrackEdit(
                 songId = song.id,
                 title = e.optString("title"),
@@ -91,22 +127,25 @@ object JanitorResultsCache {
                 album = e.optString("album"),
                 year = e.optString("year"),
                 genre = e.optString("genre"),
-                artworkUri = e.optString("artworkUri").takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) },
-                path = e.optString("path"),
+                artworkUri = e.optString("artworkUri").takeIf { it.isNotBlank() }?.let { Uri.parse(it) },
+                // Always use the current path: the file may have moved.
+                path = song.path,
                 matchConfidence = e.optInt("confidence", 0)
             )
             val itemType = try { JanitorItemType.valueOf(e.optString("itemType", "SUGGESTION")) } catch (_: Exception) { JanitorItemType.SUGGESTION }
             val artUri = runCatching {
-                com.music.myusiq.utils.ArtworkUtils
-                    .getArtworkFile(context, song.id, song.path, song.album)
+                ArtworkUtils
+                    .getArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
                     ?.takeIf { it.exists() && it.length() > 0 }
-                    ?.let { android.net.Uri.fromFile(it) }
+                    ?.let { Uri.fromFile(it) }
             }.getOrNull()
             val hasArtwork = e.optBoolean("hasArtwork", false) || artUri != null
-            // A cache written before the plan was kept has no plan: build one
-            // from the edit, so the review sheet still says what will change.
-            val plan = runCatching { planFromJson(e.optJSONObject("plan")) }.getOrNull()
-                ?: MetadataFixPlanner.planForEdit(song, edit, hasArtwork)
+            // Recompute the plan against the current row. A cached plan from
+            // before the user edited the track is stale.
+            val plan = MetadataFixPlanner.planForEdit(song, edit, hasArtwork)
+            val dismissKey = e.optString("dismissKey").ifBlank {
+                JanitorTrackPolicy.dismissalKey(song.id.toString(), edit.title, edit.artist)
+            }
             JanitorUpdateItem(
                 songId = song.id.toString(),
                 song = song,
@@ -114,7 +153,7 @@ object JanitorResultsCache {
                 itemType = itemType,
                 rawMetadata = mapOf("title" to edit.title, "artist" to edit.artist, "album" to edit.album),
                 proposedEdit = edit,
-                isSelected = e.optBoolean("isSelected", false),
+                isSelected = e.optBoolean("isSelected", false) && plan.hasChanges,
                 suggestedMatches = emptyList(),
                 fixPlan = plan,
                 genreGuessed = if (e.has("genreGuessed")) {
@@ -122,7 +161,10 @@ object JanitorResultsCache {
                 } else {
                     plan.genre.source == MetadataSource.ONLINE
                 },
-                hasArtwork = hasArtwork
+                hasArtwork = hasArtwork,
+                dismissKey = dismissKey,
+                audioMismatch = e.optBoolean("audioMismatch", false),
+                audioIdentified = e.optBoolean("audioIdentified", false),
             )
         }
     }
@@ -178,19 +220,12 @@ object JanitorResultsCache {
     private fun sourceOf(name: String): MetadataSource =
         MetadataSource.entries.firstOrNull { it.name == name } ?: MetadataSource.NONE
 
-    /** Remembers proposals the user closed without applying, so the Janitor
-     *  stops re-proposing the same rejected match on every scan. */
+    /** Remembers proposals the user rejected, so the Janitor stops proposing
+     *  the same match on every scan. Oldest entries are dropped first. */
     fun recordDismissed(context: Context, items: List<JanitorUpdateItem>) {
         try {
-            val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-            val existing = prefs.getStringSet("janitor_dismissed_matches", emptySet())?.toMutableSet() ?: mutableSetOf()
-            for (item in items) {
-                val e = item.proposedEdit
-                existing.add("${item.songId}|${e.title.trim().lowercase()}|${e.artist.trim().lowercase()}")
-            }
-            // Bound growth
-            if (existing.size > 500) existing.take(250).forEach { existing.remove(it) }
-            prefs.edit().putStringSet("janitor_dismissed_matches", existing).apply()
+            val keys = items.map { JanitorTrackPolicy.dismissalKey(it) }
+            JanitorTrackPolicy.addDismissed(context, keys)
         } catch (_: Exception) {}
     }
 }

@@ -25,14 +25,21 @@ class ScheduledBackupWorker(
         if (!ScheduledBackupScheduler.isEnabled(context)) return Result.success()
 
         val tree = ScheduledBackupScheduler.treeUri(context)
-            ?: return fail(context, context.getString(R.string.i18n_scheduled_no_folder))
+            ?: return failPermanent(context, context.getString(R.string.i18n_scheduled_no_folder))
         val password = ScheduledBackupScheduler.password(context)
-            ?: return fail(context, context.getString(R.string.i18n_scheduled_no_password))
+        if (password == null) {
+            val message = if (ScheduledBackupScheduler.passwordDecryptFailed(context)) {
+                context.getString(R.string.i18n_scheduled_password_decrypt_failed)
+            } else {
+                context.getString(R.string.i18n_scheduled_no_password)
+            }
+            return failPermanent(context, message)
+        }
 
         return try {
             val folder = DocumentFile.fromTreeUri(context, Uri.parse(tree))
             if (folder == null || !folder.exists() || !folder.canWrite()) {
-                return fail(context, context.getString(R.string.i18n_scheduled_folder_unwritable))
+                return failPermanent(context, context.getString(R.string.i18n_scheduled_folder_unwritable))
             }
 
             val newName = ScheduledBackupPolicy.fileName(System.currentTimeMillis())
@@ -79,7 +86,19 @@ class ScheduledBackupWorker(
     }
 
     private fun fail(context: Context, message: String): Result {
+        val streak = ScheduledBackupScheduler.recordFailure(context)
         ScheduledBackupScheduler.markResult(context, ok = false, message = message)
-        return Result.retry()
+        // Transient I/O errors retry, but not forever.
+        return if (streak >= MAX_TRANSIENT_RETRIES) Result.failure() else Result.retry()
+    }
+
+    /** Configuration errors cannot fix themselves; stop retrying and report. */
+    private fun failPermanent(context: Context, message: String): Result {
+        ScheduledBackupScheduler.markResult(context, ok = false, message = message)
+        return Result.failure()
+    }
+
+    private companion object {
+        const val MAX_TRANSIENT_RETRIES = 3
     }
 }

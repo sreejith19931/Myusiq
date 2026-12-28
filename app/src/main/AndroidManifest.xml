@@ -3,7 +3,9 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <!-- Legacy Bluetooth permission is only for Android 11 and below;
+         Android 12+ uses the runtime BLUETOOTH_CONNECT permission. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <!-- Android 8-10 only: tag edits and duplicate deletes need write access
@@ -15,12 +17,16 @@
     <!-- REQUEST_INSTALL_PACKAGES lives in src/sideload/AndroidManifest.xml only:
          the Play build must not offer to install an APK. -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <!-- Microphone: drives the audio visualizer and the synced-lyrics stage.
+         Requested at runtime only when the user turns those on. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Used only when the user chooses "set as ringtone" for a trimmed clip;
+         the system settings screen must grant it explicitly. -->
     <uses-permission android:name="android.permission.WRITE_SETTINGS"
                     tools:ignore="ProtectedPermission" />
 
@@ -83,8 +89,9 @@
             <!-- No public intent filter: deep links (myusiq://action/...) are
                  only accepted from the app's own explicit launcher shortcuts
                  and PendingIntents. A BROWSABLE VIEW filter here let any app
-                 or web page start playback or launch the Janitor. -->
-            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
+                 or web page start playback or launch the Janitor. Launcher
+                 shortcuts are dynamic (AppShortcuts) and signed with the
+                 per-install internal token. -->
         </activity>
 
         <provider

@@ -69,7 +69,13 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            // CI builds this variant signed with the debug key to catch a
+            // keep-rule mistake on a branch. It is never uploaded.
+            signingConfig = if (project.hasProperty("ciDebugSigning")) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -120,8 +126,8 @@ dependencies {
     implementation(libs.androidx.palette.ktx)
     // F9: Wear tile and watch-face complication data source (the only AndroidX
     // libraries that provide TileService and ComplicationDataSourceService).
-    implementation("androidx.wear.tiles:tiles:1.4.1")
-    implementation("androidx.wear.watchface:watchface-complications-data-source:1.2.1")
+    implementation(libs.androidx.wear.tiles)
+    implementation(libs.androidx.wear.watchface.complications)
 
     testImplementation(libs.junit)
 }

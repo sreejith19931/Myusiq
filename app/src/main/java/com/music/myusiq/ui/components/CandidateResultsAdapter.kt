@@ -36,7 +36,15 @@ class CandidateResultsAdapter(
         holder.tvTitle.text = item.foundTitle ?: context.getString(R.string.unknown_title)
         holder.tvArtist.text = item.foundArtist ?: context.getString(R.string.unknown_artist)
         val pct = (item.matchConfidence * 100).toInt()
-        val infoStr = listOf(item.album, item.year, item.genre, context.getString(R.string.i18n_match_confidence, pct)).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ")
+        // Keyword hits that were not confirmed by spectral audio matching must
+        // not look like verified 100% matches.
+        val confidenceLabel = if (item.audioVerified) {
+            context.getString(R.string.i18n_match_audio_verified) + " • " +
+                context.getString(R.string.i18n_match_confidence, pct)
+        } else {
+            context.getString(R.string.i18n_match_not_audio_verified)
+        }
+        val infoStr = listOf(item.album, item.year, item.genre, confidenceLabel).filterNotNull().filter { it.isNotBlank() }.joinToString(" • ")
         holder.tvAlbumInfo.text = infoStr
 
         if (item.artworkUrl != null) {

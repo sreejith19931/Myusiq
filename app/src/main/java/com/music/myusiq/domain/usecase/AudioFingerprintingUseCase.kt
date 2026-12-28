@@ -24,63 +24,105 @@ class AudioFingerprintingUseCase {
      * @param context Optional Android Context for extracting waveform amplitudes.
      * @return A string signature representing the track's acoustic waveform characteristics.
      */
+    /**
+     * Returns a usable waveform envelope for [song], reusing the Mood Engine's
+     * stored [cachedWaveform] when it is healthy and otherwise extracting it
+     * once. A real decode only (no synthetic fallback): the Janitor compares
+     * this envelope against previews, so made-up shapes must never count as
+     * audio evidence.
+     */
+    suspend fun resolveWaveform(
+        song: Song,
+        context: Context? = null,
+        cachedWaveform: String? = null,
+    ): String? {
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                // Reuse the waveform the Mood Engine already extracted and
+                // stored for this track instead of a full second decode —
+                // makes Janitor scans ~10x faster.
+                val cached = cachedWaveform?.takeIf { isUsableWaveform(it) }
+                if (cached != null) return@withContext cached
+
+                val file = File(song.path)
+                if (context == null || !file.exists()) return@withContext null
+                val key = "${song.path}|${song.duration}|${file.lastModified()}"
+                synchronized(decodedWaveforms) {
+                    decodedWaveforms[key]?.let { return@withContext it }
+                }
+                val extracted = WaveformExtractor.extractWaveform(
+                    context = context,
+                    uri = Uri.fromFile(file),
+                    allowSyntheticFallback = false,
+                )?.takeIf { isUsableWaveform(it) }
+                if (extracted != null) {
+                    synchronized(decodedWaveforms) { decodedWaveforms[key] = extracted }
+                }
+                extracted
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+
+
+    private fun isUsableWaveform(waveform: String): Boolean =
+        waveform.isNotBlank() &&
+            !WaveformExtractor.isBlank(waveform) &&
+            !WaveformExtractor.isSaturated(waveform) &&
+            !WaveformExtractor.isLegacyPeakEnvelope(waveform)
+
+    /** Compact acoustic summary used for duplicate detection. */
+    fun buildFingerprint(song: Song, waveform: String?): String {
+        return try {
+            val durationSec = (song.duration / 1000).coerceAtLeast(0)
+            val file = File(song.path)
+            val fileSizeKb = if (file.exists()) file.length() / 1024L else 0L
+
+            val energyScore = if (!waveform.isNullOrBlank()) {
+                MusicEnergyAnalyzer.analyze(waveform)
+            } else {
+                5
+            }
+
+            val waveSummary = if (!waveform.isNullOrBlank()) {
+                val samples = waveform.split(",").mapNotNull { it.toFloatOrNull() }
+                if (samples.isNotEmpty()) {
+                    val mean = samples.average()
+                    val maxPeak = samples.maxOrNull() ?: 0f
+                    val minPeak = samples.minOrNull() ?: 0f
+                    // Keep a compact sampled envelope. Duration, energy and
+                    // mean alone made two different songs of the same length
+                    // look like duplicates; the shape is what tells them
+                    // apart.
+                    val envelope = downsampleEnvelope(samples, FINGERPRINT_ENVELOPE_SIZE)
+                    val envelopeText = envelope.joinToString(",") { String.format(java.util.Locale.US, "%.3f", it) }
+                    "mean:%.2f|max:%.2f|min:%.2f|samples:%d|wave:%s".format(
+                        java.util.Locale.US, mean, maxPeak, minPeak, samples.size, envelopeText,
+                    )
+                } else {
+                    "p:none"
+                }
+            } else {
+                "p:none"
+            }
+
+            "dur_ms:${song.duration}|dur:${durationSec}s|energy:${energyScore}|size:${fileSizeKb}KB|$waveSummary"
+        } catch (_: Exception) {
+            "dur_ms:${song.duration}|dur:${song.duration / 1000}s|hash:${song.path.hashCode().toString(16)}"
+        }
+    }
+
     suspend fun generateFingerprint(
         song: Song,
         context: Context? = null,
         cachedWaveform: String? = null,
     ): String {
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val durationSec = (song.duration / 1000).coerceAtLeast(0)
-                val file = File(song.path)
-                val fileSizeKb = if (file.exists()) file.length() / 1024L else 0L
-
-                // Reuse the waveform the Mood Engine already extracted and
-                // stored for this track instead of a full second decode —
-                // makes Janitor scans ~10x faster.
-                var waveform: String? = cachedWaveform?.takeIf {
-                    it.isNotBlank() &&
-                        !WaveformExtractor.isSaturated(it) &&
-                        !WaveformExtractor.isLegacyPeakEnvelope(it)
-                }
-                if (waveform == null && context != null && file.exists()) {
-                    val uri = Uri.fromFile(file)
-                    waveform = WaveformExtractor.extractWaveform(context, uri)
-                }
-
-                val energyScore = if (!waveform.isNullOrBlank()) {
-                    MusicEnergyAnalyzer.analyze(waveform)
-                } else {
-                    5
-                }
-
-                val waveSummary = if (!waveform.isNullOrBlank()) {
-                    val samples = waveform.split(",").mapNotNull { it.toFloatOrNull() }
-                    if (samples.isNotEmpty()) {
-                        val mean = samples.average()
-                        val maxPeak = samples.maxOrNull() ?: 0f
-                        val minPeak = samples.minOrNull() ?: 0f
-                        // Keep a compact sampled envelope. Duration, energy and
-                        // mean alone made two different songs of the same length
-                        // look like duplicates; the shape is what tells them
-                        // apart.
-                        val envelope = downsampleEnvelope(samples, FINGERPRINT_ENVELOPE_SIZE)
-                        val envelopeText = envelope.joinToString(",") { String.format(java.util.Locale.US, "%.3f", it) }
-                        "mean:%.2f|max:%.2f|min:%.2f|samples:%d|wave:%s".format(
-                            java.util.Locale.US, mean, maxPeak, minPeak, samples.size, envelopeText,
-                        )
-                    } else {
-                        "p:none"
-                    }
-                } else {
-                    "p:none"
-                }
-
-                "dur_ms:${song.duration}|dur:${durationSec}s|energy:${energyScore}|size:${fileSizeKb}KB|$waveSummary"
-            } catch (_: Exception) {
-                "dur_ms:${song.duration}|dur:${song.duration / 1000}s|hash:${song.path.hashCode().toString(16)}"
-            }
-        }
+        val waveform = resolveWaveform(song, context, cachedWaveform)
+        return buildFingerprint(song, waveform)
     }
 
     /**
@@ -202,5 +244,16 @@ class AudioFingerprintingUseCase {
 
     private companion object {
         const val FINGERPRINT_ENVELOPE_SIZE = 32
+
+        /**
+         * Recently decoded local waveforms, keyed by path + duration + mtime.
+         * Janitor review resolves the same track repeatedly (scan, bulk
+         * online search, manual search); this keeps that to one decode.
+         */
+        val decodedWaveforms: MutableMap<String, String> = java.util.Collections.synchronizedMap(
+            object : LinkedHashMap<String, String>(16, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 32
+            }
+        )
     }
 }

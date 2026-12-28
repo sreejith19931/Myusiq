@@ -91,13 +91,19 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
             imageView.setImageResource(R.drawable.ic_playlist)
             return
         }
-        val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
-            context, songId, song?.path ?: "", song?.album ?: ""
+        val songPath = song?.path.orEmpty()
+        // Bind runs on the main thread: only read the already-cached cover.
+        val cachedArtFile = com.music.myusiq.utils.ArtworkUtils.getQuickArtworkFile(
+            context, songId, songPath, song?.album ?: "", song?.albumArtist ?: ""
+        )
+        val signature = com.bumptech.glide.signature.ObjectKey(
+            com.music.myusiq.utils.ArtworkUtils.artworkSignature(cachedArtFile, songPath, songId)
         )
         if (cachedArtFile != null) {
             Glide.with(context)
                 .asBitmap()
                 .load(cachedArtFile)
+                .signature(signature)
                 .placeholder(R.drawable.ic_playlist)
                 .error(R.drawable.ic_playlist)
                 .diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -107,7 +113,6 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         }
         // Hash-id folder-walk tracks and SAF tracks do not live in MediaStore
         // under song.id. Try the real URI/path before the MediaStore fallback.
-        val songPath = song?.path.orEmpty()
         val trackUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, songId)
         val albumArtUri = if (song != null && song.albumId > 0L) {
             ContentUris.withAppendedId(Uri.parse("content://media/external/audio/albumart"), song.albumId)
@@ -124,15 +129,18 @@ class PlaylistsFragment : Fragment(R.layout.fragment_playlists) {
         val fallbackLoader = Glide.with(context)
             .asBitmap()
             .load(fallback)
+            .signature(signature)
             .error(
                 Glide.with(context)
                     .asBitmap()
                     .load(trackUri)
+                    .signature(signature)
                     .error(R.drawable.ic_playlist)
             )
         Glide.with(context)
             .asBitmap()
             .load(primary)
+            .signature(signature)
             .placeholder(R.drawable.ic_playlist)
             .error(fallbackLoader)
             .diskCacheStrategy(DiskCacheStrategy.ALL)

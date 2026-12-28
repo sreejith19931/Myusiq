@@ -130,6 +130,7 @@
     <string name="next_track">Next Track</string>
     <string name="repeat_mode">Repeat Mode</string>
     <string name="toggle_volume">Toggle Volume</string>
+    <string name="volume_control">Volume</string>
     <string name="sleep_timer">Sleep Timer</string>
     <string name="play_related_songs">Play Related Songs</string>
     <string name="playback_speed">Playback Speed</string>
@@ -538,6 +539,7 @@
     <string name="changelog_storage_title">Scoped Storage &amp; Engine Polish</string>
     <string name="changelog_storage_desc">Enhanced Android 14+ / Xiaomi HyperOS directory fallback scanning and zero-latency playback startup.</string>
     <string name="acoustic_id_started">Acoustic auto-ID and metadata healer started in the background</string>
+    <string name="acoustic_id_disabled">Acoustic auto-ID is off — turn on Auto-Improve Metadata in settings</string>
     <string name="app_language">App language</string>
     <string name="app_language_desc">Choose the language Myusiq uses</string>
     <string name="apply_selected">Apply Selected</string>

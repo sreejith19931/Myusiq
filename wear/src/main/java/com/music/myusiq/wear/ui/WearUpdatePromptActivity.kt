@@ -95,7 +95,7 @@ class WearUpdatePromptActivity : ComponentActivity() {
 
             startActivity(installIntent)
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("WearUpdatePrompt", "Could not launch the APK installer", e)
             Toast.makeText(this, getString(R.string.update_install_error), Toast.LENGTH_SHORT).show()
         }
     }

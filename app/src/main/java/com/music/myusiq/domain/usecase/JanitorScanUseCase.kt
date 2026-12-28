@@ -2,6 +2,7 @@ package com.music.myusiq.domain.usecase
 
 import android.content.Context
 import android.net.Uri
+import com.music.myusiq.R
 import com.music.myusiq.domain.models.Song
 import com.music.myusiq.domain.models.JanitorUpdateItem
 import com.music.myusiq.domain.models.JanitorItemType
@@ -20,15 +21,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.music.myusiq.utils.GenreNormalizer
 import com.music.myusiq.utils.YearParser
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.Tag
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.Collections
 
@@ -123,8 +127,10 @@ class JanitorScanUseCase(
 
         if (totalTracks == 0) {
             try {
-                send(ScanState.Progress(100, "No tracks provided for scanning."))
+                send(ScanState.Progress(100, context.getString(R.string.janitor_no_tracks)))
                 send(ScanState.ScanCompleted(emptyList()))
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {}
             return@channelFlow
         }
@@ -137,12 +143,12 @@ class JanitorScanUseCase(
             } catch (_: Exception) {
                 emptyMap<String, String>()
             }
-            val dismissed = loadDismissedMatches(context)
+            val dismissed = JanitorTrackPolicy.loadDismissed(context)
 
             // Pre-scan for album artwork
             tracks.forEach { song ->
                 if (!ArtworkUtils.isGenericAlbum(song.album)) {
-                    val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
+                    val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
                     if (artFile != null && artFile.exists() && artFile.length() > 0) {
                         val albumKey = song.album.trim().lowercase()
                         if (!albumArtworkMap.containsKey(albumKey)) {
@@ -158,11 +164,24 @@ class JanitorScanUseCase(
             val jobList = tracks.map { song ->
                 launch {
                     semaphore.withPermit {
+                        // Track whether THIS track ends up in the review list;
+                        // counting the shared results list was a race. Declared
+                        // outside the try so the failure fallback can check it.
+                        val added = AtomicBoolean(false)
+                        var matchDismissed = false
+                        var audioMismatch = false
+                        // Stable per-track identity used for fallback/mismatch
+                        // rows and for their dismissals, so a dismissed
+                        // manual-search row stays dismissed on the next scan.
+                        val trackIdentityKey = JanitorTrackPolicy.dismissalKey(
+                            song.id.toString(), song.title, song.artist,
+                        )
+                        val fallbackDismissed = trackIdentityKey.isNotBlank() && dismissed.contains(trackIdentityKey)
                         try {
                             // 0. Already reviewed/fixed in a previous install or
                             // session, and the file is still healthy? Skip the
                             // network round-trip and proposal entirely.
-                            val preArt = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
+                            val preArt = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
                             val hasOwnArtNow = preArt != null && preArt.exists() && preArt.length() > 0
                             val albumKey = song.album.trim().lowercase()
                             val currentArtUri: Uri? = if (hasOwnArtNow) {
@@ -171,17 +190,22 @@ class JanitorScanUseCase(
                                 albumArtworkMap[albumKey]
                             }
                             val hasArtNow = hasOwnArtNow || currentArtUri != null
-                            if (isTrackProcessed(song) && !isMessyOrUnknownTrack(song) && hasArtNow) {
+                            // A processed fingerprint means the user already
+                            // reviewed/fixed this exact file state. Skip it even
+                            // if the stored tags still look messy or artless:
+                            // otherwise a reviewed decision would come back.
+                            if (isTrackProcessed(song)) {
                                 return@withPermit
                             }
-                            // Track whether this track ends up in the review
-                            // list; the Janitor screen promised it would be
-                            // reviewed (it was listed as messy or missing
-                            // artwork), so it must never silently vanish.
-                            val resultsBefore = results.size
-                            var matchDismissed = false
                             // What the file itself says, before any network call.
-                            val localText = readLocalTrackText(song)
+                            val localText = runCatching {
+                                withTimeoutOrNull(3000L) {
+                                    runInterruptible { readLocalTrackText(song) }
+                                } ?: LocalTrackText(null, null)
+                            }.getOrElse { e ->
+                                if (e is CancellationException) throw e
+                                LocalTrackText(null, null)
+                            }
                             // The file and folder names, cleaned, as the second source.
                             val fallbackMeta = CloudMetadataResolver.extractOfflineFallbackMetadata(
                                 song.path, song.title, song.artist, song.album
@@ -197,8 +221,10 @@ class JanitorScanUseCase(
                                     song.albumId
                                 )
 
-                                // 2. Generate fingerprint using sanitized metadata and stored waveform
-                                val fingerprint = fingerprintingUseCase.generateFingerprint(
+                                // 2. Resolve the waveform once (stored Mood waveform
+                                // or a real decode) so candidates can be verified
+                                // against the local audio.
+                                val trackWaveform = fingerprintingUseCase.resolveWaveform(
                                     sanitizedSong,
                                     context,
                                     waveformCache[song.id.toString()]
@@ -209,20 +235,37 @@ class JanitorScanUseCase(
                                     sanitizedSong,
                                     localText.year ?: song.year,
                                     localText.genre ?: song.genre,
-                                    context
+                                    context,
+                                    trackWaveform = trackWaveform,
+                                    onAudioMismatch = { audioMismatch = true },
                                 )
 
                                 val suggestions = mutableListOf<SuggestedMetadataItem>()
                                 try {
                                     matchesFlow.collect { suggestions.add(it) }
+                                } catch (e: CancellationException) {
+                                    throw e
                                 } catch (_: Exception) {}
 
                                 val bestMatch: SuggestedMetadataItem? = MetadataMatchMerger.pickBest(suggestions)
                                 // Auto-fix is only allowed when the match is complete,
                                 // high-confidence, the recording length matches and the
                                 // title names the same version (Unplugged vs original).
-                                val autoFixEligible = bestMatch != null && MatchSearchUseCase.canAutoFix(song, bestMatch)
-                                matchDismissed = bestMatch != null && dismissed.contains(dismissKey(song.id.toString(), bestMatch))
+                                val autoFixEligible = bestMatch != null &&
+                                    MatchSearchUseCase.canAutoFix(
+                                        sanitizedSong.copy(duration = song.duration),
+                                        bestMatch,
+                                    )
+                                val bestDismissKey = bestMatch?.let {
+                                    JanitorTrackPolicy.dismissalKey(song.id.toString(), it)
+                                }.orEmpty()
+                                matchDismissed = bestDismissKey.isNotBlank() && dismissed.contains(bestDismissKey)
+                                // A manual-search mismatch row uses the track's
+                                // own identity as its dismissal key; fallback
+                                // rows (no usable match) use the same key.
+                                if (audioMismatch && fallbackDismissed) {
+                                    matchDismissed = true
+                                }
 
                                 if (bestMatch != null && !matchDismissed) {
                                     val artworkUri: Uri? = if (!bestMatch.suggestedArtUri.isNullOrBlank()) {
@@ -270,6 +313,7 @@ class JanitorScanUseCase(
                                             onlineGenre = cloudGenre,
                                             hasArtwork = hasArtNow,
                                             onlineArtwork = artworkUri != null,
+                                            preferOnline = bestMatch.audioReplacement,
                                         )
                                     )
                                     val pendingEdit = PendingTrackEdit(
@@ -303,12 +347,19 @@ class JanitorScanUseCase(
                                         suggestedMatches = suggestions,
                                         fixPlan = fixPlan,
                                         genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE,
-                                        hasArtwork = hasArtNow
+                                        hasArtwork = hasArtNow,
+                                        audioIdentified = bestMatch.audioReplacement,
+                                        dismissKey = bestDismissKey,
                                     )
                                     results.add(item)
+                                    added.set(true)
                                 }
                             } ?: run {
-                                addFallbackItem(song, context, albumArtworkMap, results, localText)
+                                if (!fallbackDismissed) {
+                                    val item = buildFallbackItem(song, context, albumArtworkMap, localText, audioMismatch)
+                                    results.add(item)
+                                    added.set(true)
+                                }
                             }
                             // No online match at all (fast network response
                             // with zero suggestions)? Still surface the track
@@ -317,12 +368,20 @@ class JanitorScanUseCase(
                             // scan was started because this track needed help.
                             // A match the user previously dismissed stays
                             // silenced.
-                            if (results.size == resultsBefore && !matchDismissed) {
-                                addFallbackItem(song, context, albumArtworkMap, results, localText)
+                            if (!added.get() && !matchDismissed && !fallbackDismissed) {
+                                val item = buildFallbackItem(song, context, albumArtworkMap, localText, audioMismatch)
+                                results.add(item)
+                                added.set(true)
                             }
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
-                            addFallbackItem(song, context, albumArtworkMap, results, null)
+                            if (!added.get() && !fallbackDismissed) {
+                                runCatching {
+                                    val item = buildFallbackItem(song, context, albumArtworkMap, null)
+                                    results.add(item)
+                                    added.set(true)
+                                }
+                            }
                         } finally {
                             val count = completedCount.incrementAndGet()
                             val progressPct = (count * 100 / totalTracks).coerceAtMost(99)
@@ -331,12 +390,19 @@ class JanitorScanUseCase(
                                 send(
                                     ScanState.Progress(
                                         percentage = progressPct,
-                                        message = "Scanning $count of $totalTracks: ${song.title.take(30)}...",
+                                        message = context.getString(
+                                            R.string.i18n_janitor_scanning_progress,
+                                            count,
+                                            totalTracks,
+                                            song.title.take(30),
+                                        ),
                                         folder = folderName,
                                         done = count,
                                         total = totalTracks,
                                     ),
                                 )
+                            } catch (e: CancellationException) {
+                                throw e
                             } catch (_: Exception) {}
                         }
                     }
@@ -367,6 +433,7 @@ class JanitorScanUseCase(
                     item.proposedEdit = item.proposedEdit.copy(artworkUri = sharedArt)
                     // Sharing a cover is only a suggestion: it must not turn
                     // an unverified match into a selected/auto-fix item.
+                    item.fixPlan = MetadataFixPlanner.planForEdit(item.song, item.proposedEdit, item.hasArtwork)
                 }
             }
             item
@@ -385,45 +452,19 @@ class JanitorScanUseCase(
      * True when the stored metadata is clearly broken (unknown artist/album,
      * filename-as-title, URL clutter, YouTube leftovers).
      */
-    fun isMessyOrUnknownTrack(song: Song): Boolean {
-        val title = song.title.trim().lowercase()
-        val artist = song.artist.trim().lowercase()
-        val album = song.album.trim().lowercase()
+    fun isMessyOrUnknownTrack(song: Song): Boolean =
+        JanitorTrackPolicy.isMessyOrUnknownTrack(song)
 
-        val isUnknownArtist = artist.isBlank() || artist == "<unknown>" || artist == "unknown artist" || artist == "unknown"
-        val isUnknownAlbum = album.isBlank() || album == "<unknown>" || album == "unknown album" || album == "unknown"
-        val hasFileExtension = title.endsWith(".mp3") || title.endsWith(".flac") || title.endsWith(".m4a") || title.endsWith(".wav") || title.endsWith(".aac")
-        val isGenericTitle = Regex("(?i)^(track|audio|sound|recording|song)[_\\s\\-]*\\d*$").matches(title) || title.isBlank()
-
-        val hasClutter = title.contains("_") ||
-                         Regex("(?i)\\b(www\\.|https?://)?[a-z0-9\\-]+\\.(com|net|org|io|me|co|info|biz)\\b").containsMatchIn(title) ||
-                         Regex("(?i)[(\\[{].*?(official|music\\s+video|official\\s+audio|lyric\\s+video|hd\\s+1080p|4k|visualizer|y2mate|ytmp3).*?[)\\]}]").containsMatchIn(title)
-
-        return isUnknownArtist || isUnknownAlbum || hasFileExtension || isGenericTitle || hasClutter
-    }
-
-    private fun dismissKey(songId: String, match: SuggestedMetadataItem): String =
-        "$songId|${match.suggestedTitle.trim().lowercase()}|${match.suggestedArtist.trim().lowercase()}"
-
-    private fun loadDismissedMatches(context: Context): Set<String> {
-        return try {
-            context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                .getStringSet("janitor_dismissed_matches", emptySet()) ?: emptySet()
-        } catch (_: Exception) {
-            emptySet()
-        }
-    }
-
-    private fun addFallbackItem(
+    private fun buildFallbackItem(
         song: Song,
         context: Context,
         albumArtworkMap: Map<String, Uri>,
-        results: MutableList<JanitorUpdateItem>,
         localText: LocalTrackText?,
-    ) {
+        audioMismatch: Boolean = false,
+    ): JanitorUpdateItem {
         val fallbackMeta = CloudMetadataResolver.extractOfflineFallbackMetadata(song.path, song.title, song.artist, song.album)
         val albumKey = song.album.trim().lowercase()
-        val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album)
+        val artFile = ArtworkUtils.getArtworkFile(context, song.id, song.path, song.album, song.albumArtist)
         val ownArt = artFile != null && artFile.exists() && artFile.length() > 0
         val ownArtUri = if (ownArt) artFile?.let { Uri.fromFile(it) } else null
         val artworkUri = ownArtUri ?: albumArtworkMap[albumKey]
@@ -459,7 +500,8 @@ class JanitorScanUseCase(
             genre = fixPlan.genre.value ?: fallbackGenre.orEmpty(),
             artworkUri = artworkUri,
             path = song.path,
-            matchConfidence = 50
+            // A mismatch row is a manual-search prompt, not a matched suggestion.
+            matchConfidence = if (audioMismatch) 0 else 50
         )
         val item = JanitorUpdateItem(
             songId = song.id.toString(),
@@ -476,8 +518,10 @@ class JanitorScanUseCase(
             suggestedMatches = emptyList(),
             fixPlan = fixPlan,
             genreGuessed = fixPlan.genre.source == MetadataSource.ONLINE,
-            hasArtwork = hasOwnArtwork
+            hasArtwork = hasOwnArtwork,
+            audioMismatch = audioMismatch,
+            dismissKey = JanitorTrackPolicy.dismissalKey(song.id.toString(), song.title, song.artist),
         )
-        results.add(item)
+        return item
     }
 }

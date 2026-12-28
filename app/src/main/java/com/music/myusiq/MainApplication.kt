@@ -50,6 +50,10 @@ class MainApplication : Application() {
 
         // Asynchronously observe future theme preference updates and keep the
         // synchronous SharedPreferences cache in step with the saved values.
+        // Long-press launcher shortcuts are published at runtime so their
+        // intents carry the per-install internal action token.
+        applicationScope.launch { com.music.myusiq.utils.AppShortcuts.publish(this@MainApplication) }
+
         applicationScope.launch {
             combine(
                 themeSettingsManager.themeModeFlow,

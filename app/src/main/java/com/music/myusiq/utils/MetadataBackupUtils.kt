@@ -47,12 +47,16 @@ object MetadataBackupUtils {
     private fun privateFile(context: Context, name: String): File = File(context.filesDir, name)
 
     /**
-     * Writes through the atomic temp-file swap. The body is encrypted with the
-     * Keystore-backed box when it is available; if the Keystore is not, the
-     * plain JSON is written to the app-private folder as a fallback.
+     * Writes through the atomic temp-file swap. The body must be encrypted with
+     * the Keystore-backed box; if that fails the write is skipped rather than
+     * silently downgrading to plaintext (the current file stays intact).
      */
     private fun writePrivateText(target: File, plain: String) {
-        val stored = KeystoreSecretBox.encrypt(plain) ?: plain
+        val stored = KeystoreSecretBox.encrypt(plain)
+        if (stored == null) {
+            Log.w("MetadataBackupUtils", "Keystore unavailable; not writing ${target.name}")
+            return
+        }
         atomicWriteText(target, stored)
     }
 
@@ -296,7 +300,7 @@ object MetadataBackupUtils {
             val existing = loadTrackEditHistory(context).toMutableList()
             existing.removeAll { it.songId == oldSong.id }
             val existingArt = try {
-                ArtworkUtils.getArtworkFile(context, oldSong.id, oldSong.path, oldSong.album)
+                ArtworkUtils.getArtworkFile(context, oldSong.id, oldSong.path, oldSong.album, oldSong.albumArtist)
                     ?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() }
             } catch (_: Exception) { null }
             val item = TrackEditHistoryItem(

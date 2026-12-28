@@ -8,9 +8,16 @@
     <cloud-backup>
         <exclude domain="sharedpref" path="scrobble_prefs.xml" />
         <exclude domain="sharedpref" path="scheduled_backup_prefs.xml" />
+        <!-- Keystore-encrypted metadata shadows: undecryptable on another device. -->
+        <exclude domain="file" path="metadata_overrides_backup.json" />
+        <exclude domain="file" path="pre_edit_snapshots.json" />
+        <exclude domain="file" path="track_edit_history.json" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="scrobble_prefs.xml" />
         <exclude domain="sharedpref" path="scheduled_backup_prefs.xml" />
+        <exclude domain="file" path="metadata_overrides_backup.json" />
+        <exclude domain="file" path="pre_edit_snapshots.json" />
+        <exclude domain="file" path="track_edit_history.json" />
     </device-transfer>
 </data-extraction-rules>

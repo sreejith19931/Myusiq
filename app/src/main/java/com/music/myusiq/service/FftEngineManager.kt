@@ -112,7 +112,7 @@ class FftEngineManager(
             visualizer?.enabled = false
             visualizer?.release()
         } catch (e: Exception) {
-            e.printStackTrace()
+            Log.w("FftEngineManager", "Error releasing visualizer", e)
         }
         visualizer = null
         currentAudioSessionId = -1

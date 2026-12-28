@@ -26,6 +26,7 @@ object ScheduledBackupScheduler {
     const val KEY_LAST_RUN_AT = "last_run_at"
     const val KEY_LAST_OK = "last_ok"
     const val KEY_LAST_MESSAGE = "last_message"
+    const val KEY_FAIL_STREAK = "fail_streak"
 
     fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -49,6 +50,18 @@ object ScheduledBackupScheduler {
         return stored
     }
 
+    /** True when a password value is stored, even if it can no longer be decrypted. */
+    fun hasStoredPassword(context: Context): Boolean =
+        !prefs(context).getString(KEY_PASSWORD, null).isNullOrEmpty()
+
+    /**
+     * True when a password was saved but the Keystore can no longer decrypt it
+     * (for example after a backup restore onto a new device). Shown separately
+     * from "no password set" so the user knows to enter it again.
+     */
+    fun passwordDecryptFailed(context: Context): Boolean =
+        hasStoredPassword(context) && password(context) == null
+
     fun intervalDays(context: Context): Int =
         ScheduledBackupPolicy.sanitizeIntervalDays(
             prefs(context).getInt(KEY_INTERVAL_DAYS, ScheduledBackupPolicy.DEFAULT_INTERVAL_DAYS)
@@ -67,7 +80,12 @@ object ScheduledBackupScheduler {
     fun lastMessage(context: Context): String =
         prefs(context).getString(KEY_LAST_MESSAGE, "").orEmpty()
 
-    /** Saves the settings and starts or stops the periodic work. */
+    /**
+     * Saves the settings and starts or stops the periodic work.
+     * Returns false without changing anything when a password was given but
+     * the Keystore could not encrypt it — the password is never stored as
+     * plaintext.
+     */
     fun saveConfig(
         context: Context,
         enabled: Boolean,
@@ -75,12 +93,16 @@ object ScheduledBackupScheduler {
         backupPassword: String?,
         intervalDays: Int,
         keepCount: Int,
-    ) {
+    ): Boolean {
         val existingStored = prefs(context).getString(KEY_PASSWORD, null)?.takeIf { it.isNotEmpty() }
         // A blank password means "keep the saved one"; it is never rewritten as plaintext.
-        val storedPassword = backupPassword?.takeIf { it.isNotEmpty() }?.let { plain ->
-            KeystoreSecretBox.encrypt(plain) ?: plain
-        } ?: existingStored
+        val newPassword = backupPassword?.takeIf { it.isNotEmpty() }
+        val encrypted = newPassword?.let { KeystoreSecretBox.encrypt(it) }
+        if (newPassword != null && encrypted == null) {
+            AppLog.w("ScheduledBackupScheduler", "Keystore unavailable; not saving backup config")
+            return false
+        }
+        val storedPassword = encrypted ?: existingStored
         prefs(context).edit()
             .putBoolean(KEY_ENABLED, enabled)
             .putString(KEY_TREE_URI, treeUri?.takeIf { it.isNotBlank() })
@@ -89,6 +111,7 @@ object ScheduledBackupScheduler {
             .putInt(KEY_RETENTION, ScheduledBackupPolicy.sanitizeRetention(keepCount))
             .apply()
         if (enabled) schedule(context) else cancel(context)
+        return true
     }
 
     fun schedule(context: Context) {
@@ -113,10 +136,19 @@ object ScheduledBackupScheduler {
     }
 
     fun markResult(context: Context, ok: Boolean, message: String) {
-        prefs(context).edit()
+        val editor = prefs(context).edit()
             .putLong(KEY_LAST_RUN_AT, System.currentTimeMillis())
             .putBoolean(KEY_LAST_OK, ok)
             .putString(KEY_LAST_MESSAGE, message.take(300))
-            .apply()
+        if (ok) editor.remove(KEY_FAIL_STREAK)
+        editor.apply()
+    }
+
+    /** Counts consecutive transient failures so retries are capped. */
+    fun recordFailure(context: Context): Int {
+        val prefs = prefs(context)
+        val streak = prefs.getInt(KEY_FAIL_STREAK, 0) + 1
+        prefs.edit().putInt(KEY_FAIL_STREAK, streak).apply()
+        return streak
     }
 }

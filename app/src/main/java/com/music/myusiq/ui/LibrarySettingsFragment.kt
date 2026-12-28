@@ -8,6 +8,10 @@ import android.widget.Toast
 import androidx.core.content.edit
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.music.myusiq.ui.viewmodels.PlaybackViewModel
 import com.music.myusiq.R
@@ -58,18 +62,24 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
 
         fun launchJanitorAutoFixIfUnfixedExist() {
             val songs = viewModel.songsLibrary.value
-            val ctx = context ?: return
-            val unfixedExist = songs.any { song ->
-                val isUnknownArtist = com.music.myusiq.utils.CloudMetadataResolver.isGenericArtist(song.artist)
-                val hasFileExt = Regex("(?i)\\.(mp3|m4a|flac|wav|aac|ogg|wma)$").containsMatchIn(song.title)
-                val isGenericTitle = Regex("(?i)^(track|audio|sound|recording)[_\\s\\-]*\\d*$").matches(song.title) || song.title.isBlank()
-                val hasClutter = com.music.myusiq.utils.YouTubeTitleCleaner.cleanTitle(song.title) != song.title
-                val missingArt = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(ctx, song.id, song.path, song.album) == null
-
-                isUnknownArtist || hasFileExt || isGenericTitle || hasClutter || missingArt
-            }
-
-            if (unfixedExist) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                // Checking artwork reads files and may extract tags; keep the
+                // whole-library check off the main thread.
+                val unfixedExist = withContext(Dispatchers.IO) {
+                    val fileExtRegex = Regex("(?i)\\.(mp3|m4a|flac|wav|aac|ogg|wma)$")
+                    val genericTitleRegex = Regex("(?i)^(track|audio|sound|recording)[_\\s\\-]*\\d*$")
+                    songs.any { song ->
+                        val isUnknownArtist = com.music.myusiq.utils.CloudMetadataResolver.isGenericArtist(song.artist)
+                        val hasFileExt = fileExtRegex.containsMatchIn(song.title)
+                        val isGenericTitle = genericTitleRegex.matches(song.title) || song.title.isBlank()
+                        val hasClutter = com.music.myusiq.utils.YouTubeTitleCleaner.cleanTitle(song.title) != song.title
+                        val missingArt = com.music.myusiq.utils.ArtworkUtils.getArtworkFile(
+                            appContext, song.id, song.path, song.album, song.albumArtist,
+                        ) == null
+                        isUnknownArtist || hasFileExt || isGenericTitle || hasClutter || missingArt
+                    }
+                }
+                if (!isAdded || !unfixedExist) return@launch
                 val fragment = LibraryJanitorFragment().apply {
                     arguments = Bundle().apply {
                         putBoolean("auto_start_scan", true)
@@ -78,7 +88,7 @@ class LibrarySettingsFragment : Fragment(R.layout.fragment_settings_library) {
                 parentFragmentManager.beginTransaction()
                     .setCustomAnimations(R.anim.slide_in_right, R.anim.slide_out_left, R.anim.slide_in_left, R.anim.slide_out_right)
                     .add(R.id.navHostFragment, fragment)
-                    .hide(this)
+                    .hide(this@LibrarySettingsFragment)
                     .addToBackStack(null)
                     .commit()
             }

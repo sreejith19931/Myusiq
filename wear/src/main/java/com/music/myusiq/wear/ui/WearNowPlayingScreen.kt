@@ -214,12 +214,12 @@ fun WearNowPlayingScreen(
                     IconButton(
                         onClick = { controller.skipToPrevious() },
                         colors = prevNextColors,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_prev),
                             contentDescription = stringResource(R.string.cd_previous),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
@@ -238,12 +238,12 @@ fun WearNowPlayingScreen(
                     IconButton(
                         onClick = { controller.skipToNext() },
                         colors = prevNextColors,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_next),
                             contentDescription = stringResource(R.string.cd_next),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
@@ -259,12 +259,12 @@ fun WearNowPlayingScreen(
                     IconButton(
                         onClick = { controller.adjustVolume(-1) },
                         colors = prevNextColors,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_volume_low),
                             contentDescription = stringResource(R.string.cd_volume_down),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
 
@@ -272,8 +272,8 @@ fun WearNowPlayingScreen(
                         onClick = { if (noPhone) controller.retry() else onOpenQueue() },
                         colors = queueColors,
                         modifier = Modifier
-                            .height(34.dp)
-                            .padding(horizontal = 8.dp)
+                            .height(48.dp)
+                            .padding(horizontal = 6.dp)
                     ) {
                         Text(
                             text = stringResource(if (noPhone) R.string.retry_phone else R.string.queue),
@@ -284,12 +284,12 @@ fun WearNowPlayingScreen(
                     IconButton(
                         onClick = { controller.adjustVolume(1) },
                         colors = prevNextColors,
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             painter = painterResource(id = R.drawable.ic_volume_up),
                             contentDescription = stringResource(R.string.cd_volume_up),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
