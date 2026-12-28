@@ -1,0 +1,6 @@
+• Player quality badge now matches your album art colour.
+• Portrait player fits on screen without scrolling.
+• Removed album art stays removed and refreshes after edits.
+• Safer Janitor review: dismissed rows stay dismissed, online matches need a verified preview.
+• Security and reliability fixes for backups, casting and the watch.
+• Landscape and TalkBack fixes.
