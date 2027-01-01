@@ -48,7 +48,7 @@ object SideloadUpdates {
                 return@launch
             }
             if (!automatic) toast(activity, R.string.update_checking)
-            val release = GitHubUpdates.fetchLatestRelease()
+            val release = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { GitHubUpdates.fetchLatestRelease() }
             if (release == null) {
                 if (!automatic) toast(activity, R.string.update_check_failed)
                 return@launch
