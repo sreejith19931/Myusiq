@@ -1145,4 +1145,9 @@
     <string name="trim_time_invalid">01:23.500 പോലുള്ള സമയമോ 83.5 പോലുള്ള സെക്കൻഡുകളോ നൽകുക. തുടക്കത്തിനും അവസാനത്തിനും ഇടയിൽ കുറഞ്ഞത് 0.2 സെക്കൻഡ് വയ്ക്കുക.</string>
     <string name="eq_preset_custom">ഇഷ്ടാനുസൃതം</string>
     <string name="i18n_janitor_scanning_progress">%2$d എണ്ണത്തിൽ %1$d സ്കാൻ ചെയ്യുന്നു: %3$s</string>
+        <string name="backup_restore_setup_title">മുമ്പത്തെ ബാക്കപ്പ് പുനരുദ്ധരിക്കുക</string>
+    <string name="backup_restore_setup_intro">നിങ്ങൾ മുമ്പ് Myusiq ബാക്കപ്പ് എക്സ്പോർട്ട് ചെയ്തിട്ടുണ്ടെങ്കിൽ (പ്ലേലിസ്റ്റുകൾ, പ്രിയപ്പെട്ടവ, ക്രമീകരണങ്ങൾ), ഇവിടെ പുനരുദ്ധരിക്കാം. ഇതൊരു പ്രത്യേക സെറ്റപ്പ് ഘട്ടമാണ്, പോപ്പ്-അപ്പ് അല്ല.</string>
+    <string name="backup_restore_setup_info">ഈ പേജിൽ നിന്ന് നിങ്ങളുടെ ബാക്കപ്പുകൾ നിയന്ത്രിക്കാനും എക്സ്പോർട്ട് ചെയ്യാനും കഴിയും.</string>
+    <string name="menu_restore_setup">ബാക്കപ്പ് പുനരുദ്ധാരണ സെറ്റപ്പ്</string>
+    <string name="skip">ഒഴിവാക്കുക</string>
 </resources>

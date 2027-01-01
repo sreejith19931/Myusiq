@@ -1145,4 +1145,9 @@
     <string name="trim_time_invalid">01:23.500 போன்ற நேரத்தை அல்லது 83.5 போன்ற வினாடிகளை உள்ளிடவும். தொடக்கத்திற்கும் முடிவிற்கும் இடையே குறைந்தது 0.2 வினாடி வைக்கவும்.</string>
     <string name="eq_preset_custom">தனிப்பயன்</string>
     <string name="i18n_janitor_scanning_progress">%2$d இல் %1$d ஐ ஸ்கேன் செய்கிறது: %3$s</string>
+        <string name="backup_restore_setup_title">முந்தைய காப்புப்பிரதியை மீட்டெடுக்கவும்</string>
+    <string name="backup_restore_setup_intro">நீங்கள் முன்பு Myusiq காப்புப்பிரதி ஏற்றுமதி செய்திருந்தால் (பிளேலிஸ்ட்கள், பிடித்தவை மற்றும் அமைப்புகள்), அதை இங்கே மீட்டெடுக்கலாம். இது ஒரு தனி அமைப்பு படி, பாப்-அப் அல்ல.</string>
+    <string name="backup_restore_setup_info">இந்த பக்கத்திலிருந்து உங்கள் காப்புப்பிரதிகளை நிர்வகிக்கலாம் மற்றும் ஏற்றுமதி செய்யலாம்.</string>
+    <string name="menu_restore_setup">காப்புப்பிரதி மீட்டெடுப்பு அமைப்பு</string>
+    <string name="skip">தவிர்</string>
 </resources>

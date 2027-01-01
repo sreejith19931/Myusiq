@@ -124,8 +124,6 @@ class SetupActivity : AppCompatActivity() {
         binding = ActivitySetupBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        maybeOfferBackupRestore()
-
         hasPermission = checkPermissionGranted()
 
         setupViewPager()
@@ -149,6 +147,12 @@ class SetupActivity : AppCompatActivity() {
                 setupRestoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
             }
             .show()
+    }
+
+
+    /** Launches the file picker for restoring a backup during setup. */
+    fun launchSetupRestorePicker() {
+        setupRestoreLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
     }
 
     private fun checkPermissionGranted(): Boolean {
@@ -219,7 +223,8 @@ class SetupActivity : AppCompatActivity() {
             binding.progressStep1,
             binding.progressStep2,
             binding.progressStep3,
-            binding.progressStep4
+            binding.progressStep4,
+            binding.progressStep5
         )
 
         val activeColor = ThemeUtils.getThemeColor(this, androidx.appcompat.R.attr.colorPrimary)
@@ -227,9 +232,9 @@ class SetupActivity : AppCompatActivity() {
 
         bars.forEachIndexed { index, view ->
             if (index <= position) {
-                view.backgroundTintList = ColorStateList.valueOf(activeColor)
+                view?.backgroundTintList = ColorStateList.valueOf(activeColor)
             } else {
-                view.backgroundTintList = ColorStateList.valueOf(inactiveColor)
+                view?.backgroundTintList = ColorStateList.valueOf(inactiveColor)
             }
         }
     }
@@ -240,13 +245,16 @@ class SetupActivity : AppCompatActivity() {
                 binding.viewPagerSetup.currentItem = 1
             }
             1 -> {
+                binding.viewPagerSetup.currentItem = 2
+            }
+            2 -> {
                 if (hasPermission) {
-                    binding.viewPagerSetup.currentItem = 2
+                    binding.viewPagerSetup.currentItem = 3
                 } else {
                     Toast.makeText(this, R.string.authorize_permissions_toast, Toast.LENGTH_SHORT).show()
                 }
             }
-            2 -> {
+            3 -> {
                 val folders = currentFoldersFragment
                 when {
                     folders == null || !folders.isScanReady() -> {
@@ -255,14 +263,14 @@ class SetupActivity : AppCompatActivity() {
                     folders.hasSelectedFolders() -> {
                         // Commit the folder selection before moving on.
                         folders.syncFolderSelectionToPrefs()
-                        binding.viewPagerSetup.currentItem = 3
+                        binding.viewPagerSetup.currentItem = 4
                     }
                     else -> {
                         Toast.makeText(this, R.string.select_folder_to_continue, Toast.LENGTH_SHORT).show()
                     }
                 }
             }
-            3 -> {
+            4 -> {
                 finishSetup()
             }
         }
@@ -282,7 +290,7 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private fun updateNavigationButtons(position: Int) {
-        if (position == 0) {
+        if (position == 0 || position == 1) {
             binding.layoutNavigation.visibility = View.GONE
             binding.divider.visibility = View.GONE
         } else {
@@ -497,12 +505,13 @@ class SetupActivity : AppCompatActivity() {
     }
 
     private class SetupPagerAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
-        override fun getItemCount(): Int = 4
+        override fun getItemCount(): Int = 5
         override fun createFragment(position: Int): Fragment {
             return when (position) {
                 0 -> SetupWelcomeFragment()
-                1 -> SetupPermissionFragment()
-                2 -> SetupFoldersFragment()
+                1 -> SetupRestoreFragment()
+                2 -> SetupPermissionFragment()
+                3 -> SetupFoldersFragment()
                 else -> SetupPersonalizeFragment()
             }
         }

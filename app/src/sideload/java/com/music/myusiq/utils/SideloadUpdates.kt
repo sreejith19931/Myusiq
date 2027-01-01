@@ -62,7 +62,7 @@ object SideloadUpdates {
     }
 
     /** The offer dialog. Its only failure mode is a dialog that cannot show. */
-    private fun showUpdateDialog(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+    private fun showUpdateDialog(activity: AppCompatActivity, release: GitHubUpdates.Release) {
         if (dialogOpen) return
         dialogOpen = true
         try {
@@ -112,7 +112,7 @@ object SideloadUpdates {
     }
 
     /** A clear failure with a retry, and a working Close button. */
-    private fun showRetryDialog(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+    private fun showRetryDialog(activity: AppCompatActivity, release: GitHubUpdates.Release) {
         if (dialogOpen) return
         dialogOpen = true
         try {
@@ -171,7 +171,7 @@ object SideloadUpdates {
      * Starts the download and watches the shared state. The watch ends as soon
      * as the worker leaves DOWNLOADING, so the UI cannot keep showing progress.
      */
-    private fun startDownload(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+    private fun startDownload(activity: AppCompatActivity, release: GitHubUpdates.Release) {
         UpdateDownloadState.set(UpdateDownloadState.Phase.DOWNLOADING)
         enqueueDownload(activity, release)
         activity.lifecycleScope.launch {
@@ -202,7 +202,7 @@ object SideloadUpdates {
     /** Integrity failures are not fixed by downloading the same bytes again. */
     private fun showRetryOrFailure(
         activity: AppCompatActivity,
-        release: GitHubUpdates.LatestRelease,
+        release: GitHubUpdates.Release,
         failure: UpdateFailure?,
         detail: String?,
     ) {
@@ -236,7 +236,7 @@ object SideloadUpdates {
      * The download runs as WorkManager work, not in the activity scope, so closing
      * the app does not cancel it. The work name is unique per version and digest.
      */
-    private fun enqueueDownload(activity: AppCompatActivity, release: GitHubUpdates.LatestRelease) {
+    private fun enqueueDownload(activity: AppCompatActivity, release: GitHubUpdates.Release) {
         val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
             .setConstraints(
                 Constraints.Builder()

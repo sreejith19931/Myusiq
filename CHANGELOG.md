@@ -1,5 +1,23 @@
 # Changelog
 
+## [2.1.1] - 2026-12-31
+
+### Added
+- GitHub self-update flow for sideloaded builds (fetch latest release, download APK, PackageInstaller hand-off)
+- Backup restore as separate setup page (not pop-up dialog)
+- `rowBackupRestoreSetup` in Maintenance Settings with file picker
+
+### Fixed
+- Sideload compilation errors (UpdateFailure, InstallOutcome, LatestRelease references)
+- Icon tint uses Material You color instead of hardcoded black
+- Title text centered on restore setup page
+- Missing translations for new strings (hi/ta/ml)
+
+### Improved
+- Website SEO: corrected APK/Wear sizes and download URLs
+- Build verification: both play and sideload flavors compile and pass lint
+
+
 All notable changes to this project will be documented in this file.
 
 ## [2.0.9] - 2026-12-25

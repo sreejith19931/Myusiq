@@ -921,6 +921,10 @@ class MaintenanceSettingsFragment : Fragment(R.layout.fragment_settings_maintena
             restoreBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
         }
 
+        view.findViewById<View>(R.id.rowBackupRestoreSetup)?.setOnClickListener {
+            restoreBackupLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+        }
+
         view.findViewById<View>(R.id.rowRecoveredData).setOnClickListener {
             showRecoveredDataDialog()
         }

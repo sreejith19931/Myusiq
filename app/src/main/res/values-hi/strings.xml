@@ -1144,4 +1144,9 @@
     <string name="trim_time_invalid">01:23.500 जैसा समय या 83.5 जैसे सेकंड दर्ज करें। प्रारंभ और अंत के बीच कम से कम 0.2 सेकंड रखें।</string>
     <string name="eq_preset_custom">कस्टम</string>
     <string name="i18n_janitor_scanning_progress">स्कैन हो रहा है %2$d में से %1$d: %3$s</string>
+        <string name="backup_restore_setup_title">पिछला बैकअप वापस लाएं</string>
+    <string name="backup_restore_setup_intro">अगर आपने पहले Myusiq बैकअप एक्सपोर्ट किया है (प्लेलिस्ट, फेवरिट और सेटिंग्स), तो आप इसे यहां वापस ला सकते हैं। यह एक अलग सेटअप स्टेप है, पॉप-अप नहीं।</string>
+    <string name="backup_restore_setup_info">आप इस पेज से अपने बैकअप मैनेज और एक्सपोर्ट भी कर सकते हैं।</string>
+    <string name="menu_restore_setup">बैकअप रिस्टोर सेटअप</string>
+    <string name="skip">छोड़ें</string>
 </resources>

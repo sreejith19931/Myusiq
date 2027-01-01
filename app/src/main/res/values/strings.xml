@@ -866,4 +866,13 @@
     <string name="skip_tips_title">Skip tips and guides</string>
     <string name="skip_tips_desc">Do not show What\'s new cards or page guides. You can still open What\'s new from Settings.</string>
     <string name="skip_all_tips">Skip all tips</string>
+
+    <!-- Backup Restore Setup Page -->
+    <string name="backup_restore_setup_title">Restore a Previous Backup</string>
+    <string name="backup_restore_setup_intro">If you have exported a Myusiq backup before (playlists, favorites and settings), you can bring it back here. This is a separate setup step, not a pop-up.</string>
+    <string name="backup_restore_setup_info">You can also manage your backups and export new ones from this page.</string>
+
+    <!-- Settings menu entries -->
+    <string name="menu_restore_setup">Backup Restore Setup</string>
+    <string name="skip">Skip</string>
 </resources>

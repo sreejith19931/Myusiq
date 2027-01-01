@@ -24,6 +24,9 @@ android {
         versionCode = (project.property("MYUSIQ_VERSION_CODE") as String).toInt()
         versionName = project.property("MYUSIQ_VERSION_NAME") as String
 
+        val githubToken = (project.findProperty("GITHUB_TOKEN") as? String) ?: ""
+        buildConfigField("String", "GITHUB_TOKEN", "\"$githubToken\"")
+
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -110,6 +113,7 @@ android {
     buildFeatures {
         viewBinding = true
         resValues = true
+        buildConfig = true
     }
     testOptions {
         // Unit tests run against the JVM: android.jar stubs return defaults
