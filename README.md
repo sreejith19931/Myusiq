@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sreejith19931/Myusiq/releases/download/v2.0.9/Myusiq-v2.0.9.apk"><strong>⬇️ Download Myusiq v2.0.9 for Android (13.4 MB)</strong></a>
+  <a href="https://github.com/sreejith19931/Myusiq/releases/download/v2.1.1/Myusiq-v2.0.9.apk"><strong>⬇️ Download Myusiq v2.0.9 for Android (13.4 MB)</strong></a>
 </p>
 
 <p align="center">
@@ -23,8 +23,8 @@
 
 | | |
 | :--- | :--- |
-| **Phone app** | [Myusiq v2.0.9 APK, 13.4 MB](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.9/Myusiq-v2.0.9.apk) |
-| **Watch app** | [Myusiq-Wear v2.0.9 APK, 7.7 MB](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.9/Myusiq-Wear-v2.0.9.apk) |
+| **Phone app** | [Myusiq v2.0.9 APK, 13.4 MB](https://github.com/sreejith19931/Myusiq/releases/download/v2.1.1/Myusiq-v2.0.9.apk) |
+| **Watch app** | [Myusiq-Wear v2.0.9 APK, 7.7 MB](https://github.com/sreejith19931/Myusiq/releases/download/v2.1.1/Myusiq-Wear-v2.0.9.apk) |
 | **Requires** | Android 8.0 (API 26) or newer · Wear OS 2.0 or newer for the watch |
 | **Price and licence** | Free. MIT licence, full source in this repository |
 | **Help** | [Issues](https://github.com/sreejith19931/Myusiq/issues) · [Telegram support chat](https://t.me/+j2pPQYhxkz1mN2Yy) · punartham1993@gmail.com |
@@ -136,11 +136,11 @@ the background. The Play build does not do that check.
 
 ## 📦 Install
 
-1. Tap **[Myusiq v2.0.9 APK (13.4 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.9/Myusiq-v2.0.9.apk)** on your phone.
+1. Tap **[Myusiq v2.0.9 APK (13.4 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v2.1.1/Myusiq-v2.0.9.apk)** on your phone.
 2. Open the downloaded file. Android asks you to allow installs from this app — that warning shows for every app that does not come from a store. The APK is signed and built from this public source by GitHub Actions.
 3. Follow the setup wizard: allow audio access, pick your music folders, done.
 
-For a watch, install [`Myusiq-Wear-v2.0.9.apk` (7.7 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v2.0.9/Myusiq-Wear-v2.0.9.apk) through the watch's developer options or `adb install`.
+For a watch, install [`Myusiq-Wear-v2.0.9.apk` (7.7 MB)](https://github.com/sreejith19931/Myusiq/releases/download/v2.1.1/Myusiq-Wear-v2.0.9.apk) through the watch's developer options or `adb install`.
 
 All versions stay on the [releases page](https://github.com/sreejith19931/Myusiq/releases).
 
