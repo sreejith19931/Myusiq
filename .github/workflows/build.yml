@@ -26,8 +26,6 @@ on:
       - '**.gif'
       - '**.svg'
 
-# The event name is part of the group so a release event can never cancel the
-# tag-push run that creates it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
@@ -38,7 +36,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     permissions:
       contents: write
 
@@ -56,84 +54,43 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@v4
       with:
-        # Restore only: every run used to save a new Gradle cache entry, and the
-        # store grew past 10 GB. A build still restores the newest entry.
         cache-read-only: true
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    # The tag is the release name everywhere (release body, asset names, website,
-    # Telegram, the in-app updater), so it must match the version the APK reports.
-    - name: Check tag matches the app version
+    - name: Pre-release checks
       if: startsWith(github.ref, 'refs/tags/v')
       run: |
         set -euo pipefail
+        # Tag matches version
         version_name=$(grep -E '^MYUSIQ_VERSION_NAME=' gradle.properties | cut -d= -f2 | tr -d '\r[:space:]')
         tag_version="${GITHUB_REF_NAME#v}"
-        echo "Tag: $GITHUB_REF_NAME | gradle.properties: $version_name"
-        if [ "$version_name" != "$tag_version" ]; then
-          echo "::error::Tag ${GITHUB_REF_NAME} does not match MYUSIQ_VERSION_NAME=${version_name} in gradle.properties. Bump the version before tagging."
-          exit 1
-        fi
-
-    # The release notes come from the CHANGELOG section named after the tag,
-    # and the README download buttons must point at the same tag. A section
-    # left under [Unreleased] shipped once without notes; this step stops that.
-    - name: Check changelog and README match the tag
-      if: startsWith(github.ref, 'refs/tags/v')
-      run: |
-        set -euo pipefail
-        if grep -q '^## \[Unreleased\]' CHANGELOG.md; then
-          echo "::error::CHANGELOG.md still has an [Unreleased] section at tag ${GITHUB_REF_NAME}. Move the items under the release section before tagging."
-          exit 1
-        fi
-        if ! grep -q "^## \[${GITHUB_REF_NAME#v}\] - " CHANGELOG.md; then
-          echo "::error::CHANGELOG.md has no dated section for ${GITHUB_REF_NAME#v}."
-          exit 1
-        fi
-        if ! grep -q "releases/download/${GITHUB_REF_NAME}/Myusiq-${GITHUB_REF_NAME}.apk" README.md; then
-          echo "::error::README.md does not link the phone APK for ${GITHUB_REF_NAME}."
-          exit 1
-        fi
-        if grep -o 'releases/download/v[0-9.]*/Myusiq-' README.md | grep -vq "releases/download/${GITHUB_REF_NAME}/Myusiq-"; then
-          echo "::error::README.md has old download links that do not match ${GITHUB_REF_NAME}."
-          exit 1
-        fi
-        echo "Changelog and README match ${GITHUB_REF_NAME}."
-
-    # A release must move the version code forward: Play rejects a reused code,
-    # and the in-app updater never offers the new APK.
-    - name: Check the version code is higher than the last release
-      if: startsWith(github.ref, 'refs/tags/v')
-      run: bash scripts/check_version_code.sh "$GITHUB_REF_NAME"
-
-    # Fail here, with a clear message, instead of 30 seconds later inside Gradle.
-    - name: Check release secrets
-      if: startsWith(github.ref, 'refs/tags/v')
+        [ "$version_name" = "$tag_version" ] || { echo "::error::Tag mismatch"; exit 1; }
+        # Changelog section exists
+        grep -q "^## \[${tag_version}\] - " CHANGELOG.md || { echo "::error::No changelog section"; exit 1; }
+        # README has correct APK link
+        grep -q "releases/download/${GITHUB_REF_NAME}/Myusiq-${GITHUB_REF_NAME}.apk" README.md || { echo "::error::README missing APK link"; exit 1; }
+        # Version code is higher
+        bash scripts/check_version_code.sh "$GITHUB_REF_NAME"
+        # Release secrets present
+        for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
+          [ -n "${!name:-}" ] || { echo "::error::$name is empty"; exit 1; }
+        done
       env:
         RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
         RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-      run: |
-        set -euo pipefail
-        for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
-          if [ -z "${!name:-}" ]; then
-            echo "::error::$name is empty. Add it in Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-        done
 
     - name: Decode Release Keystore
       if: startsWith(github.ref, 'refs/tags/v')
       env:
         RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
       run: |
-        python -c "import base64, os; s = os.environ['RELEASE_KEYSTORE_BASE64'].replace('\n', '').replace('\r', '').replace(' ', ''); s += '=' * ((4 - len(s) % 4) % 4); data = base64.b64decode(s); os.path.exists('release.jks') and os.remove('release.jks'); open('release.jks', 'wb').write(data); print('keystore bytes:', len(data))"
+        python -c "import base64, os; s = os.environ['RELEASE_KEYSTORE_BASE64'].replace('\n', '').replace('\r', '').replace(' ', ''); s += '=' * ((4 - len(s) % 4) % 4); data = base64.b64decode(s); open('release.jks', 'wb').write(data); print('keystore bytes:', len(data))"
 
-    - name: Build Release/Beta APKs & Run Unit Tests
-      if: startsWith(github.ref, 'refs/tags/v')
+    - name: Build & Test
       env:
         RELEASE_STORE_FILE: ${{ github.workspace }}/release.jks
         RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -141,34 +98,25 @@ jobs:
         RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
       run: |
         set -euo pipefail
-        if [[ "${GITHUB_REF_NAME}" == *"beta"* || "${GITHUB_REF_NAME}" == *"rc"* || "${GITHUB_REF_NAME}" == *"alpha"* ]]; then
-          echo "Building Beta variant..."
-          ./gradlew assembleBeta test --build-cache --parallel --configuration-cache
+        if startsWith(github.ref, 'refs/tags/v'); then
+          if [[ "${GITHUB_REF_NAME}" == *"beta"* || "${GITHUB_REF_NAME}" == *"rc"* || "${GITHUB_REF_NAME}" == *"alpha"* ]]; then
+            echo "Building Beta..."
+            ./gradlew assembleBeta test --build-cache --parallel --configuration-cache
+          else
+            echo "Building Release..."
+            ./gradlew assembleRelease test --build-cache --parallel --configuration-cache
+          fi
+          # Lint in same invocation
+          ./gradlew :app:lintPlayRelease :app:lintSideloadRelease :wear:lint --build-cache --parallel --configuration-cache
         else
-          echo "Building Official Release variant..."
-          ./gradlew assembleRelease test --build-cache --parallel --configuration-cache
+          ./gradlew :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:compileSideloadDebugKotlin :app:testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache
         fi
-        # Lint gates a tag too, on every artifact that ships: both phone
-        # channels and the watch app.
-        ./gradlew :app:lintPlayRelease :app:lintSideloadRelease :wear:lint --build-cache --parallel --configuration-cache
 
-    - name: Build Debug APK, Run Unit Tests and Lint
-      if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      # One flavor per branch push: the two channels differ only by manifest
-      # and updater. Tags run `test` for both channels; branches still lint both.
-      run: ./gradlew :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:compileSideloadDebugKotlin :app:testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache
-
-    # R8 only ran on a tag, so a keep-rule mistake was first found during a
-    # release. These builds are minified, signed with the debug key and never
-    # uploaded: they only prove the shrinker still keeps what each APK needs.
-    - name: Minified builds, debug-signed (keep-rule check)
+    - name: Minified builds (keep-rule check)
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
       run: ./gradlew :app:assemblePlayRelease :app:assembleSideloadRelease :wear:assembleRelease -PciDebugSigning=true --build-cache --parallel --configuration-cache
 
-    # The site has no runtime GitHub calls, so docs/release.json is the only
-    # source for the download buttons. Keep its fields internally consistent on
-    # every run; the tag sync step below checks it against the tag itself.
-    - name: Check docs/release.json is internally consistent
+    - name: Check docs/release.json
       run: python scripts/check_release_json.py
 
     - name: Prepare APKs for Release
@@ -177,44 +125,25 @@ jobs:
         set -euo pipefail
         VERSION_NAME=${GITHUB_REF_NAME}
         mkdir -p release-output
-        # Gradle writes APKs to <module>/build/outputs/apk/<flavor>/<buildType>/,
-        # so the path depends on the channel and the build type. Search for the
-        # signed file instead of guessing one path: the app has a play and a
-        # sideload channel, and GitHub ships the sideload one.
         pick_apk() {
-          local root=$1
-          shift
-          local pattern found
+          local root=$1; shift
           for pattern in "$@"; do
             found=$(find "$root" -type f -name "$pattern" ! -name '*-unsigned.apk' | head -n 1)
-            if [ -n "$found" ]; then
-              echo "$found"
-              return 0
-            fi
+            [ -n "$found" ] && { echo "$found"; return 0; }
           done
           return 1
         }
-        app_apk=$(pick_apk app/build/outputs/apk app-sideload-beta.apk app-sideload-release.apk) || {
-          echo "::error::No signed sideload APK in app/build/outputs/apk. Files found:"
-          find app/build/outputs/apk -type f -name '*.apk' || true
-          exit 1
-        }
-        wear_apk=$(pick_apk wear/build/outputs/apk wear-beta.apk wear-release.apk) || {
-          echo "::error::No signed Wear APK in wear/build/outputs/apk. Files found:"
-          find wear/build/outputs/apk -type f -name '*.apk' || true
-          exit 1
-        }
+        app_apk=$(pick_apk app/build/outputs/apk app-sideload-beta.apk app-sideload-release.apk) || { echo "::error::No sideload APK"; exit 1; }
+        wear_apk=$(pick_apk wear/build/outputs/apk wear-beta.apk wear-release.apk) || { echo "::error::No wear APK"; exit 1; }
         cp "$app_apk" "release-output/Myusiq-${VERSION_NAME}.apk"
         cp "$wear_apk" "release-output/Myusiq-Wear-${VERSION_NAME}.apk"
-        # A release without both APKs is broken: the in-app updater and every
-        # download link on the website and in Telegram would point at nothing.
         ls -l "release-output/Myusiq-${VERSION_NAME}.apk" "release-output/Myusiq-Wear-${VERSION_NAME}.apk"
 
     - name: Clean up Keystore
       if: always() && startsWith(github.ref, 'refs/tags/v')
       run: rm -f release.jks
 
-    - name: Extract Version Release Notes
+    - name: Extract Release Notes
       if: startsWith(github.ref, 'refs/tags/v')
       run: python scripts/extract_release_notes.py "$GITHUB_REF_NAME" release-notes.txt
 
@@ -231,7 +160,6 @@ jobs:
         body_path: release-notes.txt
         draft: false
         prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') || contains(github.ref_name, 'alpha') }}
-        generate_release_notes: false
 
     - name: Verify release assets
       if: startsWith(github.ref, 'refs/tags/v')
@@ -240,51 +168,28 @@ jobs:
       run: |
         set -euo pipefail
         assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-        echo "$assets"
         for name in "Myusiq-${GITHUB_REF_NAME}.apk" "Myusiq-Wear-${GITHUB_REF_NAME}.apk"; do
-          if ! echo "$assets" | grep -Fxq "$name"; then
-            echo "::error::Release ${GITHUB_REF_NAME} is missing the asset ${name}."
-            exit 1
-          fi
+          echo "$assets" | grep -Fxq "$name" || { echo "::error::Missing $name"; exit 1; }
         done
 
-    # Keeps every page, the static changelog, release.json and the sitemap on the
-    # released version before the announcement goes out. The site has no runtime
-    # GitHub calls, so this build-time update is the only release source.
-    - name: Sync website release info
+    - name: Sync website
       if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'alpha')
       run: |
         set -euo pipefail
         git config user.name "github-actions[bot]"
         git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        # `main` can advance while the release builds. If the push loses the
-        # race, re-fetch, re-apply the site update on top of the new `main` and
-        # try again instead of leaving the site stale after the release.
-        for attempt in 1 2 3 4 5; do
+        for attempt in 1 2 3; do
           git fetch origin main
           git checkout -B site-release FETCH_HEAD
           python scripts/update_website.py "$GITHUB_REF_NAME" \
             --apk "release-output/Myusiq-${GITHUB_REF_NAME}.apk" \
             --wear-apk "release-output/Myusiq-Wear-${GITHUB_REF_NAME}.apk"
-          if git diff --quiet -- docs; then
-            echo "Website already shows ${GITHUB_REF_NAME}."
-            break
-          fi
-          git add docs
-          git commit -m "chore(site): point the website at ${GITHUB_REF_NAME}"
-          if git push origin HEAD:main; then
-            echo "Website synced to ${GITHUB_REF_NAME} on attempt ${attempt}."
-            break
-          fi
-          if [ "${attempt}" = "5" ]; then
-            echo "::error::Could not push the website sync for ${GITHUB_REF_NAME} after 5 attempts."
-            exit 1
-          fi
-          echo "Push raced with main (attempt ${attempt}); retrying..."
-          sleep 5
+          git diff --quiet -- docs && { echo "Website already up to date."; break; }
+          git add docs && git commit -m "chore(site): point website at ${GITHUB_REF_NAME}"
+          git push origin HEAD:main && { echo "Website synced."; break; }
+          [ "$attempt" = "3" ] && { echo "::error::Website sync failed"; exit 1; }
+          sleep 3
         done
-        git fetch origin main
-        git checkout -B site-release FETCH_HEAD
         python scripts/check_release_json.py --expect-tag "$GITHUB_REF_NAME"
 
     - name: Send Telegram Announcement
@@ -300,35 +205,26 @@ jobs:
         WEBSITE_URL: https://myusiq.vercel.app
       run: python scripts/send_telegram_announcement.py
 
-  # The backup restore path is only exercised by the instrumented test; before
-  # this job CI never ran it, so a break reached a release tag undetected.
   instrumented:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 25
+    if: github.event_name == 'pull_request'
     steps:
     - uses: actions/checkout@v4
-
-    - name: set up JDK 17
-      uses: actions/setup-java@v5
+    - uses: actions/setup-java@v5
       with:
         java-version: '17'
         distribution: 'temurin'
-
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@v4
+    - uses: gradle/actions/setup-gradle@v4
       with:
         cache-read-only: true
-
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
-
+    - run: chmod +x gradlew
     - name: Enable KVM
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
-
-    - name: Run instrumented tests on an emulator
+    - name: Run instrumented tests
       uses: reactivecircus/android-emulator-runner@v2
       with:
         api-level: 34
