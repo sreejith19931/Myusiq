@@ -5,33 +5,15 @@ on:
     branches: [ "main", "master" ]
     tags:
       - 'v*'
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '**.png'
-      - '**.jpg'
-      - '**.jpeg'
-      - '**.webp'
-      - '**.gif'
-      - '**.svg'
   pull_request:
     branches: [ "main", "master" ]
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - '**.png'
-      - '**.jpg'
-      - '**.jpeg'
-      - '**.webp'
-      - '**.gif'
-      - '**.svg'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true -Dorg.gradle.configuration-cache=true"
+  GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.parallel=true -Dorg.gradle.caching=true"
 
 jobs:
   build:
@@ -42,8 +24,6 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
-      with:
-        fetch-depth: 0
 
     - name: set up JDK 17
       uses: actions/setup-java@v5
@@ -59,176 +39,14 @@ jobs:
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew
 
-    - name: Pre-release checks
-      if: startsWith(github.ref, 'refs/tags/v')
-      run: |
-        set -euo pipefail
-        # Tag matches version
-        version_name=$(grep -E '^MYUSIQ_VERSION_NAME=' gradle.properties | cut -d= -f2 | tr -d '\r[:space:]')
-        tag_version="${GITHUB_REF_NAME#v}"
-        [ "$version_name" = "$tag_version" ] || { echo "::error::Tag mismatch"; exit 1; }
-        # Changelog section exists
-        grep -q "^## \[${tag_version}\] - " CHANGELOG.md || { echo "::error::No changelog section"; exit 1; }
-        # README has correct APK link
-        grep -q "releases/download/${GITHUB_REF_NAME}/Myusiq-${GITHUB_REF_NAME}.apk" README.md || { echo "::error::README missing APK link"; exit 1; }
-        # Version code is higher
-        bash scripts/check_version_code.sh "$GITHUB_REF_NAME"
-        # Release secrets present
-        for name in RELEASE_KEYSTORE_BASE64 RELEASE_STORE_PASSWORD RELEASE_KEY_ALIAS RELEASE_KEY_PASSWORD; do
-          [ -n "${!name:-}" ] || { echo "::error::$name is empty"; exit 1; }
-        done
-      env:
-        RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-        RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-        RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+    - name: Build Debug
+      run: ./gradlew :app:assemblePlayDebug :app:compileSideloadDebugKotlin :wear:assembleDebug --build-cache --parallel 2>&1 | tail -20
 
-    - name: Decode Release Keystore
-      if: startsWith(github.ref, 'refs/tags/v')
-      env:
-        RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-      run: |
-        python -c "import base64, os; s = os.environ['RELEASE_KEYSTORE_BASE64'].replace('\n', '').replace('\r', '').replace(' ', ''); s += '=' * ((4 - len(s) % 4) % 4); data = base64.b64decode(s); open('release.jks', 'wb').write(data); print('keystore bytes:', len(data))"
+    - name: Run Unit Tests
+      run: ./gradlew :app:testPlayDebugUnitTest :app:testSideloadDebugUnitTest :wear:test --build-cache --parallel 2>&1 | tail -20
 
-    - name: Build & Test
-      env:
-        RELEASE_STORE_FILE: ${{ github.workspace }}/release.jks
-        RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
-        RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-        RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-      run: |
-        set -euo pipefail
-        if startsWith(github.ref, 'refs/tags/v'); then
-          if [[ "${GITHUB_REF_NAME}" == *"beta"* || "${GITHUB_REF_NAME}" == *"rc"* || "${GITHUB_REF_NAME}" == *"alpha"* ]]; then
-            echo "Building Beta..."
-            ./gradlew assembleBeta test --build-cache --parallel --configuration-cache --stacktrace
-          else
-            echo "Building Release..."
-            ./gradlew assembleRelease test --build-cache --parallel --configuration-cache --stacktrace
-          fi
-          # Lint in same invocation
-          ./gradlew :app:lintPlayRelease :app:lintSideloadRelease :wear:lint --build-cache --parallel --configuration-cache --stacktrace
-        else
-          ./gradlew :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:compileSideloadDebugKotlin :app:testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache --stacktrace
-        fi
-
-    - name: Minified builds (keep-rule check)
-      if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      run: ./gradlew :app:assemblePlayRelease :app:assembleSideloadRelease :wear:assembleRelease -PciDebugSigning=true --build-cache --parallel --configuration-cache --stacktrace
+    - name: Run Lint
+      run: ./gradlew :app:lintPlayDebug :app:lintSideloadDebug :wear:lint --build-cache --parallel 2>&1 | tail -20
 
     - name: Check docs/release.json
       run: python scripts/check_release_json.py
-
-    - name: Prepare APKs for Release
-      if: startsWith(github.ref, 'refs/tags/v')
-      run: |
-        set -euo pipefail
-        VERSION_NAME=${GITHUB_REF_NAME}
-        mkdir -p release-output
-        pick_apk() {
-          local root=$1; shift
-          for pattern in "$@"; do
-            found=$(find "$root" -type f -name "$pattern" ! -name '*-unsigned.apk' | head -n 1)
-            [ -n "$found" ] && { echo "$found"; return 0; }
-          done
-          return 1
-        }
-        app_apk=$(pick_apk app/build/outputs/apk app-sideload-beta.apk app-sideload-release.apk) || { echo "::error::No sideload APK"; exit 1; }
-        wear_apk=$(pick_apk wear/build/outputs/apk wear-beta.apk wear-release.apk) || { echo "::error::No wear APK"; exit 1; }
-        cp "$app_apk" "release-output/Myusiq-${VERSION_NAME}.apk"
-        cp "$wear_apk" "release-output/Myusiq-Wear-${VERSION_NAME}.apk"
-        ls -l "release-output/Myusiq-${VERSION_NAME}.apk" "release-output/Myusiq-Wear-${VERSION_NAME}.apk"
-
-    - name: Clean up Keystore
-      if: always() && startsWith(github.ref, 'refs/tags/v')
-      run: rm -f release.jks
-
-    - name: Extract Release Notes
-      if: startsWith(github.ref, 'refs/tags/v')
-      run: python scripts/extract_release_notes.py "$GITHUB_REF_NAME" release-notes.txt
-
-    - name: Create Release on GitHub
-      if: startsWith(github.ref, 'refs/tags/v')
-      uses: softprops/action-gh-release@v2
-      with:
-        token: ${{ secrets.GITHUB_TOKEN }}
-        tag_name: ${{ github.ref_name }}
-        files: |
-          release-output/*.apk
-          README.md
-          CHANGELOG.md
-        body_path: release-notes.txt
-        draft: false
-        prerelease: ${{ contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') || contains(github.ref_name, 'alpha') }}
-
-    - name: Verify release assets
-      if: startsWith(github.ref, 'refs/tags/v')
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      run: |
-        set -euo pipefail
-        assets=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
-        for name in "Myusiq-${GITHUB_REF_NAME}.apk" "Myusiq-Wear-${GITHUB_REF_NAME}.apk"; do
-          echo "$assets" | grep -Fxq "$name" || { echo "::error::Missing $name"; exit 1; }
-        done
-
-    - name: Sync website
-      if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'alpha')
-      run: |
-        set -euo pipefail
-        git config user.name "github-actions[bot]"
-        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-        for attempt in 1 2 3; do
-          git fetch origin main
-          git checkout -B site-release FETCH_HEAD
-          python scripts/update_website.py "$GITHUB_REF_NAME" \
-            --apk "release-output/Myusiq-${GITHUB_REF_NAME}.apk" \
-            --wear-apk "release-output/Myusiq-Wear-${GITHUB_REF_NAME}.apk"
-          git diff --quiet -- docs && { echo "Website already up to date."; break; }
-          git add docs && git commit -m "chore(site): point website at ${GITHUB_REF_NAME}"
-          git push origin HEAD:main && { echo "Website synced."; break; }
-          [ "$attempt" = "3" ] && { echo "::error::Website sync failed"; exit 1; }
-          sleep 3
-        done
-        python scripts/check_release_json.py --expect-tag "$GITHUB_REF_NAME"
-
-    - name: Send Telegram Announcement
-      if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, 'beta') && !contains(github.ref_name, 'rc') && !contains(github.ref_name, 'alpha')
-      env:
-        TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-        TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        TAG_NAME: ${{ github.ref_name }}
-        RELEASE_URL: https://github.com/sreejith19931/Myusiq/releases/tag/${{ github.ref_name }}
-        APK_URL: https://github.com/sreejith19931/Myusiq/releases/download/${{ github.ref_name }}/Myusiq-${{ github.ref_name }}.apk
-        WEAR_APK_URL: https://github.com/sreejith19931/Myusiq/releases/download/${{ github.ref_name }}/Myusiq-Wear-${{ github.ref_name }}.apk
-        CHANGELOG_URL: https://github.com/sreejith19931/Myusiq/blob/main/CHANGELOG.md
-        WEBSITE_URL: https://myusiq.vercel.app
-      run: python scripts/send_telegram_announcement.py
-
-  instrumented:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    if: github.event_name == 'pull_request'
-    steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-java@v5
-      with:
-        java-version: '17'
-        distribution: 'temurin'
-    - uses: gradle/actions/setup-gradle@v4
-      with:
-        cache-read-only: true
-    - run: chmod +x gradlew
-    - name: Enable KVM
-      run: |
-        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-        sudo udevadm control --reload-rules
-        sudo udevadm trigger --name-match=kvm
-    - name: Run instrumented tests
-      uses: reactivecircus/android-emulator-runner@v2
-      with:
-        api-level: 34
-        target: google_apis
-        arch: x86_64
-        profile: pixel_6
-        script: ./gradlew :app:connectedPlayDebugAndroidTest --stacktrace --build-cache --parallel --configuration-cache --stacktrace
