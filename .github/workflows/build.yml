@@ -101,20 +101,20 @@ jobs:
         if startsWith(github.ref, 'refs/tags/v'); then
           if [[ "${GITHUB_REF_NAME}" == *"beta"* || "${GITHUB_REF_NAME}" == *"rc"* || "${GITHUB_REF_NAME}" == *"alpha"* ]]; then
             echo "Building Beta..."
-            ./gradlew assembleBeta test --build-cache --parallel --configuration-cache
+            ./gradlew assembleBeta test --build-cache --parallel --configuration-cache --stacktrace
           else
             echo "Building Release..."
-            ./gradlew assembleRelease test --build-cache --parallel --configuration-cache
+            ./gradlew assembleRelease test --build-cache --parallel --configuration-cache --stacktrace
           fi
           # Lint in same invocation
-          ./gradlew :app:lintPlayRelease :app:lintSideloadRelease :wear:lint --build-cache --parallel --configuration-cache
+          ./gradlew :app:lintPlayRelease :app:lintSideloadRelease :wear:lint --build-cache --parallel --configuration-cache --stacktrace
         else
-          ./gradlew :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:compileSideloadDebugKotlin :app:testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache
+          ./gradlew :app:assemblePlayDebug :app:testPlayDebugUnitTest :app:compileSideloadDebugKotlin :app:testSideloadDebugUnitTest :wear:test :app:lintSideloadDebug :app:lintPlayDebug :wear:lint --build-cache --parallel --configuration-cache --stacktrace
         fi
 
     - name: Minified builds (keep-rule check)
       if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-      run: ./gradlew :app:assemblePlayRelease :app:assembleSideloadRelease :wear:assembleRelease -PciDebugSigning=true --build-cache --parallel --configuration-cache
+      run: ./gradlew :app:assemblePlayRelease :app:assembleSideloadRelease :wear:assembleRelease -PciDebugSigning=true --build-cache --parallel --configuration-cache --stacktrace
 
     - name: Check docs/release.json
       run: python scripts/check_release_json.py
@@ -231,4 +231,4 @@ jobs:
         target: google_apis
         arch: x86_64
         profile: pixel_6
-        script: ./gradlew :app:connectedPlayDebugAndroidTest --stacktrace --build-cache --parallel --configuration-cache# trigger
+        script: ./gradlew :app:connectedPlayDebugAndroidTest --stacktrace --build-cache --parallel --configuration-cache --stacktrace
